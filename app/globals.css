@@ -1,0 +1,143 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: var(--font-syne), 'Syne Fallback', sans-serif;
+  --font-sans-cyr: var(--font-manrope), 'Manrope', 'Arial', sans-serif;
+  --font-mono: 'DM Mono', 'DM Mono Fallback', monospace;
+  --color-background: var(--ui-bg);
+  --color-foreground: var(--ui-text);
+  --color-card: var(--ui-panel);
+  --color-card-foreground: var(--ui-text);
+  --color-popover: var(--ui-panel-strong);
+  --color-popover-foreground: var(--ui-text);
+  --color-primary: var(--ui-primary);
+  --color-primary-foreground: #ffffff;
+  --color-secondary: var(--ui-surface);
+  --color-secondary-foreground: var(--ui-text);
+  --color-muted: var(--ui-border);
+  --color-muted-foreground: var(--ui-muted);
+  --color-accent: var(--ui-primary);
+  --color-accent-foreground: #ffffff;
+  --color-destructive: var(--ui-danger);
+  --color-destructive-foreground: #ffffff;
+  --color-border: var(--ui-border);
+  --color-input: var(--ui-surface);
+  --color-ring: var(--ui-primary);
+  --radius-sm: 0.375rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 0.875rem;
+  --radius-xl: 1rem;
+}
+
+@layer base {
+  :root {
+    --ui-bg: #0a0a0a;
+    --ui-bg-glass: rgba(10, 10, 10, 0.88);
+    --ui-bg-glass-strong: rgba(10, 10, 10, 0.95);
+    --ui-panel: #111114;
+    --ui-panel-strong: #1a1a1e;
+    --ui-text: #e8e8e8;
+    --ui-text-strong: rgba(255, 255, 255, 0.75);
+    --ui-muted: rgba(255, 255, 255, 0.35);
+    --ui-muted-strong: rgba(255, 255, 255, 0.4);
+    --ui-muted-25: rgba(255, 255, 255, 0.25);
+    --ui-muted-2: rgba(255, 255, 255, 0.2);
+    --ui-muted-3: rgba(255, 255, 255, 0.3);
+    --ui-border: rgba(255, 255, 255, 0.06);
+    --ui-border-strong: rgba(255, 255, 255, 0.08);
+    --ui-border-stronger: rgba(255, 255, 255, 0.1);
+    --ui-border-strongest: rgba(255, 255, 255, 0.15);
+    --ui-border-subtle: rgba(255, 255, 255, 0.04);
+    --ui-surface: rgba(255, 255, 255, 0.07);
+    --ui-surface-1: rgba(255, 255, 255, 0.03);
+    --ui-surface-2: rgba(255, 255, 255, 0.05);
+    --ui-surface-3: rgba(255, 255, 255, 0.12);
+    --ui-primary: #1d9bf0;
+    --ui-primary-shadow: rgba(29, 155, 240, 0.4);
+    --ui-primary-tint: #1d9bf022;
+    --ui-accent-tint: #7c3aed33;
+    --ui-danger: #e0245e;
+    --ui-success: #00ba7c;
+    --ui-warning: #ffa500;
+    --ui-error: #ff4444;
+    --ui-overlay: rgba(0, 0, 0, 0.65);
+    --ui-overlay-strong: rgba(0, 0, 0, 0.7);
+    --ui-shadow: rgba(0, 0, 0, 0.6);
+  }
+
+  html[lang^='ru'] body {
+    --font-sans: var(--font-sans-cyr);
+  }
+
+  html[data-theme='light'] {
+    --ui-bg: #f7f8fa;
+    --ui-bg-glass: rgba(247, 248, 250, 0.88);
+    --ui-bg-glass-strong: rgba(247, 248, 250, 0.95);
+    --ui-panel: #ffffff;
+    --ui-panel-strong: #f1f3f6;
+    --ui-text: #0f1419;
+    --ui-text-strong: rgba(15, 20, 25, 0.85);
+    --ui-muted: rgba(15, 20, 25, 0.5);
+    --ui-muted-strong: rgba(15, 20, 25, 0.6);
+    --ui-muted-25: rgba(15, 20, 25, 0.42);
+    --ui-muted-2: rgba(15, 20, 25, 0.35);
+    --ui-muted-3: rgba(15, 20, 25, 0.45);
+    --ui-border: rgba(15, 20, 25, 0.08);
+    --ui-border-strong: rgba(15, 20, 25, 0.12);
+    --ui-border-stronger: rgba(15, 20, 25, 0.16);
+    --ui-border-strongest: rgba(15, 20, 25, 0.2);
+    --ui-border-subtle: rgba(15, 20, 25, 0.05);
+    --ui-surface: rgba(15, 20, 25, 0.06);
+    --ui-surface-1: rgba(15, 20, 25, 0.03);
+    --ui-surface-2: rgba(15, 20, 25, 0.04);
+    --ui-surface-3: rgba(15, 20, 25, 0.1);
+    --ui-primary: #1d9bf0;
+    --ui-primary-shadow: rgba(29, 155, 240, 0.35);
+    --ui-primary-tint: #1d9bf014;
+    --ui-accent-tint: #7c3aed1f;
+    --ui-danger: #e0245e;
+    --ui-success: #00a06a;
+    --ui-warning: #c47b00;
+    --ui-error: #d83b3b;
+    --ui-overlay: rgba(0, 0, 0, 0.45);
+    --ui-overlay-strong: rgba(0, 0, 0, 0.55);
+    --ui-shadow: rgba(0, 0, 0, 0.2);
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+    box-sizing: border-box;
+  }
+  body {
+    @apply bg-background text-foreground;
+    --font-sans: var(--font-syne), 'Syne Fallback', sans-serif;
+    margin: 0;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  button,
+  input,
+  textarea,
+  select,
+  a {
+    transition:
+      background-color 0.18s ease,
+      color 0.18s ease,
+      border-color 0.18s ease,
+      box-shadow 0.18s ease,
+      transform 0.18s ease,
+      opacity 0.18s ease;
+  }
+
+  button:active {
+    transform: scale(0.98);
+  }
+}

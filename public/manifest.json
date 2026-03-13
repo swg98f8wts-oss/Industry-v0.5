@@ -1,0 +1,8 @@
+{
+  "name": "tweet-service",
+  "short_name": "tweet-service",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0a0a0a",
+  "theme_color": "#0a0a0a"
+}
