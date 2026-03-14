@@ -9,11 +9,8 @@ import {
   ImageIcon, XIcon, BackIcon, RepostIcon, QuoteIcon, NavSearchIcon as SearchIcon,
 } from "@/components/icons"
 import type { Post, User, Comment } from "@/lib/types"
-import { initI18n, type Locale, type Translator } from "@/lib/i18n"
-import { useTranslation } from "react-i18next"
+import { getTranslator, type Locale, type Translator } from "@/lib/i18n"
 import { signIn, signOut } from "next-auth/react"
-
-initI18n()
 
 const fetcher = (url: string) => fetch(url).then((r) => r.json())
 const DEFAULT_PRIVACY = {
@@ -922,11 +919,7 @@ export default function TweetService() {
   const homeHeaderRef = useRef<HTMLDivElement>(null)
   const feedScrollRef = useRef<HTMLDivElement>(null)
   const lastScrollTopRef = useRef(0)
-  const { t: rawT, i18n } = useTranslation()
-  const t = useCallback<Translator>(
-    (key, params) => rawT(key as string, params as Record<string, string | number> | undefined) as string,
-    [rawT],
-  )
+  const t = useMemo(() => getTranslator(language), [language])
   const postLabels = useMemo(() => ({
     youReposted: t("youReposted"),
     undoRepost: t("undoRepost"),
@@ -986,10 +979,6 @@ export default function TweetService() {
     document.documentElement.lang = language
     localStorage.setItem("lang", language)
   }, [language])
-
-  useEffect(() => {
-    i18n.changeLanguage(language)
-  }, [i18n, language])
 
   useEffect(() => {
     if (typeof window === "undefined") return

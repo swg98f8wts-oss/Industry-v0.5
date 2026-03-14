@@ -1,5 +1,4 @@
 import i18n from 'i18next'
-import { initReactI18next } from 'react-i18next'
 
 export type Locale = 'en' | 'ru'
 type TranslationMap = Record<string, string>
@@ -178,7 +177,7 @@ const resources = {
 
 export function initI18n() {
   if (!i18n.isInitialized) {
-    i18n.use(initReactI18next).init({
+    i18n.init({
       resources,
       lng: 'en',
       fallbackLng: 'en',
@@ -195,8 +194,11 @@ export function setI18nLanguage(locale: Locale) {
   }
 }
 
-export function getTranslator(): Translator {
+export function getTranslator(locale: Locale): Translator {
   const instance = initI18n()
+  if (instance.language !== locale) {
+    instance.changeLanguage(locale)
+  }
   return (key: I18nKey, params?: Record<string, string | number>) =>
     instance.t(key, { ...params, defaultValue: translationsEn[key] ?? String(key) }) as string
 }
