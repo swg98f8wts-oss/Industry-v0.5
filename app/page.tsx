@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect, useCallback, useRef, useMemo } from "react"
+import { useState, useEffect, useCallback, useRef } from "react"
 import type { UIEvent } from "react"
 import useSWR, { mutate } from "swr"
 import PostCard, { type PostLabels } from "@/components/post-card"
@@ -919,8 +919,8 @@ export default function TweetService() {
   const homeHeaderRef = useRef<HTMLDivElement>(null)
   const feedScrollRef = useRef<HTMLDivElement>(null)
   const lastScrollTopRef = useRef(0)
-  const t = useMemo(() => getTranslator(language), [language])
-  const postLabels = useMemo(() => ({
+  const t = getTranslator(language)
+  const postLabels = {
     youReposted: t("youReposted"),
     undoRepost: t("undoRepost"),
     repost: t("repost"),
@@ -929,7 +929,7 @@ export default function TweetService() {
     minutesShort: t("minutesShort"),
     hoursShort: t("hoursShort"),
     daysShort: t("daysShort"),
-  }), [t, language])
+  }
   const dateLocale = language === "ru" ? "ru-RU" : "en-US"
 
   // Compose state
@@ -1175,13 +1175,13 @@ export default function TweetService() {
   const overLimit = remaining < 0
   const nearLimit = remaining <= 20
 
-  const trending = useMemo(() => ([
+  const trending = ([
     { tag: "#shipping", count: `24.1k ${t("postsWord")}` },
     { tag: "#devhumor", count: `18.4k ${t("postsWord")}` },
     { tag: "#productivity", count: `9.2k ${t("postsWord")}` },
     { tag: "#reading", count: `7.8k ${t("postsWord")}` },
     { tag: "#coding", count: `6.3k ${t("postsWord")}` },
-  ]), [t])
+  ])
 
   return (
     <>
