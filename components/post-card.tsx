@@ -4,18 +4,29 @@ import { useState, useRef, useEffect } from "react"
 import { HeartIcon, RepostIcon, ReplyIcon, BookmarkIcon, QuoteIcon } from "./icons"
 import type { Post } from "@/lib/types"
 
+export type PostLabels = {
+  youReposted: string
+  undoRepost: string
+  repost: string
+  quotePost: string
+  now: string
+  minutesShort: string
+  hoursShort: string
+  daysShort: string
+}
+
 function fmt(n: number) {
   return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
 }
 
-function timeAgo(dateStr: string) {
+function timeAgo(dateStr: string, labels: PostLabels) {
   const now = new Date()
   const date = new Date(dateStr)
   const diff = Math.floor((now.getTime() - date.getTime()) / 1000)
-  if (diff < 60) return "now"
-  if (diff < 3600) return `${Math.floor(diff / 60)}m`
-  if (diff < 86400) return `${Math.floor(diff / 3600)}h`
-  if (diff < 604800) return `${Math.floor(diff / 86400)}d`
+  if (diff < 60) return labels.now
+  if (diff < 3600) return `${Math.floor(diff / 60)}${labels.minutesShort}`
+  if (diff < 86400) return `${Math.floor(diff / 3600)}${labels.hoursShort}`
+  if (diff < 604800) return `${Math.floor(diff / 86400)}${labels.daysShort}`
   return date.toLocaleDateString()
 }
 
@@ -24,11 +35,13 @@ function RepostMenu({
   onRepost,
   onQuoteRepost,
   onClose,
+  labels,
 }: {
   post: Post
   onRepost: () => void
   onQuoteRepost: () => void
   onClose: () => void
+  labels: PostLabels
 }) {
   const ref = useRef<HTMLDivElement>(null)
 
@@ -69,7 +82,7 @@ function RepostMenu({
         onClick={(e) => { e.stopPropagation(); onRepost(); onClose() }}
       >
         <RepostIcon size={16} />
-        <span>{post.reposted ? "Undo Repost" : "Repost"}</span>
+        <span>{post.reposted ? labels.undoRepost : labels.repost}</span>
       </button>
       <button
         style={{
@@ -83,7 +96,7 @@ function RepostMenu({
         onClick={(e) => { e.stopPropagation(); onQuoteRepost(); onClose() }}
       >
         <QuoteIcon size={16} />
-        <span>Quote Post</span>
+        <span>{labels.quotePost}</span>
       </button>
     </div>
   )
@@ -140,6 +153,7 @@ export default function PostCard({
   onOpenComments,
   onOpenProfile,
   isNew,
+  labels,
 }: {
   post: Post
   onLike: (id: string) => void
@@ -149,6 +163,7 @@ export default function PostCard({
   onOpenComments: (post: Post) => void
   onOpenProfile: (userId: string) => void
   isNew?: boolean
+  labels: PostLabels
 }) {
   const [showRepostMenu, setShowRepostMenu] = useState(false)
 
@@ -171,7 +186,7 @@ export default function PostCard({
             fontFamily: "var(--font-mono)",
           }}
         >
-          <RepostIcon size={13} /> <span>You reposted</span>
+          <RepostIcon size={13} /> <span>{labels.youReposted}</span>
         </div>
       )}
       <div style={{ display: "flex", gap: "12px", padding: "14px 20px 0" }}>
@@ -200,7 +215,7 @@ export default function PostCard({
               @{post.username}
             </span>
             <span style={{ color: "var(--ui-muted-25)", fontSize: "12px", fontFamily: "var(--font-mono)", marginLeft: "auto" }}>
-              {timeAgo(post.created_at)}
+              {timeAgo(post.created_at, labels)}
             </span>
           </div>
           <div style={{ fontSize: "15px", lineHeight: 1.6, whiteSpace: "pre-wrap", wordBreak: "break-word", marginBottom: "10px" }}>
@@ -246,6 +261,7 @@ export default function PostCard({
                   onRepost={() => onRepost(post.id)}
                   onQuoteRepost={() => onQuoteRepost(post)}
                   onClose={() => setShowRepostMenu(false)}
+                  labels={labels}
                 />
               )}
             </div>

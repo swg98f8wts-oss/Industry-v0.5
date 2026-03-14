@@ -1,14 +1,19 @@
 "use client"
 
-import { useState, useEffect, useCallback, useRef } from "react"
+import { useState, useEffect, useCallback, useRef, useMemo } from "react"
 import type { UIEvent } from "react"
 import useSWR, { mutate } from "swr"
-import PostCard from "@/components/post-card"
+import PostCard, { type PostLabels } from "@/components/post-card"
 import {
   NavHomeIcon, NavSearchIcon, NavComposeIcon, NavHeartIcon, NavProfileIcon,
   ImageIcon, XIcon, BackIcon, RepostIcon, QuoteIcon, NavSearchIcon as SearchIcon,
 } from "@/components/icons"
 import type { Post, User, Comment } from "@/lib/types"
+import { initI18n, type Locale, type Translator } from "@/lib/i18n"
+import { useTranslation } from "react-i18next"
+import { signIn, signOut } from "next-auth/react"
+
+initI18n()
 
 const fetcher = (url: string) => fetch(url).then((r) => r.json())
 const DEFAULT_PRIVACY = {
@@ -18,7 +23,7 @@ const DEFAULT_PRIVACY = {
 }
 
 // ── Auth Screen ──
-function AuthScreen({ onAuth }: { onAuth: () => void }) {
+function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
   const [mode, setMode] = useState<"login" | "register">("login")
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
@@ -26,6 +31,7 @@ function AuthScreen({ onAuth }: { onAuth: () => void }) {
   const [displayName, setDisplayName] = useState("")
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(false)
+  const [socialLoading, setSocialLoading] = useState<string | null>(null)
 
   const handleSubmit = async () => {
     setError("")
@@ -42,14 +48,33 @@ function AuthScreen({ onAuth }: { onAuth: () => void }) {
       })
       const data = await res.json()
       if (!res.ok) {
-        setError(data.error || "Something went wrong")
+        setError(data.error || t("somethingWrong"))
         return
       }
       onAuth()
     } catch {
-      setError("Network error")
+      setError(t("networkError"))
     } finally {
       setLoading(false)
+    }
+  }
+
+  const handleSocial = async (provider: "google" | "apple" | "vk") => {
+    setError("")
+    setSocialLoading(provider)
+    try {
+      const res = await signIn(provider, { redirect: false, callbackUrl: "/" })
+      if (!res || res.error) {
+        setError(t("socialNotConfigured"))
+        return
+      }
+      if (res.url && typeof window !== "undefined") {
+        window.location.href = res.url
+      }
+    } catch {
+      setError(t("socialNotConfigured"))
+    } finally {
+      setSocialLoading(null)
     }
   }
 
@@ -69,16 +94,64 @@ function AuthScreen({ onAuth }: { onAuth: () => void }) {
             Industry
           </span>
         </div>
-        <p style={{ textAlign: "center", color: "var(--ui-muted)", fontSize: "14px", marginBottom: "32px" }}>
-          {mode === "login" ? "Welcome back" : "Create your account"}
+        <p style={{ textAlign: "center", color: "var(--ui-muted)", fontSize: "14px", marginBottom: "20px" }}>
+          {mode === "login" ? t("welcomeBack") : t("createAccount")}
         </p>
 
         <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
           {mode === "register" && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginBottom: "2px" }}>
+              <button
+                onClick={() => handleSocial("google")}
+                disabled={!!socialLoading}
+                style={{
+                  width: "100%", padding: "12px 14px", borderRadius: "100px",
+                  border: "1px solid var(--ui-border-stronger)", background: "var(--ui-panel)",
+                  color: "var(--ui-text)", fontSize: "14px", fontWeight: 700,
+                  fontFamily: "var(--font-sans)", cursor: "pointer",
+                  opacity: socialLoading ? 0.7 : 1,
+                }}
+              >
+                {socialLoading === "google" ? "..." : t("continueWithGoogle")}
+              </button>
+              <button
+                onClick={() => handleSocial("apple")}
+                disabled={!!socialLoading}
+                style={{
+                  width: "100%", padding: "12px 14px", borderRadius: "100px",
+                  border: "1px solid var(--ui-border-stronger)", background: "var(--ui-panel)",
+                  color: "var(--ui-text)", fontSize: "14px", fontWeight: 700,
+                  fontFamily: "var(--font-sans)", cursor: "pointer",
+                  opacity: socialLoading ? 0.7 : 1,
+                }}
+              >
+                {socialLoading === "apple" ? "..." : t("continueWithApple")}
+              </button>
+              <button
+                onClick={() => handleSocial("vk")}
+                disabled={!!socialLoading}
+                style={{
+                  width: "100%", padding: "12px 14px", borderRadius: "100px",
+                  border: "1px solid var(--ui-border-stronger)", background: "var(--ui-panel)",
+                  color: "var(--ui-text)", fontSize: "14px", fontWeight: 700,
+                  fontFamily: "var(--font-sans)", cursor: "pointer",
+                  opacity: socialLoading ? 0.7 : 1,
+                }}
+              >
+                {socialLoading === "vk" ? "..." : t("continueWithVk")}
+              </button>
+              <div style={{ display: "flex", alignItems: "center", gap: "10px", marginTop: "2px" }}>
+                <div style={{ height: 1, background: "var(--ui-border)", flex: 1 }} />
+                <span style={{ fontSize: "12px", color: "var(--ui-muted)" }}>{t("orDivider")}</span>
+                <div style={{ height: 1, background: "var(--ui-border)", flex: 1 }} />
+              </div>
+            </div>
+          )}
+          {mode === "register" && (
             <>
               <input
                 type="text"
-                placeholder="Display name"
+                placeholder={t("displayName")}
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
                 style={{
@@ -90,7 +163,7 @@ function AuthScreen({ onAuth }: { onAuth: () => void }) {
               />
               <input
                 type="text"
-                placeholder="Username"
+                placeholder={t("username")}
                 value={username}
                 onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ""))}
                 style={{
@@ -104,7 +177,7 @@ function AuthScreen({ onAuth }: { onAuth: () => void }) {
           )}
           <input
             type="email"
-            placeholder="Email"
+            placeholder={t("email")}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             style={{
@@ -116,7 +189,7 @@ function AuthScreen({ onAuth }: { onAuth: () => void }) {
           />
           <input
             type="password"
-            placeholder="Password"
+            placeholder={t("password")}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
@@ -140,11 +213,11 @@ function AuthScreen({ onAuth }: { onAuth: () => void }) {
               opacity: loading ? 0.6 : 1,
             }}
           >
-            {loading ? "..." : mode === "login" ? "Sign In" : "Create Account"}
+            {loading ? "..." : mode === "login" ? t("signIn") : t("createAccountButton")}
           </button>
         </div>
         <p style={{ textAlign: "center", marginTop: "20px", fontSize: "14px", color: "var(--ui-muted)" }}>
-          {mode === "login" ? "Don't have an account? " : "Already have an account? "}
+          {mode === "login" ? t("dontHaveAccount") : t("alreadyHaveAccount")}
           <button
             onClick={() => { setMode(mode === "login" ? "register" : "login"); setError("") }}
             style={{
@@ -152,7 +225,7 @@ function AuthScreen({ onAuth }: { onAuth: () => void }) {
               fontFamily: "var(--font-sans)", fontSize: "14px", fontWeight: 600,
             }}
           >
-            {mode === "login" ? "Sign up" : "Sign in"}
+            {mode === "login" ? t("signUp") : t("signInAlt")}
           </button>
         </p>
       </div>
@@ -167,12 +240,14 @@ function CommentsModal({
   onLike,
   onRepost,
   onBookmark,
+  t,
 }: {
   post: Post
   onClose: () => void
   onLike: (id: string) => void
   onRepost: (id: string) => void
   onBookmark: (id: string) => void
+  t: Translator
 }) {
   const { data } = useSWR(`/api/posts/${post.id}/comments`, fetcher, { refreshInterval: 5000 })
   const [text, setText] = useState("")
@@ -232,7 +307,7 @@ function CommentsModal({
             <XIcon size={16} />
           </button>
           <span style={{ flex: 1, textAlign: "center", fontSize: "16px", fontWeight: 800, letterSpacing: "-0.3px" }}>
-            Post
+            {t("post")}
           </span>
           <div style={{ width: 32 }} />
         </div>
@@ -264,13 +339,13 @@ function CommentsModal({
                 {post.image_url && (
                   <img
                     src={post.image_url}
-                    alt="Post image"
+                    alt={t("post")}
                     style={{ width: "100%", borderRadius: "14px", marginTop: "10px", maxHeight: "300px", objectFit: "cover" }}
                   />
                 )}
                 <div style={{ display: "flex", gap: "16px", marginTop: "12px", fontSize: "12px", fontFamily: "var(--font-mono)", color: "var(--ui-muted)" }}>
-                  <span>{Number(post.comments_count)} replies</span>
-                  <span>{Number(post.reposts_count)} reposts</span>
+                  <span>{Number(post.comments_count)} {t("replies")}</span>
+                  <span>{Number(post.reposts_count)} {t("reposts")}</span>
                   <span style={{ color: post.liked ? "var(--ui-danger)" : undefined }}>
                     {post.liked ? "♥" : "♡"} {Number(post.likes_count)}
                   </span>
@@ -282,7 +357,7 @@ function CommentsModal({
           {/* Comments */}
           {comments.length === 0 ? (
             <div style={{ padding: "40px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "14px" }}>
-              No replies yet
+              {t("noRepliesYet")}
             </div>
           ) : (
             comments.map((c) => (
@@ -324,7 +399,7 @@ function CommentsModal({
         >
           <input
             type="text"
-            placeholder="Reply..."
+            placeholder={t("replyPlaceholder")}
             value={text}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
@@ -345,7 +420,7 @@ function CommentsModal({
               opacity: text.trim() && !submitting ? 1 : 0.4,
             }}
           >
-            Reply
+            {t("reply")}
           </button>
         </div>
       </div>
@@ -358,10 +433,12 @@ function QuoteComposeModal({
   quotedPost,
   onSubmit,
   onClose,
+  t,
 }: {
   quotedPost: Post
   onSubmit: (text: string, quotedPost: Post) => void
   onClose: () => void
+  t: Translator
 }) {
   const [text, setText] = useState("")
   const MAX = 280
@@ -408,7 +485,7 @@ function QuoteComposeModal({
             <XIcon size={16} />
           </button>
           <span style={{ flex: 1, textAlign: "center", fontSize: "16px", fontWeight: 800, letterSpacing: "-0.3px" }}>
-            Quote Post
+            {t("quotePost")}
           </span>
           <button
             disabled={!text.trim() || over}
@@ -421,12 +498,12 @@ function QuoteComposeModal({
               cursor: text.trim() && !over ? "pointer" : "default",
             }}
           >
-            Post
+            {t("post")}
           </button>
         </div>
         <div style={{ padding: "16px 18px" }}>
           <textarea
-            placeholder="Add a comment..."
+            placeholder={t("addComment")}
             value={text}
             onChange={(e) => setText(e.target.value)}
             autoFocus
@@ -486,6 +563,9 @@ function UserProfileModal({
   onBookmark,
   onQuoteRepost,
   onOpenComments,
+  t,
+  postLabels,
+  dateLocale,
 }: {
   userId: string
   currentUserId: string
@@ -495,6 +575,9 @@ function UserProfileModal({
   onBookmark: (id: string) => void
   onQuoteRepost: (post: Post) => void
   onOpenComments: (post: Post) => void
+  t: Translator
+  postLabels: PostLabels
+  dateLocale: string
 }) {
   const { data: userData, mutate: mutateUser } = useSWR(`/api/users/${userId}`, fetcher)
   const { data: postsData } = useSWR(`/api/posts?userId=${userId}`, fetcher)
@@ -525,7 +608,7 @@ function UserProfileModal({
 
   if (!user) return null
 
-  const joined = new Date(user.created_at).toLocaleDateString("en-US", { month: "long", year: "numeric" })
+  const joined = new Date(user.created_at).toLocaleDateString(dateLocale, { month: "long", year: "numeric" })
 
   return (
     <div
@@ -557,7 +640,7 @@ function UserProfileModal({
             <BackIcon size={18} />
           </button>
           <span style={{ flex: 1, textAlign: "center", fontSize: "17px", fontWeight: 800, letterSpacing: "-0.5px" }}>
-            Profile
+            {t("profile")}
           </span>
           <div style={{ width: 32 }} />
         </div>
@@ -596,7 +679,7 @@ function UserProfileModal({
                   cursor: "pointer",
                 }}
               >
-                {user.is_following ? "Following" : "Follow"}
+                {user.is_following ? t("following") : t("follow")}
               </button>
             )}
           </div>
@@ -607,12 +690,12 @@ function UserProfileModal({
           {user.bio && <div style={{ fontSize: "14px", lineHeight: 1.55, marginBottom: "10px" }}>{user.bio}</div>}
           <div style={{ display: "flex", gap: "14px", flexWrap: "wrap", fontSize: "12px", color: "var(--ui-muted)", marginBottom: "12px" }}>
             {user.location && <span>{user.location}</span>}
-            <span>Joined {joined}</span>
+            <span>{t("joined")} {joined}</span>
           </div>
           <div style={{ display: "flex", gap: "18px", fontSize: "13px", fontFamily: "var(--font-mono)", color: "var(--ui-muted)" }}>
-            <span><strong style={{ color: "var(--ui-text)", fontFamily: "var(--font-sans)" }}>{Number(user.following_count)}</strong> Following</span>
-            <span><strong style={{ color: "var(--ui-text)", fontFamily: "var(--font-sans)" }}>{Number(user.followers_count)}</strong> Followers</span>
-            <span><strong style={{ color: "var(--ui-text)", fontFamily: "var(--font-sans)" }}>{Number(user.posts_count)}</strong> Posts</span>
+            <span><strong style={{ color: "var(--ui-text)", fontFamily: "var(--font-sans)" }}>{Number(user.following_count)}</strong> {t("following")}</span>
+            <span><strong style={{ color: "var(--ui-text)", fontFamily: "var(--font-sans)" }}>{Number(user.followers_count)}</strong> {t("followers")}</span>
+            <span><strong style={{ color: "var(--ui-text)", fontFamily: "var(--font-sans)" }}>{Number(user.posts_count)}</strong> {t("posts")}</span>
           </div>
         </div>
 
@@ -623,7 +706,7 @@ function UserProfileModal({
             fontSize: "14px", fontWeight: 700, color: "var(--ui-text)",
             position: "relative",
           }}>
-            Posts
+            {t("posts")}
             <div style={{ position: "absolute", bottom: "-1px", left: "50%", transform: "translateX(-50%)", width: "40px", height: "2px", borderRadius: "2px", background: "var(--ui-primary)" }} />
           </div>
         </div>
@@ -631,7 +714,7 @@ function UserProfileModal({
         <div style={{ paddingBottom: "80px" }}>
           {posts.length === 0 ? (
             <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
-              No posts yet
+              {t("noPostsYet")}
             </div>
           ) : (
             posts.map((post) => (
@@ -644,6 +727,7 @@ function UserProfileModal({
                 onQuoteRepost={onQuoteRepost}
                 onOpenComments={onOpenComments}
                 onOpenProfile={() => {}}
+                labels={postLabels}
               />
             ))
           )}
@@ -658,10 +742,12 @@ function EditProfileModal({
   user,
   onClose,
   onSave,
+  t,
 }: {
   user: User
   onClose: () => void
   onSave: () => void
+  t: Translator
 }) {
   const [displayName, setDisplayName] = useState(user.display_name)
   const [bio, setBio] = useState(user.bio || "")
@@ -714,7 +800,7 @@ function EditProfileModal({
           >
             <XIcon size={16} />
           </button>
-          <span style={{ flex: 1, textAlign: "center", fontSize: "16px", fontWeight: 800 }}>Edit Profile</span>
+          <span style={{ flex: 1, textAlign: "center", fontSize: "16px", fontWeight: 800 }}>{t("editProfile")}</span>
           <button
             onClick={handleSave}
             disabled={saving}
@@ -725,12 +811,12 @@ function EditProfileModal({
               cursor: "pointer", opacity: saving ? 0.6 : 1,
             }}
           >
-            Save
+            {t("save")}
           </button>
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
           <div>
-            <label style={{ fontSize: "12px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)", marginBottom: "4px", display: "block" }}>Display Name</label>
+            <label style={{ fontSize: "12px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)", marginBottom: "4px", display: "block" }}>{t("displayName")}</label>
             <input
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
@@ -743,7 +829,7 @@ function EditProfileModal({
             />
           </div>
           <div>
-            <label style={{ fontSize: "12px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)", marginBottom: "4px", display: "block" }}>Bio</label>
+            <label style={{ fontSize: "12px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)", marginBottom: "4px", display: "block" }}>{t("bio")}</label>
             <textarea
               value={bio}
               onChange={(e) => setBio(e.target.value)}
@@ -757,7 +843,7 @@ function EditProfileModal({
             />
           </div>
           <div>
-            <label style={{ fontSize: "12px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)", marginBottom: "4px", display: "block" }}>Location</label>
+            <label style={{ fontSize: "12px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)", marginBottom: "4px", display: "block" }}>{t("location")}</label>
             <input
               value={location}
               onChange={(e) => setLocation(e.target.value)}
@@ -829,13 +915,29 @@ export default function TweetService() {
   const [editingProfile, setEditingProfile] = useState(false)
   const [profileTab, setProfileTab] = useState<"posts" | "bookmarks">("posts")
   const [theme, setTheme] = useState<"dark" | "light">("dark")
-  const [language, setLanguage] = useState<"en" | "ru">("en")
+  const [language, setLanguage] = useState<Locale>("en")
   const [privacy, setPrivacy] = useState(DEFAULT_PRIVACY)
   const [homeHeaderHidden, setHomeHeaderHidden] = useState(false)
   const [homeHeaderHeight, setHomeHeaderHeight] = useState(0)
   const homeHeaderRef = useRef<HTMLDivElement>(null)
   const feedScrollRef = useRef<HTMLDivElement>(null)
   const lastScrollTopRef = useRef(0)
+  const { t: rawT, i18n } = useTranslation()
+  const t = useCallback<Translator>(
+    (key, params) => rawT(key as string, params as Record<string, string | number> | undefined) as string,
+    [rawT],
+  )
+  const postLabels = useMemo(() => ({
+    youReposted: t("youReposted"),
+    undoRepost: t("undoRepost"),
+    repost: t("repost"),
+    quotePost: t("quotePost"),
+    now: t("now"),
+    minutesShort: t("minutesShort"),
+    hoursShort: t("hoursShort"),
+    daysShort: t("daysShort"),
+  }), [t, language])
+  const dateLocale = language === "ru" ? "ru-RU" : "en-US"
 
   // Compose state
   const [draft, setDraft] = useState("")
@@ -884,6 +986,10 @@ export default function TweetService() {
     document.documentElement.lang = language
     localStorage.setItem("lang", language)
   }, [language])
+
+  useEffect(() => {
+    i18n.changeLanguage(language)
+  }, [i18n, language])
 
   useEffect(() => {
     if (typeof window === "undefined") return
@@ -1051,6 +1157,9 @@ export default function TweetService() {
   }
 
   const handleLogout = async () => {
+    try {
+      await signOut({ redirect: false })
+    } catch {}
     await fetch("/api/auth/logout", { method: "POST" })
     setAuthed(false)
     mutateMe()
@@ -1063,13 +1172,13 @@ export default function TweetService() {
         display: "flex", alignItems: "center", justifyContent: "center",
         fontFamily: "var(--font-sans)",
       }}>
-        <div style={{ fontSize: "15px", color: "var(--ui-muted)" }}>Loading...</div>
+        <div style={{ fontSize: "15px", color: "var(--ui-muted)" }}>{t("loading")}</div>
       </div>
     )
   }
 
   if (!authed) {
-    return <AuthScreen onAuth={() => { setAuthed(true); mutateMe() }} />
+    return <AuthScreen onAuth={() => { setAuthed(true); mutateMe() }} t={t} />
   }
 
   const MAX = 280
@@ -1077,13 +1186,13 @@ export default function TweetService() {
   const overLimit = remaining < 0
   const nearLimit = remaining <= 20
 
-  const trending = [
-    { tag: "#shipping", count: "24.1k posts" },
-    { tag: "#devhumor", count: "18.4k posts" },
-    { tag: "#productivity", count: "9.2k posts" },
-    { tag: "#reading", count: "7.8k posts" },
-    { tag: "#coding", count: "6.3k posts" },
-  ]
+  const trending = useMemo(() => ([
+    { tag: "#shipping", count: `24.1k ${t("postsWord")}` },
+    { tag: "#devhumor", count: `18.4k ${t("postsWord")}` },
+    { tag: "#productivity", count: `9.2k ${t("postsWord")}` },
+    { tag: "#reading", count: `7.8k ${t("postsWord")}` },
+    { tag: "#coding", count: `6.3k ${t("postsWord")}` },
+  ]), [t])
 
   return (
     <>
@@ -1107,7 +1216,16 @@ export default function TweetService() {
         background: "var(--ui-bg)", color: "var(--ui-text)",
         fontFamily: "var(--font-sans)",
       }}>
-        <div ref={feedScrollRef} onScroll={handleFeedScroll} style={{ overflowY: "auto", paddingBottom: "80px" }}>
+        <div
+          ref={feedScrollRef}
+          onScroll={handleFeedScroll}
+          style={{
+            height: "100vh",
+            overflowY: "auto",
+            paddingBottom: "80px",
+            WebkitOverflowScrolling: "touch",
+          }}
+        >
           {/* ── HOME ── */}
           {page === "home" && (
             <>
@@ -1157,7 +1275,7 @@ export default function TweetService() {
                           position: "relative",
                         }}
                       >
-                        {tab === "for-you" ? "For You" : "Following"}
+                        {tab === "for-you" ? t("forYou") : t("followingTab")}
                         {activeTab === tab && (
                           <div style={{
                             position: "absolute", bottom: "-1px", left: "50%", transform: "translateX(-50%)",
@@ -1172,7 +1290,7 @@ export default function TweetService() {
               <div>
                 {feedPosts.length === 0 ? (
                   <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
-                    No posts yet. Create the first one!
+                    {t("noPostsFeed")}
                   </div>
                 ) : (
                   feedPosts.map((post) => (
@@ -1185,6 +1303,7 @@ export default function TweetService() {
                       onQuoteRepost={setQuoteTarget}
                       onOpenComments={setCommentsTarget}
                       onOpenProfile={setViewingProfile}
+                      labels={postLabels}
                     />
                   ))
                 )}
@@ -1202,7 +1321,7 @@ export default function TweetService() {
                 padding: "0 20px",
               }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "12px", padding: "14px 0" }}>
-                  <div style={{ flex: 1, fontSize: "17px", fontWeight: 800, letterSpacing: "-0.5px", textAlign: "center" }}>Search</div>
+                  <div style={{ flex: 1, fontSize: "17px", fontWeight: 800, letterSpacing: "-0.5px", textAlign: "center" }}>{t("search")}</div>
                 </div>
               </div>
               <div style={{ padding: "16px 20px" }}>
@@ -1214,7 +1333,7 @@ export default function TweetService() {
                 }}>
                   <SearchIcon />
                   <input
-                    placeholder="Search posts, people..."
+                    placeholder={t("searchPlaceholder")}
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     autoFocus
@@ -1234,7 +1353,7 @@ export default function TweetService() {
                 </div>
                 {searchQuery.trim().length === 0 ? (
                   <div>
-                    <div style={{ fontSize: "18px", fontWeight: 800, letterSpacing: "-0.5px", marginBottom: "12px" }}>Trending</div>
+                    <div style={{ fontSize: "18px", fontWeight: 800, letterSpacing: "-0.5px", marginBottom: "12px" }}>{t("trending")}</div>
                     {trending.map((t) => (
                       <div
                         key={t.tag}
@@ -1252,7 +1371,7 @@ export default function TweetService() {
                   </div>
                 ) : searchPosts.length === 0 ? (
                   <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
-                    {"No results for \""}{searchQuery}{"\""}
+                    {t("noResultsFor", { query: searchQuery })}
                   </div>
                 ) : (
                   <div>
@@ -1266,6 +1385,7 @@ export default function TweetService() {
                         onQuoteRepost={setQuoteTarget}
                         onOpenComments={setCommentsTarget}
                         onOpenProfile={setViewingProfile}
+                        labels={postLabels}
                       />
                     ))}
                   </div>
@@ -1284,7 +1404,7 @@ export default function TweetService() {
                 padding: "0 20px",
               }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "12px", padding: "14px 0" }}>
-                  <div style={{ flex: 1, fontSize: "17px", fontWeight: 800, letterSpacing: "-0.5px", textAlign: "center" }}>New Post</div>
+                  <div style={{ flex: 1, fontSize: "17px", fontWeight: 800, letterSpacing: "-0.5px", textAlign: "center" }}>{t("newPost")}</div>
                 </div>
               </div>
               <div style={{ padding: "20px" }}>
@@ -1307,7 +1427,7 @@ export default function TweetService() {
                       <span style={{ fontSize: "13px", fontFamily: "var(--font-mono)", color: "var(--ui-muted)" }}>@{currentUser.username}</span>
                     </div>
                     <textarea
-                      placeholder="What is happening?!"
+                      placeholder={t("whatHappening")}
                       value={draft}
                       onChange={(e) => setDraft(e.target.value)}
                       autoFocus
@@ -1321,7 +1441,7 @@ export default function TweetService() {
                     />
                     {imagePreview && (
                       <div style={{ position: "relative", marginTop: "8px" }}>
-                        <img src={imagePreview} alt="Preview" style={{ width: "100%", borderRadius: "14px", maxHeight: "200px", objectFit: "cover" }} />
+                        <img src={imagePreview} alt={t("preview")} style={{ width: "100%", borderRadius: "14px", maxHeight: "200px", objectFit: "cover" }} />
                         <button
                           onClick={() => { setImageFile(null); setImagePreview(null) }}
                           style={{
@@ -1375,7 +1495,7 @@ export default function TweetService() {
                         opacity: (draft.trim() || imageFile) && !overLimit && !posting ? 1 : 0.4,
                       }}
                     >
-                      {posting ? "..." : "Post"}
+                      {posting ? "..." : t("post")}
                     </button>
                   </div>
                 </div>
@@ -1393,13 +1513,13 @@ export default function TweetService() {
                 padding: "0 20px",
               }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "12px", padding: "14px 0" }}>
-                  <div style={{ flex: 1, fontSize: "17px", fontWeight: 800, letterSpacing: "-0.5px", textAlign: "center" }}>Likes</div>
+                  <div style={{ flex: 1, fontSize: "17px", fontWeight: 800, letterSpacing: "-0.5px", textAlign: "center" }}>{t("likes")}</div>
                 </div>
               </div>
               <div>
                 {likedPosts.length === 0 ? (
                   <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
-                    {"You haven't liked anything yet."}
+                    {t("noLikesYet")}
                   </div>
                 ) : (
                   likedPosts.map((post) => (
@@ -1412,6 +1532,7 @@ export default function TweetService() {
                       onQuoteRepost={setQuoteTarget}
                       onOpenComments={setCommentsTarget}
                       onOpenProfile={setViewingProfile}
+                      labels={postLabels}
                     />
                   ))
                 )}
@@ -1429,7 +1550,7 @@ export default function TweetService() {
                 padding: "0 20px",
               }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "12px", padding: "14px 0" }}>
-                  <div style={{ flex: 1, fontSize: "17px", fontWeight: 800, letterSpacing: "-0.5px", textAlign: "center" }}>Profile</div>
+                  <div style={{ flex: 1, fontSize: "17px", fontWeight: 800, letterSpacing: "-0.5px", textAlign: "center" }}>{t("profile")}</div>
                 </div>
               </div>
               <div>
@@ -1459,7 +1580,7 @@ export default function TweetService() {
                           cursor: "pointer",
                         }}
                       >
-                        Edit profile
+                        {t("editProfile")}
                       </button>
                       <button
                         onClick={() => setPage("settings")}
@@ -1471,7 +1592,7 @@ export default function TweetService() {
                           cursor: "pointer",
                         }}
                       >
-                        Settings
+                        {t("settings")}
                       </button>
                       <button
                         onClick={handleLogout}
@@ -1483,7 +1604,7 @@ export default function TweetService() {
                           cursor: "pointer",
                         }}
                       >
-                        Logout
+                        {t("logout")}
                       </button>
                     </div>
                   </div>
@@ -1494,16 +1615,16 @@ export default function TweetService() {
                   {currentUser.bio && <div style={{ fontSize: "14px", lineHeight: 1.55, marginBottom: "10px" }}>{currentUser.bio}</div>}
                   <div style={{ display: "flex", gap: "14px", flexWrap: "wrap", fontSize: "12px", color: "var(--ui-muted)", marginBottom: "12px" }}>
                     {currentUser.location && <span>{currentUser.location}</span>}
-                    <span>Joined {new Date(currentUser.created_at).toLocaleDateString("en-US", { month: "long", year: "numeric" })}</span>
+                    <span>{t("joined")} {new Date(currentUser.created_at).toLocaleDateString(language === "ru" ? "ru-RU" : "en-US", { month: "long", year: "numeric" })}</span>
                   </div>
                   <div style={{ display: "flex", gap: "18px", fontSize: "13px", fontFamily: "var(--font-mono)", color: "var(--ui-muted)" }}>
-                    <span><strong style={{ color: "var(--ui-text)", fontFamily: "var(--font-sans)" }}>{Number(currentUser.following_count || 0)}</strong> Following</span>
-                    <span><strong style={{ color: "var(--ui-text)", fontFamily: "var(--font-sans)" }}>{Number(currentUser.followers_count || 0)}</strong> Followers</span>
-                    <span><strong style={{ color: "var(--ui-text)", fontFamily: "var(--font-sans)" }}>{Number(currentUser.posts_count || 0)}</strong> Posts</span>
+                    <span><strong style={{ color: "var(--ui-text)", fontFamily: "var(--font-sans)" }}>{Number(currentUser.following_count || 0)}</strong> {t("following")}</span>
+                    <span><strong style={{ color: "var(--ui-text)", fontFamily: "var(--font-sans)" }}>{Number(currentUser.followers_count || 0)}</strong> {t("followers")}</span>
+                    <span><strong style={{ color: "var(--ui-text)", fontFamily: "var(--font-sans)" }}>{Number(currentUser.posts_count || 0)}</strong> {t("posts")}</span>
                   </div>
                 </div>
                 <div style={{ display: "flex", borderBottom: "1px solid var(--ui-border)" }}>
-                  {([["posts", "Posts"], ["bookmarks", "Saved"]] as const).map(([k, l]) => (
+                  {([["posts", t("posts")], ["bookmarks", t("saved")]] as const).map(([k, l]) => (
                     <button
                       key={k}
                       onClick={() => setProfileTab(k as "posts" | "bookmarks")}
@@ -1528,7 +1649,7 @@ export default function TweetService() {
                 <div>
                   {(profileTab === "posts" ? myPosts : bookmarkedPosts).length === 0 ? (
                     <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
-                      {profileTab === "posts" ? "No posts yet -- go post something!" : "Nothing saved yet."}
+                      {profileTab === "posts" ? t("noPostsProfile") : t("nothingSaved")}
                     </div>
                   ) : (
                     (profileTab === "posts" ? myPosts : bookmarkedPosts).map((post) => (
@@ -1541,6 +1662,7 @@ export default function TweetService() {
                         onQuoteRepost={setQuoteTarget}
                         onOpenComments={setCommentsTarget}
                         onOpenProfile={setViewingProfile}
+                        labels={postLabels}
                       />
                     ))
                   )}
@@ -1569,7 +1691,7 @@ export default function TweetService() {
                   >
                     <BackIcon size={16} />
                   </button>
-                  <div style={{ flex: 1, fontSize: "17px", fontWeight: 800, letterSpacing: "-0.5px", textAlign: "center" }}>Settings</div>
+                  <div style={{ flex: 1, fontSize: "17px", fontWeight: 800, letterSpacing: "-0.5px", textAlign: "center" }}>{t("settings")}</div>
                   <div style={{ width: 32 }} />
                 </div>
               </div>
@@ -1582,10 +1704,10 @@ export default function TweetService() {
                   padding: "14px",
                 }}>
                   <div style={{ fontSize: "13px", fontWeight: 800, color: "var(--ui-muted)", marginBottom: "10px", letterSpacing: "0.4px" }}>
-                    Appearance
+                    {t("appearance")}
                   </div>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
-                    <div style={{ fontSize: "14px", fontWeight: 700 }}>Theme</div>
+                    <div style={{ fontSize: "14px", fontWeight: 700 }}>{t("theme")}</div>
                     <div style={{
                       display: "flex", gap: "6px", padding: "4px",
                       borderRadius: "999px", border: "1px solid var(--ui-border)",
@@ -1601,7 +1723,7 @@ export default function TweetService() {
                           fontFamily: "var(--font-sans)", fontWeight: 700, fontSize: "12px",
                         }}
                       >
-                        Dark
+                        {t("dark")}
                       </button>
                       <button
                         onClick={() => setTheme("light")}
@@ -1613,7 +1735,7 @@ export default function TweetService() {
                           fontFamily: "var(--font-sans)", fontWeight: 700, fontSize: "12px",
                         }}
                       >
-                        Light
+                        {t("light")}
                       </button>
                     </div>
                   </div>
@@ -1626,13 +1748,13 @@ export default function TweetService() {
                   padding: "14px",
                 }}>
                   <div style={{ fontSize: "13px", fontWeight: 800, color: "var(--ui-muted)", marginBottom: "10px", letterSpacing: "0.4px" }}>
-                    Language
+                    {t("language")}
                   </div>
                   <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
-                    <div style={{ fontSize: "14px", fontWeight: 700 }}>App language</div>
+                    <div style={{ fontSize: "14px", fontWeight: 700 }}>{t("appLanguage")}</div>
                     <select
                       value={language}
-                      onChange={(e) => setLanguage(e.target.value as "en" | "ru")}
+                      onChange={(e) => setLanguage(e.target.value as Locale)}
                       style={{
                         padding: "8px 12px",
                         borderRadius: "10px",
@@ -1658,15 +1780,15 @@ export default function TweetService() {
                   padding: "14px",
                 }}>
                   <div style={{ fontSize: "13px", fontWeight: 800, color: "var(--ui-muted)", marginBottom: "10px", letterSpacing: "0.4px" }}>
-                    Privacy
+                    {t("privacy")}
                   </div>
                   <div style={{
                     display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px",
                     padding: "10px 0", borderBottom: "1px solid var(--ui-border)",
                   }}>
                     <div>
-                      <div style={{ fontSize: "14px", fontWeight: 700 }}>Private account</div>
-                      <div style={{ fontSize: "12px", color: "var(--ui-muted)" }}>Only approved followers can see your posts.</div>
+                      <div style={{ fontSize: "14px", fontWeight: 700 }}>{t("privateAccount")}</div>
+                      <div style={{ fontSize: "12px", color: "var(--ui-muted)" }}>{t("privateAccountDesc")}</div>
                     </div>
                     <ToggleSwitch
                       checked={privacy.privateAccount}
@@ -1679,8 +1801,8 @@ export default function TweetService() {
                     padding: "10px 0", borderBottom: "1px solid var(--ui-border)",
                   }}>
                     <div>
-                      <div style={{ fontSize: "14px", fontWeight: 700 }}>Activity status</div>
-                      <div style={{ fontSize: "12px", color: "var(--ui-muted)" }}>Show when you are active.</div>
+                      <div style={{ fontSize: "14px", fontWeight: 700 }}>{t("activityStatus")}</div>
+                      <div style={{ fontSize: "12px", color: "var(--ui-muted)" }}>{t("activityStatusDesc")}</div>
                     </div>
                     <ToggleSwitch
                       checked={privacy.showActivityStatus}
@@ -1693,8 +1815,8 @@ export default function TweetService() {
                     padding: "10px 0",
                   }}>
                     <div>
-                      <div style={{ fontSize: "14px", fontWeight: 700 }}>Direct messages</div>
-                      <div style={{ fontSize: "12px", color: "var(--ui-muted)" }}>Allow messages from people you follow.</div>
+                      <div style={{ fontSize: "14px", fontWeight: 700 }}>{t("directMessages")}</div>
+                      <div style={{ fontSize: "12px", color: "var(--ui-muted)" }}>{t("directMessagesDesc")}</div>
                     </div>
                     <ToggleSwitch
                       checked={privacy.allowMessages}
@@ -1711,7 +1833,7 @@ export default function TweetService() {
                   padding: "14px",
                 }}>
                   <div style={{ fontSize: "13px", fontWeight: 800, color: "var(--ui-muted)", marginBottom: "10px", letterSpacing: "0.4px" }}>
-                    Account
+                    {t("account")}
                   </div>
                   <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
                     <button
@@ -1724,7 +1846,7 @@ export default function TweetService() {
                         cursor: "pointer",
                       }}
                     >
-                      Edit profile
+                      {t("editProfile")}
                     </button>
                     <button
                       onClick={handleLogout}
@@ -1736,7 +1858,7 @@ export default function TweetService() {
                         cursor: "pointer",
                       }}
                     >
-                      Logout
+                      {t("logout")}
                     </button>
                   </div>
                 </div>
@@ -1804,6 +1926,7 @@ export default function TweetService() {
           quotedPost={quoteTarget}
           onSubmit={handleQuotePost}
           onClose={() => setQuoteTarget(null)}
+          t={t}
         />
       )}
       {commentsTarget && (
@@ -1813,6 +1936,7 @@ export default function TweetService() {
           onLike={handleLike}
           onRepost={handleRepost}
           onBookmark={handleBookmark}
+          t={t}
         />
       )}
       {viewingProfile && currentUser && (
@@ -1825,6 +1949,9 @@ export default function TweetService() {
           onBookmark={handleBookmark}
           onQuoteRepost={setQuoteTarget}
           onOpenComments={setCommentsTarget}
+          t={t}
+          postLabels={postLabels}
+          dateLocale={dateLocale}
         />
       )}
       {editingProfile && currentUser && (
@@ -1832,6 +1959,7 @@ export default function TweetService() {
           user={currentUser}
           onClose={() => setEditingProfile(false)}
           onSave={() => mutateMe()}
+          t={t}
         />
       )}
     </>

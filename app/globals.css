@@ -115,7 +115,6 @@
   }
   body {
     @apply bg-background text-foreground;
-    --font-sans: var(--font-syne), 'Syne Fallback', sans-serif;
     margin: 0;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
