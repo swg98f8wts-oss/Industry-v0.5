@@ -13,6 +13,7 @@ export type PostLabels = {
   minutesShort: string
   hoursShort: string
   daysShort: string
+  deletePost: string
 }
 
 function fmt(n: number) {
@@ -152,6 +153,8 @@ export default function PostCard({
   onQuoteRepost,
   onOpenComments,
   onOpenProfile,
+  onDelete,
+  currentUserId,
   isNew,
   labels,
 }: {
@@ -162,10 +165,13 @@ export default function PostCard({
   onQuoteRepost: (post: Post) => void
   onOpenComments: (post: Post) => void
   onOpenProfile: (userId: string) => void
+  onDelete?: (id: string) => void
+  currentUserId?: string | null
   isNew?: boolean
   labels: PostLabels
 }) {
   const [showRepostMenu, setShowRepostMenu] = useState(false)
+  const canDelete = !!onDelete && !!currentUserId && currentUserId === post.user_id
 
   return (
     <div
@@ -217,6 +223,18 @@ export default function PostCard({
             <span style={{ color: "var(--ui-muted-25)", fontSize: "12px", fontFamily: "var(--font-mono)", marginLeft: "auto" }}>
               {timeAgo(post.created_at, labels)}
             </span>
+            {canDelete && (
+              <button
+                onClick={(e) => { e.stopPropagation(); onDelete?.(post.id) }}
+                style={{
+                  border: "none", background: "transparent", cursor: "pointer",
+                  color: "var(--ui-danger)", fontSize: "12px", fontWeight: 700,
+                  fontFamily: "var(--font-sans)",
+                }}
+              >
+                {labels.deletePost}
+              </button>
+            )}
           </div>
           <div style={{ fontSize: "15px", lineHeight: 1.6, whiteSpace: "pre-wrap", wordBreak: "break-word", marginBottom: "10px" }}>
             {post.content}

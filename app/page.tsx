@@ -560,6 +560,7 @@ function UserProfileModal({
   onBookmark,
   onQuoteRepost,
   onOpenComments,
+  onDeletePost,
   t,
   postLabels,
   dateLocale,
@@ -572,6 +573,7 @@ function UserProfileModal({
   onBookmark: (id: string) => void
   onQuoteRepost: (post: Post) => void
   onOpenComments: (post: Post) => void
+  onDeletePost: (id: string) => void
   t: Translator
   postLabels: PostLabels
   dateLocale: string
@@ -724,6 +726,8 @@ function UserProfileModal({
                 onQuoteRepost={onQuoteRepost}
                 onOpenComments={onOpenComments}
                 onOpenProfile={() => {}}
+                onDelete={onDeletePost}
+                currentUserId={currentUserId}
                 labels={postLabels}
               />
             ))
@@ -929,6 +933,7 @@ export default function TweetService() {
     minutesShort: t("minutesShort"),
     hoursShort: t("hoursShort"),
     daysShort: t("daysShort"),
+    deletePost: t("deletePost"),
   }
   const dateLocale = language === "ru" ? "ru-RU" : "en-US"
 
@@ -1098,6 +1103,20 @@ export default function TweetService() {
     optimisticToggle(postId, "bookmarked", "bookmarks_count", `/api/posts/${postId}/bookmark`)
   }, [optimisticToggle])
 
+  const handleDeletePost = useCallback(async (postId: string) => {
+    if (!currentUser) return
+    if (typeof window !== "undefined" && !window.confirm(t("deletePostConfirm"))) return
+    const res = await fetch(`/api/posts/${postId}`, { method: "DELETE" })
+    if (!res.ok) return
+    mutateFeed()
+    mutateLiked()
+    mutate(`/api/posts/bookmarked`)
+    mutate(`/api/posts?userId=${currentUser.id}`)
+    if (searchQuery.trim()) {
+      mutate(`/api/posts?search=${encodeURIComponent(searchQuery)}`)
+    }
+  }, [currentUser, mutateFeed, mutateLiked, searchQuery, t])
+
   const handlePost = async () => {
     if ((!draft.trim() && !imageFile) || posting) return
     setPosting(true)
@@ -1150,6 +1169,17 @@ export default function TweetService() {
       await signOut({ redirect: false })
     } catch {}
     await fetch("/api/auth/logout", { method: "POST" })
+    setAuthed(false)
+    mutateMe()
+  }
+
+  const handleDeleteAccount = async () => {
+    if (typeof window !== "undefined" && !window.confirm(t("deleteAccountConfirm"))) return
+    try {
+      await signOut({ redirect: false })
+    } catch {}
+    const res = await fetch("/api/auth/account", { method: "DELETE" })
+    if (!res.ok) return
     setAuthed(false)
     mutateMe()
   }
@@ -1292,6 +1322,8 @@ export default function TweetService() {
                       onQuoteRepost={setQuoteTarget}
                       onOpenComments={setCommentsTarget}
                       onOpenProfile={setViewingProfile}
+                      onDelete={handleDeletePost}
+                      currentUserId={currentUser?.id}
                       labels={postLabels}
                     />
                   ))
@@ -1374,6 +1406,8 @@ export default function TweetService() {
                         onQuoteRepost={setQuoteTarget}
                         onOpenComments={setCommentsTarget}
                         onOpenProfile={setViewingProfile}
+                        onDelete={handleDeletePost}
+                        currentUserId={currentUser?.id}
                         labels={postLabels}
                       />
                     ))}
@@ -1521,6 +1555,8 @@ export default function TweetService() {
                       onQuoteRepost={setQuoteTarget}
                       onOpenComments={setCommentsTarget}
                       onOpenProfile={setViewingProfile}
+                      onDelete={handleDeletePost}
+                      currentUserId={currentUser?.id}
                       labels={postLabels}
                     />
                   ))
@@ -1651,6 +1687,8 @@ export default function TweetService() {
                         onQuoteRepost={setQuoteTarget}
                         onOpenComments={setCommentsTarget}
                         onOpenProfile={setViewingProfile}
+                        onDelete={handleDeletePost}
+                        currentUserId={currentUser?.id}
                         labels={postLabels}
                       />
                     ))
@@ -1849,6 +1887,21 @@ export default function TweetService() {
                     >
                       {t("logout")}
                     </button>
+                    <button
+                      onClick={handleDeleteAccount}
+                      style={{
+                        padding: "7px 16px", borderRadius: "100px",
+                        border: "1px solid var(--ui-danger)",
+                        background: "transparent", color: "var(--ui-danger)",
+                        fontFamily: "var(--font-sans)", fontSize: "13px", fontWeight: 700,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {t("deleteAccount")}
+                    </button>
+                  </div>
+                  <div style={{ marginTop: "8px", fontSize: "12px", color: "var(--ui-muted)" }}>
+                    {t("deleteAccountDesc")}
                   </div>
                 </div>
               </div>
@@ -1938,6 +1991,7 @@ export default function TweetService() {
           onBookmark={handleBookmark}
           onQuoteRepost={setQuoteTarget}
           onOpenComments={setCommentsTarget}
+          onDeletePost={handleDeletePost}
           t={t}
           postLabels={postLabels}
           dateLocale={dateLocale}
