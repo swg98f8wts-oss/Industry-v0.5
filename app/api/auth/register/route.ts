@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import bcrypt from 'bcryptjs'
-import { sql } from '@/lib/db'
+import { withDbRetry } from '@/lib/db'
 import { setSession } from '@/lib/auth'
 
 export async function POST(request: NextRequest) {
@@ -15,9 +15,9 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Password must be at least 6 characters' }, { status: 400 })
     }
 
-    const existing = await sql`
+    const existing = await withDbRetry((db) => db`
       SELECT id FROM users WHERE username = ${username} OR email = ${email}
-    `
+    `)
     if (existing.length > 0) {
       return NextResponse.json({ error: 'Username or email already exists' }, { status: 409 })
     }
@@ -27,11 +27,11 @@ export async function POST(request: NextRequest) {
     const colors = ['#64d8cb', '#e8a87c', '#7eb8f7', '#b5a7f5', '#f7c59f', '#ff7e7e', '#a8e6cf']
     const avatarColor = colors[Math.floor(Math.random() * colors.length)]
 
-    const rows = await sql`
+    const rows = await withDbRetry((db) => db`
       INSERT INTO users (username, display_name, email, password_hash, avatar_initials, avatar_color)
       VALUES (${username}, ${displayName}, ${email}, ${passwordHash}, ${initials}, ${avatarColor})
       RETURNING id, username, display_name, email, bio, location, avatar_color, avatar_initials, created_at
-    `
+    `)
 
     await setSession(rows[0].id)
 

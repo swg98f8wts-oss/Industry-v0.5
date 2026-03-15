@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { sql } from '@/lib/db'
+import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
 import { toBool, toInt } from '@/lib/normalize'
 
@@ -12,93 +12,90 @@ export async function GET(request: NextRequest) {
     const profileUserId = searchParams.get('userId')
     const search = searchParams.get('search')
 
-    let posts
+    const posts = await withDbRetry((db) => {
+      let whereClause = db``
+      if (search) {
+        const q = `%${search}%`
+        whereClause = db`
+          WHERE (p.content ILIKE ${q} OR u.display_name ILIKE ${q} OR u.username ILIKE ${q})
+            AND p.is_repost = false
+        `
+      } else if (profileUserId) {
+        whereClause = db`
+          WHERE p.user_id = ${profileUserId} AND p.is_repost = false
+        `
+      } else if (tab === 'following' && userId) {
+        whereClause = db`
+          WHERE p.user_id IN (SELECT following_id FROM follows WHERE follower_id = ${userId})
+             OR p.user_id = ${userId}
+        `
+      }
 
-    if (search) {
-      const q = `%${search}%`
-      posts = await sql`
-        SELECT p.id, p.content, p.image_url, p.quoted_post_id, p.is_repost, p.original_post_id, p.created_at,
-               u.id as user_id, u.username, u.display_name, u.avatar_color, u.avatar_initials,
-               (SELECT COUNT(*) FROM likes WHERE post_id = p.id) as likes_count,
-               (SELECT COUNT(*) FROM comments WHERE post_id = p.id) as comments_count,
-               (SELECT COUNT(*) FROM reposts WHERE post_id = p.id) as reposts_count,
-               ${userId ? sql`(SELECT COUNT(*) FROM likes WHERE post_id = p.id AND user_id = ${userId}) > 0` : sql`false`} as liked,
-               ${userId ? sql`(SELECT COUNT(*) FROM reposts WHERE post_id = p.id AND user_id = ${userId}) > 0` : sql`false`} as reposted,
-               ${userId ? sql`(SELECT COUNT(*) FROM bookmarks WHERE post_id = p.id AND user_id = ${userId}) > 0` : sql`false`} as bookmarked
-        FROM posts p
-        JOIN users u ON p.user_id = u.id
-        WHERE (p.content ILIKE ${q} OR u.display_name ILIKE ${q} OR u.username ILIKE ${q})
-          AND p.is_repost = false
-        ORDER BY p.created_at DESC
-        LIMIT 50
-      `
-    } else if (profileUserId) {
-      posts = await sql`
-        SELECT p.id, p.content, p.image_url, p.quoted_post_id, p.is_repost, p.original_post_id, p.created_at,
-               u.id as user_id, u.username, u.display_name, u.avatar_color, u.avatar_initials,
-               (SELECT COUNT(*) FROM likes WHERE post_id = p.id) as likes_count,
-               (SELECT COUNT(*) FROM comments WHERE post_id = p.id) as comments_count,
-               (SELECT COUNT(*) FROM reposts WHERE post_id = p.id) as reposts_count,
-               ${userId ? sql`(SELECT COUNT(*) FROM likes WHERE post_id = p.id AND user_id = ${userId}) > 0` : sql`false`} as liked,
-               ${userId ? sql`(SELECT COUNT(*) FROM reposts WHERE post_id = p.id AND user_id = ${userId}) > 0` : sql`false`} as reposted,
-               ${userId ? sql`(SELECT COUNT(*) FROM bookmarks WHERE post_id = p.id AND user_id = ${userId}) > 0` : sql`false`} as bookmarked
-        FROM posts p
-        JOIN users u ON p.user_id = u.id
-        WHERE p.user_id = ${profileUserId} AND p.is_repost = false
-        ORDER BY p.created_at DESC
-        LIMIT 50
-      `
-    } else if (tab === 'following' && userId) {
-      posts = await sql`
-        SELECT p.id, p.content, p.image_url, p.quoted_post_id, p.is_repost, p.original_post_id, p.created_at,
-               u.id as user_id, u.username, u.display_name, u.avatar_color, u.avatar_initials,
-               (SELECT COUNT(*) FROM likes WHERE post_id = p.id) as likes_count,
-               (SELECT COUNT(*) FROM comments WHERE post_id = p.id) as comments_count,
-               (SELECT COUNT(*) FROM reposts WHERE post_id = p.id) as reposts_count,
-               ${userId ? sql`(SELECT COUNT(*) FROM likes WHERE post_id = p.id AND user_id = ${userId}) > 0` : sql`false`} as liked,
-               ${userId ? sql`(SELECT COUNT(*) FROM reposts WHERE post_id = p.id AND user_id = ${userId}) > 0` : sql`false`} as reposted,
-               ${userId ? sql`(SELECT COUNT(*) FROM bookmarks WHERE post_id = p.id AND user_id = ${userId}) > 0` : sql`false`} as bookmarked
-        FROM posts p
-        JOIN users u ON p.user_id = u.id
-        WHERE p.user_id IN (SELECT following_id FROM follows WHERE follower_id = ${userId})
-           OR p.user_id = ${userId}
-        ORDER BY p.created_at DESC
-        LIMIT 50
-      `
-    } else {
-      posts = await sql`
-        SELECT p.id, p.content, p.image_url, p.quoted_post_id, p.is_repost, p.original_post_id, p.created_at,
-               u.id as user_id, u.username, u.display_name, u.avatar_color, u.avatar_initials,
-               (SELECT COUNT(*) FROM likes WHERE post_id = p.id) as likes_count,
-               (SELECT COUNT(*) FROM comments WHERE post_id = p.id) as comments_count,
-               (SELECT COUNT(*) FROM reposts WHERE post_id = p.id) as reposts_count,
-               ${userId ? sql`(SELECT COUNT(*) FROM likes WHERE post_id = p.id AND user_id = ${userId}) > 0` : sql`false`} as liked,
-               ${userId ? sql`(SELECT COUNT(*) FROM reposts WHERE post_id = p.id AND user_id = ${userId}) > 0` : sql`false`} as reposted,
-               ${userId ? sql`(SELECT COUNT(*) FROM bookmarks WHERE post_id = p.id AND user_id = ${userId}) > 0` : sql`false`} as bookmarked
-        FROM posts p
-        JOIN users u ON p.user_id = u.id
-        ORDER BY p.created_at DESC
-        LIMIT 50
-      `
-    }
+      const userFlagJoins = userId ? db`
+        LEFT JOIN (
+          SELECT DISTINCT post_id FROM likes
+          WHERE user_id = ${userId} AND post_id IN (SELECT id FROM feed_posts)
+        ) my_likes ON my_likes.post_id = fp.id
+        LEFT JOIN (
+          SELECT DISTINCT post_id FROM reposts
+          WHERE user_id = ${userId} AND post_id IN (SELECT id FROM feed_posts)
+        ) my_reposts ON my_reposts.post_id = fp.id
+        LEFT JOIN (
+          SELECT DISTINCT post_id FROM bookmarks
+          WHERE user_id = ${userId} AND post_id IN (SELECT id FROM feed_posts)
+        ) my_bookmarks ON my_bookmarks.post_id = fp.id
+      ` : db``
 
-    // Fetch quoted posts if any
-    const postsWithQuotes = await Promise.all(
-      posts.map(async (post: Record<string, unknown>) => {
-        let quotedPost = null
-        if (post.quoted_post_id) {
-          const qp = await sql`
-            SELECT p.id, p.content, p.image_url, u.username, u.display_name, u.avatar_color, u.avatar_initials
-            FROM posts p JOIN users u ON p.user_id = u.id
-            WHERE p.id = ${post.quoted_post_id as string}
-          `
-          if (qp.length > 0) quotedPost = qp[0]
-        }
-        return { ...post, quoted_post: quotedPost }
-      })
-    )
+      return db`
+      WITH feed_posts AS (
+        SELECT p.id, p.content, p.image_url, p.quoted_post_id, p.is_repost, p.original_post_id, p.created_at,
+               u.id as user_id, u.username, u.display_name, u.avatar_color, u.avatar_initials,
+               qp.id as quoted_id, qp.content as quoted_content, qp.image_url as quoted_image_url,
+               qu.username as quoted_username, qu.display_name as quoted_display_name,
+               qu.avatar_color as quoted_avatar_color, qu.avatar_initials as quoted_avatar_initials
+        FROM posts p
+        JOIN users u ON p.user_id = u.id
+        LEFT JOIN posts qp ON qp.id = p.quoted_post_id
+        LEFT JOIN users qu ON qu.id = qp.user_id
+        ${whereClause}
+        ORDER BY p.created_at DESC
+        LIMIT 50
+      ),
+      like_counts AS (
+        SELECT post_id, COUNT(*) as likes_count
+        FROM likes
+        WHERE post_id IN (SELECT id FROM feed_posts)
+        GROUP BY post_id
+      ),
+      comment_counts AS (
+        SELECT post_id, COUNT(*) as comments_count
+        FROM comments
+        WHERE post_id IN (SELECT id FROM feed_posts)
+        GROUP BY post_id
+      ),
+      repost_counts AS (
+        SELECT post_id, COUNT(*) as reposts_count
+        FROM reposts
+        WHERE post_id IN (SELECT id FROM feed_posts)
+        GROUP BY post_id
+      )
+      SELECT fp.*,
+             COALESCE(lc.likes_count, 0) as likes_count,
+             COALESCE(cc.comments_count, 0) as comments_count,
+             COALESCE(rc.reposts_count, 0) as reposts_count,
+             ${userId ? db`(my_likes.post_id IS NOT NULL)` : db`false`} as liked,
+             ${userId ? db`(my_reposts.post_id IS NOT NULL)` : db`false`} as reposted,
+             ${userId ? db`(my_bookmarks.post_id IS NOT NULL)` : db`false`} as bookmarked
+      FROM feed_posts fp
+      LEFT JOIN like_counts lc ON lc.post_id = fp.id
+      LEFT JOIN comment_counts cc ON cc.post_id = fp.id
+      LEFT JOIN repost_counts rc ON rc.post_id = fp.id
+      ${userFlagJoins}
+      ORDER BY fp.created_at DESC
+      `
+    })
 
-    const normalized = postsWithQuotes.map((post: Record<string, unknown>) => ({
+    const normalized = posts.map((post: Record<string, unknown>) => ({
       ...post,
       likes_count: toInt(post.likes_count),
       comments_count: toInt(post.comments_count),
@@ -106,6 +103,15 @@ export async function GET(request: NextRequest) {
       liked: toBool(post.liked),
       reposted: toBool(post.reposted),
       bookmarked: toBool(post.bookmarked),
+      quoted_post: post.quoted_id ? {
+        id: post.quoted_id as string,
+        content: String(post.quoted_content ?? ''),
+        image_url: (post.quoted_image_url as string | null) ?? null,
+        username: String(post.quoted_username ?? ''),
+        display_name: String(post.quoted_display_name ?? ''),
+        avatar_color: String(post.quoted_avatar_color ?? ''),
+        avatar_initials: String(post.quoted_avatar_initials ?? ''),
+      } : null,
     }))
 
     return NextResponse.json({ posts: normalized })
@@ -132,22 +138,23 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Content exceeds 280 characters' }, { status: 400 })
     }
 
-    const rows = await sql`
-      INSERT INTO posts (user_id, content, image_url, quoted_post_id)
-      VALUES (${session.userId}, ${content || ''}, ${imageUrl || null}, ${quotedPostId || null})
-      RETURNING id, content, image_url, quoted_post_id, is_repost, original_post_id, created_at
-    `
+    const rows = await withDbRetry((db) => db`
+      WITH inserted_post AS (
+        INSERT INTO posts (user_id, content, image_url, quoted_post_id)
+        VALUES (${session.userId}, ${content || ''}, ${imageUrl || null}, ${quotedPostId || null})
+        RETURNING id, user_id, content, image_url, quoted_post_id, is_repost, original_post_id, created_at
+      )
+      SELECT ip.id, ip.content, ip.image_url, ip.quoted_post_id, ip.is_repost, ip.original_post_id, ip.created_at,
+             u.id as user_id, u.username, u.display_name, u.avatar_color, u.avatar_initials
+      FROM inserted_post ip
+      JOIN users u ON u.id = ip.user_id
+    `)
 
     const post = rows[0]
-
-    const user = await sql`
-      SELECT id as user_id, username, display_name, avatar_color, avatar_initials FROM users WHERE id = ${session.userId}
-    `
 
     return NextResponse.json({
       post: {
         ...post,
-        ...user[0],
         likes_count: 0,
         comments_count: 0,
         reposts_count: 0,

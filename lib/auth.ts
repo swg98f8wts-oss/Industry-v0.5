@@ -1,38 +1,91 @@
 import { cookies } from 'next/headers'
-import { sql } from './db'
+import crypto from 'node:crypto'
 import { auth } from '@/auth'
+import { getAuthSecret } from './auth-secret'
+
+const SESSION_COOKIE = 'session_token'
+const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30
+
+function signSessionPayload(payload: string, secret: string) {
+  return crypto.createHmac('sha256', secret).update(payload).digest('base64url')
+}
+
+function encodeSessionToken(userId: string, secret: string) {
+  const payload = Buffer.from(JSON.stringify({
+    userId,
+    exp: Date.now() + SESSION_TTL_SECONDS * 1000,
+  })).toString('base64url')
+
+  return `${payload}.${signSessionPayload(payload, secret)}`
+}
+
+function decodeSessionToken(token: string, secret: string) {
+  const [payload, signature, ...rest] = token.split('.')
+  if (!payload || !signature || rest.length > 0) return null
+
+  const expected = signSessionPayload(payload, secret)
+  const signatureBuffer = Buffer.from(signature)
+  const expectedBuffer = Buffer.from(expected)
+  if (signatureBuffer.length !== expectedBuffer.length) return null
+  if (!crypto.timingSafeEqual(signatureBuffer, expectedBuffer)) return null
+
+  try {
+    const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
+      userId?: string
+      exp?: number
+    }
+
+    if (!decoded.userId || typeof decoded.exp !== 'number' || decoded.exp < Date.now()) {
+      return null
+    }
+
+    return { userId: decoded.userId }
+  } catch {
+    return null
+  }
+}
 
 export async function getSession(): Promise<{ userId: string } | null> {
   const cookieStore = await cookies()
-  const sessionToken = cookieStore.get('session_token')?.value
+  const sessionToken = cookieStore.get(SESSION_COOKIE)?.value
+  const secret = getAuthSecret()
+
   if (sessionToken) {
-    const rows = await sql`
-      SELECT id FROM users WHERE id = ${sessionToken}
-    `
-    if (rows.length > 0) return { userId: rows[0].id }
+    if (!secret) return null
+    const decoded = decodeSessionToken(sessionToken, secret)
+    return decoded
   }
 
-  const nextAuthSession = await auth()
-  const nextAuthUserId = nextAuthSession?.user?.id
-  if (nextAuthUserId) return { userId: nextAuthUserId }
+  try {
+    const nextAuthSession = await auth()
+    const nextAuthUserId = nextAuthSession?.user?.id
+    if (nextAuthUserId) return { userId: nextAuthUserId }
+  } catch {
+    return null
+  }
 
   return null
 }
 
 export async function setSession(userId: string) {
   const cookieStore = await cookies()
-  cookieStore.set('session_token', userId, {
+  const secret = getAuthSecret()
+  if (!secret) {
+    throw new Error('Missing AUTH_SECRET')
+  }
+
+  cookieStore.set(SESSION_COOKIE, encodeSessionToken(userId, secret), {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
     path: '/',
-    maxAge: 60 * 60 * 24 * 30, // 30 days
+    maxAge: SESSION_TTL_SECONDS,
   })
 }
 
 export async function clearSession() {
   const cookieStore = await cookies()
-  cookieStore.delete('session_token')
+  cookieStore.delete(SESSION_COOKIE)
   const authCookies = [
     'authjs.session-token',
     '__Secure-authjs.session-token',

@@ -2,21 +2,85 @@
 
 import { useState, useEffect, useCallback, useRef } from "react"
 import type { UIEvent } from "react"
-import useSWR, { mutate } from "swr"
+import useSWR, { mutate, useSWRConfig } from "swr"
 import PostCard, { type PostLabels } from "@/components/post-card"
 import {
   NavHomeIcon, NavSearchIcon, NavComposeIcon, NavHeartIcon, NavProfileIcon,
-  ImageIcon, XIcon, BackIcon, RepostIcon, QuoteIcon, NavSearchIcon as SearchIcon,
+  ImageIcon, XIcon, BackIcon, NavSearchIcon as SearchIcon,
 } from "@/components/icons"
 import type { Post, User, Comment } from "@/lib/types"
 import { getTranslator, type Locale, type Translator } from "@/lib/i18n"
-import { signIn, signOut } from "next-auth/react"
+import { signIn } from "next-auth/react"
 
-const fetcher = (url: string) => fetch(url).then((r) => r.json())
+const fetcher = async (url: string) => {
+  const res = await fetch(url)
+  const data = await res.json().catch(() => null)
+
+  if (!res.ok) {
+    const message = data && typeof data.error === "string"
+      ? data.error
+      : `Request failed with status ${res.status}`
+    throw new Error(message)
+  }
+
+  return data
+}
 const DEFAULT_PRIVACY = {
   privateAccount: false,
   showActivityStatus: true,
   allowMessages: true,
+}
+
+function GoogleMark() {
+  return (
+    <svg width="22" height="22" viewBox="0 0 48 48" aria-hidden="true">
+      <path fill="#FFC107" d="M43.611 20.083H42V20H24v8h11.303C33.654 32.657 29.263 36 24 36c-6.627 0-12-5.373-12-12s5.373-12 12-12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.27 4 24 4 12.955 4 4 12.955 4 24s8.955 20 20 20 20-8.955 20-20c0-1.341-.138-2.65-.389-3.917Z" />
+      <path fill="#FF3D00" d="M6.306 14.691l6.571 4.819C14.655 15.108 18.961 12 24 12c3.059 0 5.842 1.154 7.961 3.039l5.657-5.657C34.046 6.053 29.27 4 24 4 16.318 4 9.656 8.337 6.306 14.691Z" />
+      <path fill="#4CAF50" d="M24 44c5.168 0 9.86-1.977 13.409-5.192l-6.19-5.238C29.144 35.091 26.696 36 24 36c-5.242 0-9.619-3.317-11.283-7.946l-6.522 5.025C9.505 39.556 16.227 44 24 44Z" />
+      <path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303a12.05 12.05 0 0 1-4.084 5.571l.003-.002 6.19 5.238C36.971 39.205 44 34 44 24c0-1.341-.138-2.65-.389-3.917Z" />
+    </svg>
+  )
+}
+
+function GoogleAuthButton({
+  loading,
+  onClick,
+  label,
+}: {
+  loading: boolean
+  onClick: () => void
+  label: string
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={loading}
+      style={{
+        width: "100%",
+        minHeight: "58px",
+        padding: "14px 20px",
+        borderRadius: "999px",
+        border: "2px solid rgba(128, 128, 128, 0.9)",
+        background: "#fff",
+        color: "#1f1f1f",
+        fontSize: "15px",
+        fontWeight: 700,
+        fontFamily: "var(--font-sans)",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: "14px",
+        cursor: loading ? "default" : "pointer",
+        opacity: loading ? 0.72 : 1,
+        boxSizing: "border-box",
+      }}
+      aria-label={label}
+    >
+      <GoogleMark />
+      <span>{loading ? "..." : label}</span>
+    </button>
+  )
 }
 
 // ── Auth Screen ──
@@ -29,6 +93,13 @@ function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
   const [error, setError] = useState("")
   const [loading, setLoading] = useState(false)
   const [socialLoading, setSocialLoading] = useState<string | null>(null)
+  const { data: providersData } = useSWR("/api/auth/providers", fetcher)
+  const socialProviders = {
+    google: Boolean(providersData?.google),
+    apple: Boolean(providersData?.apple),
+    vk: Boolean(providersData?.vk),
+  }
+  const hasSocialProviders = socialProviders.google || socialProviders.apple || socialProviders.vk
 
   const handleSubmit = async () => {
     setError("")
@@ -57,6 +128,10 @@ function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
   }
 
   const handleSocial = async (provider: "google" | "apple" | "vk") => {
+    if (!socialProviders[provider]) {
+      setError(t("socialNotConfigured"))
+      return
+    }
     setError("")
     setSocialLoading(provider)
     try {
@@ -95,48 +170,77 @@ function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
           {mode === "login" ? t("welcomeBack") : t("createAccount")}
         </p>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-          {mode === "register" && (
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            void handleSubmit()
+          }}
+          style={{ display: "flex", flexDirection: "column", gap: "12px" }}
+        >
+          {mode === "login" && socialProviders.google && (
             <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginBottom: "2px" }}>
-              <button
+              <GoogleAuthButton
+                loading={socialLoading === "google"}
                 onClick={() => handleSocial("google")}
-                disabled={!!socialLoading}
-                style={{
-                  width: "100%", padding: "12px 14px", borderRadius: "100px",
-                  border: "1px solid var(--ui-border-stronger)", background: "var(--ui-panel)",
-                  color: "var(--ui-text)", fontSize: "14px", fontWeight: 700,
-                  fontFamily: "var(--font-sans)", cursor: "pointer",
-                  opacity: socialLoading ? 0.7 : 1,
-                }}
-              >
-                {socialLoading === "google" ? "..." : t("continueWithGoogle")}
-              </button>
-              <button
-                onClick={() => handleSocial("apple")}
-                disabled={!!socialLoading}
-                style={{
-                  width: "100%", padding: "12px 14px", borderRadius: "100px",
-                  border: "1px solid var(--ui-border-stronger)", background: "var(--ui-panel)",
-                  color: "var(--ui-text)", fontSize: "14px", fontWeight: 700,
-                  fontFamily: "var(--font-sans)", cursor: "pointer",
-                  opacity: socialLoading ? 0.7 : 1,
-                }}
-              >
-                {socialLoading === "apple" ? "..." : t("continueWithApple")}
-              </button>
-              <button
-                onClick={() => handleSocial("vk")}
-                disabled={!!socialLoading}
-                style={{
-                  width: "100%", padding: "12px 14px", borderRadius: "100px",
-                  border: "1px solid var(--ui-border-stronger)", background: "var(--ui-panel)",
-                  color: "var(--ui-text)", fontSize: "14px", fontWeight: 700,
-                  fontFamily: "var(--font-sans)", cursor: "pointer",
-                  opacity: socialLoading ? 0.7 : 1,
-                }}
-              >
-                {socialLoading === "vk" ? "..." : t("continueWithVk")}
-              </button>
+                label={t("signInWithGoogle")}
+              />
+              <div style={{ display: "flex", alignItems: "center", gap: "10px", marginTop: "2px" }}>
+                <div style={{ height: 1, background: "var(--ui-border)", flex: 1 }} />
+                <span style={{ fontSize: "12px", color: "var(--ui-muted)" }}>{t("orDivider")}</span>
+                <div style={{ height: 1, background: "var(--ui-border)", flex: 1 }} />
+              </div>
+            </div>
+          )}
+          {mode === "register" && hasSocialProviders && (
+            <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginBottom: "2px" }}>
+              {socialProviders.google && (
+                <button
+                  type="button"
+                  onClick={() => handleSocial("google")}
+                  disabled={!!socialLoading}
+                  style={{
+                    width: "100%", padding: "12px 14px", borderRadius: "100px",
+                    border: "1px solid var(--ui-border-stronger)", background: "var(--ui-panel)",
+                    color: "var(--ui-text)", fontSize: "14px", fontWeight: 700,
+                    fontFamily: "var(--font-sans)", cursor: "pointer",
+                    opacity: socialLoading ? 0.7 : 1,
+                  }}
+                >
+                  {socialLoading === "google" ? "..." : t("continueWithGoogle")}
+                </button>
+              )}
+              {socialProviders.apple && (
+                <button
+                  type="button"
+                  onClick={() => handleSocial("apple")}
+                  disabled={!!socialLoading}
+                  style={{
+                    width: "100%", padding: "12px 14px", borderRadius: "100px",
+                    border: "1px solid var(--ui-border-stronger)", background: "var(--ui-panel)",
+                    color: "var(--ui-text)", fontSize: "14px", fontWeight: 700,
+                    fontFamily: "var(--font-sans)", cursor: "pointer",
+                    opacity: socialLoading ? 0.7 : 1,
+                  }}
+                >
+                  {socialLoading === "apple" ? "..." : t("continueWithApple")}
+                </button>
+              )}
+              {socialProviders.vk && (
+                <button
+                  type="button"
+                  onClick={() => handleSocial("vk")}
+                  disabled={!!socialLoading}
+                  style={{
+                    width: "100%", padding: "12px 14px", borderRadius: "100px",
+                    border: "1px solid var(--ui-border-stronger)", background: "var(--ui-panel)",
+                    color: "var(--ui-text)", fontSize: "14px", fontWeight: 700,
+                    fontFamily: "var(--font-sans)", cursor: "pointer",
+                    opacity: socialLoading ? 0.7 : 1,
+                  }}
+                >
+                  {socialLoading === "vk" ? "..." : t("continueWithVk")}
+                </button>
+              )}
               <div style={{ display: "flex", alignItems: "center", gap: "10px", marginTop: "2px" }}>
                 <div style={{ height: 1, background: "var(--ui-border)", flex: 1 }} />
                 <span style={{ fontSize: "12px", color: "var(--ui-muted)" }}>{t("orDivider")}</span>
@@ -148,6 +252,7 @@ function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
             <>
               <input
                 type="text"
+                autoComplete="name"
                 placeholder={t("displayName")}
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
@@ -160,6 +265,7 @@ function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
               />
               <input
                 type="text"
+                autoComplete="username"
                 placeholder={t("username")}
                 value={username}
                 onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ""))}
@@ -174,6 +280,7 @@ function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
           )}
           <input
             type="email"
+            autoComplete="email"
             placeholder={t("email")}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
@@ -186,6 +293,7 @@ function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
           />
           <input
             type="password"
+            autoComplete={mode === "login" ? "current-password" : "new-password"}
             placeholder={t("password")}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
@@ -201,7 +309,7 @@ function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
             <p style={{ color: "var(--ui-danger)", fontSize: "13px", textAlign: "center" }}>{error}</p>
           )}
           <button
-            onClick={handleSubmit}
+            type="submit"
             disabled={loading}
             style={{
               width: "100%", padding: "14px", borderRadius: "100px", border: "none",
@@ -212,7 +320,7 @@ function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
           >
             {loading ? "..." : mode === "login" ? t("signIn") : t("createAccountButton")}
           </button>
-        </div>
+        </form>
         <p style={{ textAlign: "center", marginTop: "20px", fontSize: "14px", color: "var(--ui-muted)" }}>
           {mode === "login" ? t("dontHaveAccount") : t("alreadyHaveAccount")}
           <button
@@ -234,16 +342,12 @@ function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
 function CommentsModal({
   post,
   onClose,
-  onLike,
-  onRepost,
-  onBookmark,
+  onCommentCreated,
   t,
 }: {
   post: Post
   onClose: () => void
-  onLike: (id: string) => void
-  onRepost: (id: string) => void
-  onBookmark: (id: string) => void
+  onCommentCreated: (postId: string) => void
   t: Translator
 }) {
   const { data } = useSWR(`/api/posts/${post.id}/comments`, fetcher, { refreshInterval: 5000 })
@@ -254,14 +358,26 @@ function CommentsModal({
   const handleSubmit = async () => {
     if (!text.trim() || submitting) return
     setSubmitting(true)
-    await fetch(`/api/posts/${post.id}/comments`, {
+    const res = await fetch(`/api/posts/${post.id}/comments`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ content: text }),
     })
+    if (!res.ok) {
+      setSubmitting(false)
+      return
+    }
+    const data = await res.json()
     setText("")
     setSubmitting(false)
-    mutate(`/api/posts/${post.id}/comments`)
+    await mutate(
+      `/api/posts/${post.id}/comments`,
+      (prev: { comments: Comment[] } | undefined) => ({
+        comments: [...(prev?.comments || []), data.comment],
+      }),
+      false
+    )
+    onCommentCreated(post.id)
   }
 
   return (
@@ -747,7 +863,7 @@ function EditProfileModal({
 }: {
   user: User
   onClose: () => void
-  onSave: () => void
+  onSave: (user: User) => void
   t: Translator
 }) {
   const [displayName, setDisplayName] = useState(user.display_name)
@@ -757,13 +873,18 @@ function EditProfileModal({
 
   const handleSave = async () => {
     setSaving(true)
-    await fetch("/api/auth/profile", {
+    const res = await fetch("/api/auth/profile", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ displayName, bio, location }),
     })
+    if (!res.ok) {
+      setSaving(false)
+      return
+    }
+    const data = await res.json()
     setSaving(false)
-    onSave()
+    onSave(data.user)
     onClose()
   }
 
@@ -907,6 +1028,7 @@ function ToggleSwitch({
 
 // ── Main App ──
 export default function TweetService() {
+  const { cache } = useSWRConfig()
   const [authed, setAuthed] = useState<boolean | null>(null)
   const [page, setPage] = useState<"home" | "search" | "compose" | "likes" | "profile" | "settings">("home")
   const [activeTab, setActiveTab] = useState("for-you")
@@ -1024,14 +1146,72 @@ export default function TweetService() {
   }
 
   const currentUser: User | null = meData?.user || null
+  const getPostCacheKeys = useCallback(() => {
+    const keys = [
+      "/api/posts?tab=for-you",
+      "/api/posts?tab=following",
+      "/api/posts/liked",
+      currentUser ? "/api/posts/bookmarked" : null,
+      currentUser ? `/api/posts?userId=${currentUser.id}` : null,
+      viewingProfile ? `/api/posts?userId=${viewingProfile}` : null,
+      searchQuery.trim() ? `/api/posts?search=${encodeURIComponent(searchQuery)}` : null,
+    ]
+
+    return keys.filter((key): key is string => Boolean(key))
+  }, [currentUser, searchQuery, viewingProfile])
+
+  const revalidatePostCollections = useCallback(() => {
+    getPostCacheKeys().forEach((key) => {
+      void mutate(key)
+    })
+  }, [getPostCacheKeys])
+
+  const patchPostCollections = useCallback((
+    updater: (posts: Post[], key: string) => Post[],
+  ) => {
+    getPostCacheKeys().forEach((key) => {
+      mutate(
+        key,
+        (prev: { posts: Post[] } | undefined) =>
+          prev ? { ...prev, posts: updater(prev.posts, key) } : prev,
+        false
+      )
+    })
+  }, [getPostCacheKeys])
+
+  const insertPostIntoCollections = useCallback((post: Post) => {
+    const prepend = (posts: Post[]) => [post, ...posts.filter((existing) => existing.id !== post.id)]
+
+    mutate(
+      "/api/posts?tab=for-you",
+      (prev: { posts: Post[] } | undefined) =>
+        prev ? { ...prev, posts: prepend(prev.posts) } : { posts: [post] },
+      false
+    )
+
+    if (currentUser) {
+      mutate(
+        `/api/posts?tab=following`,
+        (prev: { posts: Post[] } | undefined) =>
+          prev ? { ...prev, posts: prepend(prev.posts) } : { posts: [post] },
+        false
+      )
+      mutate(
+        `/api/posts?userId=${currentUser.id}`,
+        (prev: { posts: Post[] } | undefined) =>
+          prev ? { ...prev, posts: prepend(prev.posts) } : { posts: [post] },
+        false
+      )
+    }
+  }, [currentUser])
 
   // Posts data
-  const { data: feedData, mutate: mutateFeed } = useSWR(
+  const { data: feedData } = useSWR(
     authed ? `/api/posts?tab=${activeTab}` : null,
     fetcher,
     { refreshInterval: 10000 }
   )
-  const { data: likedData, mutate: mutateLiked } = useSWR(
+  const { data: likedData } = useSWR(
     authed && page === "likes" ? "/api/posts/liked" : null,
     fetcher
   )
@@ -1061,35 +1241,53 @@ export default function TweetService() {
     countField: "likes_count" | "reposts_count" | "bookmarks_count",
     endpoint: string,
   ) => {
-    const patchPosts = (posts: Post[]) =>
-      posts.map((p) =>
-        p.id === postId
-          ? {
-              ...p,
-              [field]: !p[field],
-              [countField]: Number(p[countField]) + (p[field] ? -1 : 1),
-            }
-          : p
-      )
+    const keys = getPostCacheKeys()
+    const previousEntries = keys.map((key) => [
+      key,
+      cache.get(key) as { posts: Post[] } | undefined,
+    ] as const)
 
-    // Optimistically update every relevant SWR cache key
-    mutateFeed(
-      (prev: { posts: Post[] } | undefined) =>
-        prev ? { ...prev, posts: patchPosts(prev.posts) } : prev,
-      false
-    )
-    mutateLiked(
-      (prev: { posts: Post[] } | undefined) =>
-        prev ? { ...prev, posts: patchPosts(prev.posts) } : prev,
-      false
+    patchPostCollections((posts, key) =>
+      posts.flatMap((post) => {
+        if (post.id !== postId) return [post]
+
+        if (field === "liked" && key === "/api/posts/liked" && post.liked) return []
+        if (field === "bookmarked" && key === "/api/posts/bookmarked" && post.bookmarked) return []
+
+        return [{
+          ...post,
+          [field]: !post[field],
+          [countField]: Math.max(0, Number(post[countField]) + (post[field] ? -1 : 1)),
+        }]
+      })
     )
 
-    // Fire request in background, then revalidate
-    fetch(endpoint, { method: "POST" }).then(() => {
-      mutateFeed()
-      mutateLiked()
-    })
-  }, [mutateFeed, mutateLiked])
+    fetch(endpoint, { method: "POST" })
+      .then(async (res) => {
+        if (res.ok) return
+
+        previousEntries.forEach(([key, value]) => {
+          mutate(key, value, false)
+        })
+
+        let message = `Toggle action failed with status ${res.status}`
+        try {
+          const data = await res.json()
+          if (data && typeof data.error === "string") {
+            message = data.error
+          }
+        } catch {
+          // Ignore JSON parse failures and keep the generic message.
+        }
+        throw new Error(message)
+      })
+      .catch((error) => {
+        console.error("Toggle action failed:", error)
+      })
+      .finally(() => {
+        revalidatePostCollections()
+      })
+  }, [cache, getPostCacheKeys, patchPostCollections, revalidatePostCollections])
 
   const handleLike = useCallback((postId: string) => {
     optimisticToggle(postId, "liked", "likes_count", `/api/posts/${postId}/like`)
@@ -1103,19 +1301,24 @@ export default function TweetService() {
     optimisticToggle(postId, "bookmarked", "bookmarks_count", `/api/posts/${postId}/bookmark`)
   }, [optimisticToggle])
 
+  const handleCommentCreated = useCallback((postId: string) => {
+    patchPostCollections((posts) =>
+      posts.map((post) =>
+        post.id === postId
+          ? { ...post, comments_count: Number(post.comments_count) + 1 }
+          : post
+      )
+    )
+    revalidatePostCollections()
+  }, [patchPostCollections, revalidatePostCollections])
+
   const handleDeletePost = useCallback(async (postId: string) => {
     if (!currentUser) return
     if (typeof window !== "undefined" && !window.confirm(t("deletePostConfirm"))) return
     const res = await fetch(`/api/posts/${postId}`, { method: "DELETE" })
     if (!res.ok) return
-    mutateFeed()
-    mutateLiked()
-    mutate(`/api/posts/bookmarked`)
-    mutate(`/api/posts?userId=${currentUser.id}`)
-    if (searchQuery.trim()) {
-      mutate(`/api/posts?search=${encodeURIComponent(searchQuery)}`)
-    }
-  }, [currentUser, mutateFeed, mutateLiked, searchQuery, t])
+    revalidatePostCollections()
+  }, [currentUser, revalidatePostCollections, t])
 
   const handlePost = async () => {
     if ((!draft.trim() && !imageFile) || posting) return
@@ -1126,31 +1329,44 @@ export default function TweetService() {
       const formData = new FormData()
       formData.append("file", imageFile)
       const uploadRes = await fetch("/api/upload", { method: "POST", body: formData })
+      if (!uploadRes.ok) {
+        setPosting(false)
+        return
+      }
       const uploadData = await uploadRes.json()
-      if (uploadRes.ok) imageUrl = uploadData.url
+      imageUrl = uploadData.url
     }
 
-    await fetch("/api/posts", {
+    const res = await fetch("/api/posts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ content: draft, imageUrl }),
     })
+    if (!res.ok) {
+      setPosting(false)
+      return
+    }
+    const data = await res.json()
 
     setDraft("")
     setImageFile(null)
     setImagePreview(null)
     setPosting(false)
     setPage("home")
-    mutateFeed()
+    insertPostIntoCollections(data.post)
+    revalidatePostCollections()
   }
 
   const handleQuotePost = async (text: string, quotedPost: Post) => {
-    await fetch("/api/posts", {
+    const res = await fetch("/api/posts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ content: text, quotedPostId: quotedPost.id }),
     })
-    mutateFeed()
+    if (!res.ok) return
+    const data = await res.json()
+    insertPostIntoCollections(data.post)
+    revalidatePostCollections()
     setPage("home")
   }
 
@@ -1165,23 +1381,36 @@ export default function TweetService() {
   }
 
   const handleLogout = async () => {
-    try {
-      await signOut({ redirect: false })
-    } catch {}
-    await fetch("/api/auth/logout", { method: "POST" })
+    const res = await fetch("/api/auth/logout", { method: "POST" })
+    if (!res.ok) return
+    setPage("home")
+    setQuoteTarget(null)
+    setCommentsTarget(null)
+    setViewingProfile(null)
+    setEditingProfile(false)
+    setSearchQuery("")
+    setDraft("")
+    setImageFile(null)
+    setImagePreview(null)
     setAuthed(false)
-    mutateMe()
+    mutateMe({ user: null }, false)
   }
 
   const handleDeleteAccount = async () => {
     if (typeof window !== "undefined" && !window.confirm(t("deleteAccountConfirm"))) return
-    try {
-      await signOut({ redirect: false })
-    } catch {}
     const res = await fetch("/api/auth/account", { method: "DELETE" })
     if (!res.ok) return
+    setPage("home")
+    setQuoteTarget(null)
+    setCommentsTarget(null)
+    setViewingProfile(null)
+    setEditingProfile(false)
+    setSearchQuery("")
+    setDraft("")
+    setImageFile(null)
+    setImagePreview(null)
     setAuthed(false)
-    mutateMe()
+    mutateMe({ user: null }, false)
   }
 
   if (authed === null) {
@@ -1974,10 +2203,8 @@ export default function TweetService() {
       {commentsTarget && (
         <CommentsModal
           post={commentsTarget}
-          onClose={() => { setCommentsTarget(null); mutateFeed() }}
-          onLike={handleLike}
-          onRepost={handleRepost}
-          onBookmark={handleBookmark}
+          onClose={() => setCommentsTarget(null)}
+          onCommentCreated={handleCommentCreated}
           t={t}
         />
       )}
@@ -2001,7 +2228,23 @@ export default function TweetService() {
         <EditProfileModal
           user={currentUser}
           onClose={() => setEditingProfile(false)}
-          onSave={() => mutateMe()}
+          onSave={(user) => {
+            const mergedUser = { ...currentUser, ...user }
+            mutateMe({ user: mergedUser }, false)
+            patchPostCollections((posts) =>
+              posts.map((post) =>
+                post.user_id === mergedUser.id
+                  ? {
+                      ...post,
+                      display_name: mergedUser.display_name,
+                      avatar_color: mergedUser.avatar_color,
+                      avatar_initials: mergedUser.avatar_initials,
+                    }
+                  : post
+              )
+            )
+            revalidatePostCollections()
+          }}
           t={t}
         />
       )}

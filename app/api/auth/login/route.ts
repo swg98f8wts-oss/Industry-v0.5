@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import bcrypt from 'bcryptjs'
-import { sql } from '@/lib/db'
+import { withDbRetry } from '@/lib/db'
 import { setSession } from '@/lib/auth'
 
 export async function POST(request: NextRequest) {
@@ -11,10 +11,10 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Email and password are required' }, { status: 400 })
     }
 
-    const rows = await sql`
+    const rows = await withDbRetry((db) => db`
       SELECT id, username, display_name, email, password_hash, bio, location, avatar_color, avatar_initials, created_at
       FROM users WHERE email = ${email}
-    `
+    `)
 
     if (rows.length === 0) {
       return NextResponse.json({ error: 'Invalid email or password' }, { status: 401 })

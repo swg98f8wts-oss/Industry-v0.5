@@ -1,16 +1,16 @@
 import type { Metadata, Viewport } from 'next'
-import { Syne, DM_Mono, Manrope } from 'next/font/google'
 import { Analytics } from '@vercel/analytics/next'
+import './fonts.css'
 import './globals.css'
-
-const _syne = Syne({ subsets: ['latin'], variable: '--font-syne' })
-const _dmMono = DM_Mono({ weight: ['400', '500'], subsets: ['latin'], variable: '--font-dm-mono' })
-const _manrope = Manrope({ subsets: ['latin', 'cyrillic'], variable: '--font-manrope' })
 
 export const metadata: Metadata = {
   title: 'Industry',
   description: 'Industry — a social platform',
   manifest: '/manifest.json',
+  icons: {
+    icon: '/icon.svg',
+    apple: '/apple-icon.png',
+  },
 }
 
 export const viewport: Viewport = {
@@ -27,7 +27,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className="bg-background">
-      <body className={`${_syne.variable} ${_dmMono.variable} ${_manrope.variable} font-sans antialiased`}>
+      <body className="font-sans antialiased">
         {children}
         <Analytics />
       </body>

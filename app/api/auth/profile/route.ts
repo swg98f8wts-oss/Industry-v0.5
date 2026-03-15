@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { sql } from '@/lib/db'
+import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
 
 export async function PUT(request: NextRequest) {
@@ -11,15 +11,22 @@ export async function PUT(request: NextRequest) {
 
     const { displayName, bio, location } = await request.json()
 
-    const rows = await sql`
-      UPDATE users
-      SET display_name = COALESCE(${displayName}, display_name),
-          bio = COALESCE(${bio}, bio),
-          location = COALESCE(${location}, location),
-          updated_at = NOW()
-      WHERE id = ${session.userId}
-      RETURNING id, username, display_name, email, bio, location, avatar_color, avatar_initials, banner_url, created_at
-    `
+    const rows = await withDbRetry((db) => db`
+      WITH updated_user AS (
+        UPDATE users
+        SET display_name = COALESCE(${displayName}, display_name),
+            bio = COALESCE(${bio}, bio),
+            location = COALESCE(${location}, location),
+            updated_at = NOW()
+        WHERE id = ${session.userId}
+        RETURNING id, username, display_name, email, bio, location, avatar_color, avatar_initials, banner_url, created_at
+      )
+      SELECT uu.*,
+             (SELECT COUNT(*) FROM follows WHERE follower_id = uu.id) as following_count,
+             (SELECT COUNT(*) FROM follows WHERE following_id = uu.id) as followers_count,
+             (SELECT COUNT(*) FROM posts WHERE user_id = uu.id AND is_repost = false) as posts_count
+      FROM updated_user uu
+    `)
 
     return NextResponse.json({ user: rows[0] })
   } catch (error) {

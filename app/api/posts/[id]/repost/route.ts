@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { sql } from '@/lib/db'
+import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -9,17 +9,23 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     const { id: postId } = await params
 
-    const existing = await sql`
-      SELECT id FROM reposts WHERE user_id = ${session.userId} AND post_id = ${postId}
-    `
+    const rows = await withDbRetry((db) => db`
+      WITH deleted AS (
+        DELETE FROM reposts
+        WHERE user_id = ${session.userId} AND post_id = ${postId}
+        RETURNING 1
+      ),
+      inserted AS (
+        INSERT INTO reposts (user_id, post_id)
+        SELECT ${session.userId}, ${postId}
+        WHERE NOT EXISTS (SELECT 1 FROM deleted)
+        ON CONFLICT (user_id, post_id) DO NOTHING
+        RETURNING 1
+      )
+      SELECT EXISTS (SELECT 1 FROM inserted) as reposted
+    `)
 
-    if (existing.length > 0) {
-      await sql`DELETE FROM reposts WHERE user_id = ${session.userId} AND post_id = ${postId}`
-      return NextResponse.json({ reposted: false })
-    } else {
-      await sql`INSERT INTO reposts (user_id, post_id) VALUES (${session.userId}, ${postId})`
-      return NextResponse.json({ reposted: true })
-    }
+    return NextResponse.json({ reposted: Boolean(rows[0]?.reposted) })
   } catch (error) {
     console.error('Repost error:', error)
     return NextResponse.json({ error: 'Failed to toggle repost' }, { status: 500 })

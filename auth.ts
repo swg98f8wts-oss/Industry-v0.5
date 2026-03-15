@@ -5,6 +5,7 @@ import VK from "next-auth/providers/vk"
 import Credentials from "next-auth/providers/credentials"
 import bcrypt from "bcryptjs"
 import { sql } from "@/lib/db"
+import { getAuthSecret } from "@/lib/auth-secret"
 
 type OAuthProfile = Record<string, unknown>
 
@@ -141,7 +142,7 @@ async function ensureOAuthUser(provider: string, providerAccountId: string, prof
 export const { handlers, auth, signIn, signOut } = NextAuth({
   providers,
   session: { strategy: "jwt" },
-  secret: process.env.AUTH_SECRET,
+  secret: getAuthSecret(),
   callbacks: {
     async jwt({ token, account, profile, user }) {
       if (user?.id) {

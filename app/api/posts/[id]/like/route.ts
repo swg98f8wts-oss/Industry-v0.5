@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { sql } from '@/lib/db'
+import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -9,17 +9,23 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     
     const { id: postId } = await params
 
-    const existing = await sql`
-      SELECT id FROM likes WHERE user_id = ${session.userId} AND post_id = ${postId}
-    `
+    const rows = await withDbRetry((db) => db`
+      WITH deleted AS (
+        DELETE FROM likes
+        WHERE user_id = ${session.userId} AND post_id = ${postId}
+        RETURNING 1
+      ),
+      inserted AS (
+        INSERT INTO likes (user_id, post_id)
+        SELECT ${session.userId}, ${postId}
+        WHERE NOT EXISTS (SELECT 1 FROM deleted)
+        ON CONFLICT (user_id, post_id) DO NOTHING
+        RETURNING 1
+      )
+      SELECT EXISTS (SELECT 1 FROM inserted) as liked
+    `)
 
-    if (existing.length > 0) {
-      await sql`DELETE FROM likes WHERE user_id = ${session.userId} AND post_id = ${postId}`
-      return NextResponse.json({ liked: false })
-    } else {
-      await sql`INSERT INTO likes (user_id, post_id) VALUES (${session.userId}, ${postId})`
-      return NextResponse.json({ liked: true })
-    }
+    return NextResponse.json({ liked: Boolean(rows[0]?.liked) })
   } catch (error) {
     console.error('Like error:', error)
     return NextResponse.json({ error: 'Failed to toggle like' }, { status: 500 })

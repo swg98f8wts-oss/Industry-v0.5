@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { sql } from '@/lib/db'
+import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id: postId } = await params
 
-    const comments = await sql`
+    const comments = await withDbRetry((db) => db`
       SELECT c.id, c.content, c.created_at,
              u.id as user_id, u.username, u.display_name, u.avatar_color, u.avatar_initials
       FROM comments c
@@ -14,7 +14,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       WHERE c.post_id = ${postId}
       ORDER BY c.created_at ASC
       LIMIT 100
-    `
+    `)
 
     return NextResponse.json({ comments })
   } catch (error) {
@@ -35,16 +35,19 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       return NextResponse.json({ error: 'Content is required' }, { status: 400 })
     }
 
-    const rows = await sql`
-      INSERT INTO comments (user_id, post_id, content) VALUES (${session.userId}, ${postId}, ${content})
-      RETURNING id, content, created_at
-    `
+    const rows = await withDbRetry((db) => db`
+      WITH inserted_comment AS (
+        INSERT INTO comments (user_id, post_id, content)
+        VALUES (${session.userId}, ${postId}, ${content})
+        RETURNING id, user_id, content, created_at
+      )
+      SELECT ic.id, ic.content, ic.created_at,
+             u.id as user_id, u.username, u.display_name, u.avatar_color, u.avatar_initials
+      FROM inserted_comment ic
+      JOIN users u ON u.id = ic.user_id
+    `)
 
-    const user = await sql`
-      SELECT id as user_id, username, display_name, avatar_color, avatar_initials FROM users WHERE id = ${session.userId}
-    `
-
-    return NextResponse.json({ comment: { ...rows[0], ...user[0] } }, { status: 201 })
+    return NextResponse.json({ comment: rows[0] }, { status: 201 })
   } catch (error) {
     console.error('Comment create error:', error)
     return NextResponse.json({ error: 'Failed to create comment' }, { status: 500 })
