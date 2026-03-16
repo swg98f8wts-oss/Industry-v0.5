@@ -4,7 +4,7 @@ import Apple from "next-auth/providers/apple"
 import VK from "next-auth/providers/vk"
 import Credentials from "next-auth/providers/credentials"
 import bcrypt from "bcryptjs"
-import { sql } from "@/lib/db"
+import { withDbRetry } from "@/lib/db"
 import { getAuthSecret } from "@/lib/auth-secret"
 
 type OAuthProfile = Record<string, unknown>
@@ -26,9 +26,9 @@ const credentialsProvider = Credentials({
     const email = pickString(credentials?.email)
     const password = pickString(credentials?.password)
     if (!email || !password) return null
-    const rows = await sql`
+    const rows = await withDbRetry((db) => db`
       SELECT id, email, display_name, password_hash FROM users WHERE email = ${email}
-    `
+    `)
     if (rows.length === 0) return null
     const user = rows[0] as { id: string; email: string; display_name: string; password_hash: string }
     const valid = await bcrypt.compare(password, user.password_hash)
@@ -84,7 +84,7 @@ async function ensureUniqueUsername(base: string) {
   let candidate = base
   let suffix = 0
   while (true) {
-    const rows = await sql`SELECT id FROM users WHERE username = ${candidate}`
+    const rows = await withDbRetry((db) => db`SELECT id FROM users WHERE username = ${candidate}`)
     if (rows.length === 0) return candidate
     suffix += 1
     candidate = `${base}${suffix}`
@@ -98,17 +98,17 @@ function buildInitials(name: string) {
 }
 
 async function ensureOAuthUser(provider: string, providerAccountId: string, profile: OAuthProfile) {
-  const linked = await sql`
+  const linked = await withDbRetry((db) => db`
     SELECT user_id FROM oauth_accounts
     WHERE provider = ${provider} AND provider_account_id = ${providerAccountId}
-  `
+  `)
   if (linked.length > 0) return linked[0].user_id as string
 
   const email = buildEmail(profile)
   let userId: string | null = null
 
   if (email) {
-    const existing = await sql`SELECT id FROM users WHERE email = ${email}`
+    const existing = await withDbRetry((db) => db`SELECT id FROM users WHERE email = ${email}`)
     if (existing.length > 0) userId = existing[0].id as string
   }
 
@@ -122,19 +122,19 @@ async function ensureOAuthUser(provider: string, providerAccountId: string, prof
     const avatarColor = avatarColors[Math.floor(Math.random() * avatarColors.length)]
     const emailValue = email ?? `${provider}_${providerAccountId}@oauth.local`
 
-    const rows = await sql`
+    const rows = await withDbRetry((db) => db`
       INSERT INTO users (username, display_name, email, password_hash, avatar_initials, avatar_color)
       VALUES (${username}, ${displayName}, ${emailValue}, ${passwordHash}, ${avatarInitials}, ${avatarColor})
       RETURNING id
-    `
+    `)
     userId = rows[0].id as string
   }
 
-  await sql`
+  await withDbRetry((db) => db`
     INSERT INTO oauth_accounts (user_id, provider, provider_account_id)
     VALUES (${userId}, ${provider}, ${providerAccountId})
     ON CONFLICT (provider, provider_account_id) DO NOTHING
-  `
+  `)
 
   return userId
 }
