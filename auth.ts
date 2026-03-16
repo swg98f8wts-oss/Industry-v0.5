@@ -8,6 +8,10 @@ import { withDbRetry } from "@/lib/db"
 import { getAuthSecret } from "@/lib/auth-secret"
 
 type OAuthProfile = Record<string, unknown>
+type OAuthUser = {
+  name?: string | null
+  email?: string | null
+}
 
 const avatarColors = ['#64d8cb', '#e8a87c', '#7eb8f7', '#b5a7f5', '#f7c59f', '#ff7e7e', '#a8e6cf']
 
@@ -61,16 +65,28 @@ const providers = [
 
 const pickString = (value: unknown) => (typeof value === "string" && value.trim().length > 0 ? value : undefined)
 
-const buildDisplayName = (profile: OAuthProfile, fallback: string) => {
+const humanizeHandle = (value: string) =>
+  value
+    .replace(/[._-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .split(" ")
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(" ")
+
+const buildDisplayName = (profile: OAuthProfile, fallback: string, user?: OAuthUser) => {
   const name = pickString(profile.name)
   if (name) return name
+  const userName = pickString(user?.name)
+  if (userName) return userName
   const firstName = pickString(profile.given_name) || pickString(profile.first_name)
   const lastName = pickString(profile.family_name) || pickString(profile.last_name)
   const combined = [firstName, lastName].filter(Boolean).join(" ").trim()
   return combined || fallback
 }
 
-const buildEmail = (profile: OAuthProfile) => pickString(profile.email)
+const buildEmail = (profile: OAuthProfile, user?: OAuthUser) => pickString(profile.email) || pickString(user?.email)
 
 const slugify = (value: string) =>
   value
@@ -97,14 +113,14 @@ function buildInitials(name: string) {
   return parts.map((w) => w[0]).join("").toUpperCase().slice(0, 2)
 }
 
-async function ensureOAuthUser(provider: string, providerAccountId: string, profile: OAuthProfile) {
+async function ensureOAuthUser(provider: string, providerAccountId: string, profile: OAuthProfile, user?: OAuthUser) {
   const linked = await withDbRetry((db) => db`
     SELECT user_id FROM oauth_accounts
     WHERE provider = ${provider} AND provider_account_id = ${providerAccountId}
   `)
   if (linked.length > 0) return linked[0].user_id as string
 
-  const email = buildEmail(profile)
+  const email = buildEmail(profile, user)
   let userId: string | null = null
 
   if (email) {
@@ -113,8 +129,10 @@ async function ensureOAuthUser(provider: string, providerAccountId: string, prof
   }
 
   if (!userId) {
-    const baseName = buildDisplayName(profile, provider)
-    const baseUsername = slugify(baseName) || slugify(email?.split("@")[0] || "") || `user${providerAccountId.slice(0, 6)}`
+    const emailHandle = email?.split("@")[0] || ""
+    const fallbackName = humanizeHandle(emailHandle) || provider.charAt(0).toUpperCase() + provider.slice(1)
+    const baseName = buildDisplayName(profile, fallbackName, user)
+    const baseUsername = slugify(baseName) || slugify(emailHandle) || `user${providerAccountId.slice(0, 6)}`
     const username = await ensureUniqueUsername(baseUsername)
     const displayName = baseName || username
     const passwordHash = await bcrypt.hash(`${provider}:${providerAccountId}:${Date.now()}`, 12)
@@ -153,6 +171,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           account.provider,
           account.providerAccountId,
           (profile ?? {}) as OAuthProfile,
+          user ? { name: user.name, email: user.email } : undefined,
         )
         token.uid = userId
       }

@@ -677,6 +677,8 @@ function UserProfileModal({
   onQuoteRepost,
   onOpenComments,
   onDeletePost,
+  onSharePost,
+  onReportPost,
   t,
   postLabels,
   dateLocale,
@@ -690,6 +692,8 @@ function UserProfileModal({
   onQuoteRepost: (post: Post) => void
   onOpenComments: (post: Post) => void
   onDeletePost: (id: string) => void
+  onSharePost: (post: Post) => void
+  onReportPost: (postId: string) => void
   t: Translator
   postLabels: PostLabels
   dateLocale: string
@@ -843,6 +847,8 @@ function UserProfileModal({
                 onOpenComments={onOpenComments}
                 onOpenProfile={() => {}}
                 onDelete={onDeletePost}
+                onShare={onSharePost}
+                onReport={onReportPost}
                 currentUserId={currentUserId}
                 labels={postLabels}
               />
@@ -1055,7 +1061,10 @@ export default function TweetService() {
     minutesShort: t("minutesShort"),
     hoursShort: t("hoursShort"),
     daysShort: t("daysShort"),
-    deletePost: t("deletePost"),
+    postActions: t("postActions"),
+    deletePostAction: t("deletePostAction"),
+    sharePost: t("sharePost"),
+    reportPost: t("reportPost"),
   }
   const dateLocale = language === "ru" ? "ru-RU" : "en-US"
 
@@ -1128,6 +1137,30 @@ export default function TweetService() {
     setHomeHeaderHidden(false)
   }, [page])
 
+  const syncSharedPostParam = useCallback((postId: string | null) => {
+    if (typeof window === "undefined") return
+
+    const url = new URL(window.location.href)
+    if (postId) {
+      url.searchParams.set("post", postId)
+    } else {
+      url.searchParams.delete("post")
+    }
+
+    const next = `${url.pathname}${url.search}${url.hash}`
+    window.history.replaceState({}, "", next)
+  }, [])
+
+  const openComments = useCallback((post: Post) => {
+    setCommentsTarget(post)
+    syncSharedPostParam(post.id)
+  }, [syncSharedPostParam])
+
+  const closeComments = useCallback(() => {
+    setCommentsTarget(null)
+    syncSharedPostParam(null)
+  }, [syncSharedPostParam])
+
   const handleFeedScroll = (e: UIEvent<HTMLDivElement>) => {
     if (page !== "home") return
     const current = e.currentTarget.scrollTop
@@ -1146,6 +1179,31 @@ export default function TweetService() {
   }
 
   const currentUser: User | null = meData?.user || null
+
+  useEffect(() => {
+    if (authed !== true || commentsTarget || typeof window === "undefined") return
+
+    const postId = new URL(window.location.href).searchParams.get("post")
+    if (!postId) return
+
+    let cancelled = false
+    fetcher(`/api/posts/${postId}`)
+      .then((data) => {
+        if (!cancelled && data?.post) {
+          setCommentsTarget(data.post as Post)
+        }
+      })
+      .catch((error) => {
+        console.error("Failed to open shared post:", error)
+        if (!cancelled) {
+          syncSharedPostParam(null)
+        }
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [authed, commentsTarget, syncSharedPostParam])
   const getPostCacheKeys = useCallback(() => {
     const keys = [
       "/api/posts?tab=for-you",
@@ -1312,13 +1370,119 @@ export default function TweetService() {
     revalidatePostCollections()
   }, [patchPostCollections, revalidatePostCollections])
 
+  const buildPostUrl = useCallback((postId: string) => {
+    if (typeof window === "undefined") return `/?post=${postId}`
+
+    const url = new URL(window.location.href)
+    url.searchParams.set("post", postId)
+    return `${url.origin}${url.pathname}?${url.searchParams.toString()}`
+  }, [])
+
+  const handleSharePost = useCallback(async (post: Post) => {
+    const url = buildPostUrl(post.id)
+
+    try {
+      if (typeof navigator !== "undefined" && typeof navigator.share === "function") {
+        await navigator.share({
+          title: `${post.display_name} on Industry`,
+          text: post.content || post.display_name,
+          url,
+        })
+        return
+      }
+
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url)
+        if (typeof window !== "undefined") window.alert(t("postLinkCopied"))
+        return
+      }
+    } catch (error) {
+      if (error instanceof DOMException && error.name === "AbortError") {
+        return
+      }
+      console.error("Share post failed:", error)
+    }
+
+    if (typeof window !== "undefined") {
+      window.alert(t("postLinkCopyFailed"))
+    }
+  }, [buildPostUrl, t])
+
+  const handleReportPost = useCallback(async (postId: string) => {
+    if (!currentUser) return
+    if (typeof window !== "undefined" && !window.confirm(t("reportPostConfirm"))) return
+
+    const res = await fetch(`/api/posts/${postId}/report`, { method: "POST" })
+    if (!res.ok) {
+      console.error(`Report post failed with status ${res.status}`)
+      return
+    }
+
+    if (typeof window !== "undefined") {
+      window.alert(t("reportSent"))
+    }
+  }, [currentUser, t])
+
   const handleDeletePost = useCallback(async (postId: string) => {
     if (!currentUser) return
     if (typeof window !== "undefined" && !window.confirm(t("deletePostConfirm"))) return
+
+    const keys = getPostCacheKeys()
+    const previousEntries = keys.map((key) => [
+      key,
+      cache.get(key) as { posts: Post[] } | undefined,
+    ] as const)
+    const previousMe = cache.get("/api/auth/me") as { user: User | null } | undefined
+    const deletedCommentsTarget = commentsTarget?.id === postId ? commentsTarget : null
+    const deletedQuoteTarget = quoteTarget?.id === postId ? quoteTarget : null
+
+    patchPostCollections((posts) => posts.filter((post) => post.id !== postId))
+    mutateMe(
+      (prev: { user: User | null } | undefined) => {
+        if (!prev?.user) return prev
+        return {
+          ...prev,
+          user: {
+            ...prev.user,
+            posts_count: Math.max(0, Number(prev.user.posts_count || 0) - 1),
+          },
+        }
+      },
+      false,
+    )
+
+    if (deletedCommentsTarget) closeComments()
+    if (deletedQuoteTarget) setQuoteTarget(null)
+
     const res = await fetch(`/api/posts/${postId}`, { method: "DELETE" })
-    if (!res.ok) return
+    if (!res.ok) {
+      previousEntries.forEach(([key, value]) => {
+        mutate(key, value, false)
+      })
+      mutateMe(previousMe, false)
+      if (deletedCommentsTarget) {
+        setCommentsTarget(deletedCommentsTarget)
+        syncSharedPostParam(deletedCommentsTarget.id)
+      }
+      if (deletedQuoteTarget) setQuoteTarget(deletedQuoteTarget)
+      return
+    }
+
     revalidatePostCollections()
-  }, [currentUser, revalidatePostCollections, t])
+    void mutateMe()
+  }, [
+    cache,
+    closeComments,
+    commentsTarget,
+    currentUser,
+    getPostCacheKeys,
+    mutateMe,
+    patchPostCollections,
+    quoteTarget,
+    revalidatePostCollections,
+    syncSharedPostParam,
+    t,
+  ])
 
   const handlePost = async () => {
     if ((!draft.trim() && !imageFile) || posting) return
@@ -1385,7 +1549,7 @@ export default function TweetService() {
     if (!res.ok) return
     setPage("home")
     setQuoteTarget(null)
-    setCommentsTarget(null)
+    closeComments()
     setViewingProfile(null)
     setEditingProfile(false)
     setSearchQuery("")
@@ -1402,7 +1566,7 @@ export default function TweetService() {
     if (!res.ok) return
     setPage("home")
     setQuoteTarget(null)
-    setCommentsTarget(null)
+    closeComments()
     setViewingProfile(null)
     setEditingProfile(false)
     setSearchQuery("")
@@ -1549,9 +1713,11 @@ export default function TweetService() {
                       onRepost={handleRepost}
                       onBookmark={handleBookmark}
                       onQuoteRepost={setQuoteTarget}
-                      onOpenComments={setCommentsTarget}
+                      onOpenComments={openComments}
                       onOpenProfile={setViewingProfile}
                       onDelete={handleDeletePost}
+                      onShare={handleSharePost}
+                      onReport={handleReportPost}
                       currentUserId={currentUser?.id}
                       labels={postLabels}
                     />
@@ -1633,9 +1799,11 @@ export default function TweetService() {
                         onRepost={handleRepost}
                         onBookmark={handleBookmark}
                         onQuoteRepost={setQuoteTarget}
-                        onOpenComments={setCommentsTarget}
+                        onOpenComments={openComments}
                         onOpenProfile={setViewingProfile}
                         onDelete={handleDeletePost}
+                        onShare={handleSharePost}
+                        onReport={handleReportPost}
                         currentUserId={currentUser?.id}
                         labels={postLabels}
                       />
@@ -1782,9 +1950,11 @@ export default function TweetService() {
                       onRepost={handleRepost}
                       onBookmark={handleBookmark}
                       onQuoteRepost={setQuoteTarget}
-                      onOpenComments={setCommentsTarget}
+                      onOpenComments={openComments}
                       onOpenProfile={setViewingProfile}
                       onDelete={handleDeletePost}
+                      onShare={handleSharePost}
+                      onReport={handleReportPost}
                       currentUserId={currentUser?.id}
                       labels={postLabels}
                     />
@@ -1914,9 +2084,11 @@ export default function TweetService() {
                         onRepost={handleRepost}
                         onBookmark={handleBookmark}
                         onQuoteRepost={setQuoteTarget}
-                        onOpenComments={setCommentsTarget}
+                        onOpenComments={openComments}
                         onOpenProfile={setViewingProfile}
                         onDelete={handleDeletePost}
+                        onShare={handleSharePost}
+                        onReport={handleReportPost}
                         currentUserId={currentUser?.id}
                         labels={postLabels}
                       />
@@ -2203,7 +2375,7 @@ export default function TweetService() {
       {commentsTarget && (
         <CommentsModal
           post={commentsTarget}
-          onClose={() => setCommentsTarget(null)}
+          onClose={closeComments}
           onCommentCreated={handleCommentCreated}
           t={t}
         />
@@ -2217,8 +2389,10 @@ export default function TweetService() {
           onRepost={handleRepost}
           onBookmark={handleBookmark}
           onQuoteRepost={setQuoteTarget}
-          onOpenComments={setCommentsTarget}
+          onOpenComments={openComments}
           onDeletePost={handleDeletePost}
+          onSharePost={handleSharePost}
+          onReportPost={handleReportPost}
           t={t}
           postLabels={postLabels}
           dateLocale={dateLocale}

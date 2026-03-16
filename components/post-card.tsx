@@ -1,7 +1,7 @@
 "use client"
 
 import { useState, useRef, useEffect } from "react"
-import { HeartIcon, RepostIcon, ReplyIcon, BookmarkIcon, QuoteIcon } from "./icons"
+import { HeartIcon, RepostIcon, ReplyIcon, BookmarkIcon, QuoteIcon, MoreIcon, ShareIcon, FlagIcon, TrashIcon } from "./icons"
 import type { Post } from "@/lib/types"
 
 export type PostLabels = {
@@ -13,7 +13,10 @@ export type PostLabels = {
   minutesShort: string
   hoursShort: string
   daysShort: string
-  deletePost: string
+  postActions: string
+  deletePostAction: string
+  sharePost: string
+  reportPost: string
 }
 
 function fmt(n: number) {
@@ -103,6 +106,97 @@ function RepostMenu({
   )
 }
 
+function PostActionsMenu({
+  canDelete,
+  onDelete,
+  onShare,
+  onReport,
+  onClose,
+  labels,
+}: {
+  canDelete: boolean
+  onDelete?: () => void
+  onShare: () => void
+  onReport?: () => void
+  onClose: () => void
+  labels: PostLabels
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const handler = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose()
+    }
+    setTimeout(() => document.addEventListener("mousedown", handler), 0)
+    return () => document.removeEventListener("mousedown", handler)
+  }, [onClose])
+
+  return (
+    <div
+      ref={ref}
+      style={{
+        position: "absolute",
+        top: "calc(100% + 6px)",
+        right: 0,
+        background: "var(--ui-panel-strong)",
+        border: "1px solid var(--ui-border-stronger)",
+        borderRadius: "16px",
+        overflow: "hidden",
+        minWidth: "182px",
+        boxShadow: "0 8px 32px var(--ui-shadow)",
+        zIndex: 300,
+        animation: "menuIn 0.15s ease",
+      }}
+    >
+      <button
+        style={{
+          display: "flex", alignItems: "center", gap: "10px",
+          width: "100%", padding: "13px 16px",
+          border: "none", background: "transparent", cursor: "pointer",
+          color: "var(--ui-text)",
+          fontFamily: "var(--font-sans)", fontSize: "14px", fontWeight: 600,
+          textAlign: "left",
+        }}
+        onClick={(e) => { e.stopPropagation(); onShare(); onClose() }}
+      >
+        <ShareIcon size={16} />
+        <span>{labels.sharePost}</span>
+      </button>
+      {canDelete ? (
+        <button
+          style={{
+            display: "flex", alignItems: "center", gap: "10px",
+            width: "100%", padding: "13px 16px",
+            border: "none", background: "transparent", cursor: "pointer",
+            color: "var(--ui-danger)",
+            fontFamily: "var(--font-sans)", fontSize: "14px", fontWeight: 600,
+            textAlign: "left",
+          }}
+          onClick={(e) => { e.stopPropagation(); onDelete?.(); onClose() }}
+        >
+          <TrashIcon size={16} />
+          <span>{labels.deletePostAction}</span>
+        </button>
+      ) : (
+        <button
+          style={{
+            display: "flex", alignItems: "center", gap: "10px",
+            width: "100%", padding: "13px 16px",
+            border: "none", background: "transparent", cursor: "pointer",
+            color: "var(--ui-text)",
+            fontFamily: "var(--font-sans)", fontSize: "14px", fontWeight: 600,
+            textAlign: "left",
+          }}
+          onClick={(e) => { e.stopPropagation(); onReport?.(); onClose() }}
+        >
+          <FlagIcon size={16} />
+          <span>{labels.reportPost}</span>
+        </button>
+      )}
+    </div>
+  )
+}
+
 function QuotedPostPreview({ quoted }: { quoted: Post["quoted_post"] }) {
   if (!quoted) return null
   return (
@@ -154,6 +248,8 @@ export default function PostCard({
   onOpenComments,
   onOpenProfile,
   onDelete,
+  onShare,
+  onReport,
   currentUserId,
   isNew,
   labels,
@@ -166,11 +262,14 @@ export default function PostCard({
   onOpenComments: (post: Post) => void
   onOpenProfile: (userId: string) => void
   onDelete?: (id: string) => void
+  onShare: (post: Post) => void
+  onReport?: (postId: string) => void
   currentUserId?: string | null
   isNew?: boolean
   labels: PostLabels
 }) {
   const [showRepostMenu, setShowRepostMenu] = useState(false)
+  const [showActionsMenu, setShowActionsMenu] = useState(false)
   const canDelete = !!onDelete && !!currentUserId && currentUserId === post.user_id
 
   return (
@@ -223,17 +322,38 @@ export default function PostCard({
             <span style={{ color: "var(--ui-muted-25)", fontSize: "12px", fontFamily: "var(--font-mono)", marginLeft: "auto" }}>
               {timeAgo(post.created_at, labels)}
             </span>
-            {canDelete && (
-              <button
-                onClick={(e) => { e.stopPropagation(); onDelete?.(post.id) }}
-                style={{
-                  border: "none", background: "transparent", cursor: "pointer",
-                  color: "var(--ui-danger)", fontSize: "12px", fontWeight: 700,
-                  fontFamily: "var(--font-sans)",
-                }}
-              >
-                {labels.deletePost}
-              </button>
+            {(canDelete || onReport) && (
+              <div style={{ position: "relative", marginLeft: "4px" }}>
+                <button
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setShowRepostMenu(false)
+                    setShowActionsMenu((value) => !value)
+                  }}
+                  style={{
+                    width: 30, height: 30,
+                    border: "none", borderRadius: "999px",
+                    background: showActionsMenu ? "var(--ui-surface)" : "transparent",
+                    color: "var(--ui-muted)",
+                    display: "flex", alignItems: "center", justifyContent: "center",
+                    cursor: "pointer",
+                  }}
+                  aria-label={labels.postActions}
+                  title={labels.postActions}
+                >
+                  <MoreIcon size={18} />
+                </button>
+                {showActionsMenu && (
+                  <PostActionsMenu
+                    canDelete={canDelete}
+                    onDelete={canDelete ? () => onDelete?.(post.id) : undefined}
+                    onShare={() => onShare(post)}
+                    onReport={!canDelete ? () => onReport?.(post.id) : undefined}
+                    onClose={() => setShowActionsMenu(false)}
+                    labels={labels}
+                  />
+                )}
+              </div>
             )}
           </div>
           <div style={{ fontSize: "15px", lineHeight: 1.6, whiteSpace: "pre-wrap", wordBreak: "break-word", marginBottom: "10px" }}>
@@ -262,7 +382,11 @@ export default function PostCard({
             </button>
             <div style={{ position: "relative" }}>
               <button
-                onClick={(e) => { e.stopPropagation(); setShowRepostMenu((v) => !v) }}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  setShowActionsMenu(false)
+                  setShowRepostMenu((v) => !v)
+                }}
                 style={{
                   display: "flex", alignItems: "center", gap: "5px",
                   padding: "6px 10px", borderRadius: "100px", border: "none",
