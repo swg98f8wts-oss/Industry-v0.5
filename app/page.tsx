@@ -1096,76 +1096,88 @@ function EditProfileModal({
           </button>
         </div>
         <div style={{ marginBottom: "18px" }}>
-          <div style={{ position: "relative", overflow: "hidden", borderRadius: "18px", border: "1px solid var(--ui-border)" }}>
+          <div
+            style={{
+              position: "relative",
+              overflow: "visible",
+              borderRadius: "18px",
+              border: "1px solid var(--ui-border)",
+              background: "var(--ui-surface)",
+            }}
+          >
             <ProfileBanner url={bannerUrl} />
           </div>
-          <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: "12px", marginTop: "-24px", padding: "0 14px" }}>
+          <div style={{ position: "relative", zIndex: 1, padding: "0 14px", marginTop: "-24px" }}>
             <UserAvatar
               src={avatarUrl}
               initials={user.avatar_initials}
               color={user.avatar_color}
               size={72}
               alt={displayName}
-              style={{ border: "3px solid var(--ui-panel)" }}
+              style={{
+                border: "3px solid var(--ui-panel)",
+                boxShadow: "0 10px 24px rgba(15, 23, 42, 0.16)",
+              }}
             />
-            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", justifyContent: "flex-end" }}>
-              <button
-                type="button"
-                onClick={() => avatarInputRef.current?.click()}
-                disabled={avatarUploading}
-                style={{
-                  padding: "7px 14px", borderRadius: "100px",
-                  border: "1px solid var(--ui-border-strongest)",
-                  background: "transparent", color: "var(--ui-text)",
-                  fontFamily: "var(--font-sans)", fontSize: "12px", fontWeight: 700,
-                  cursor: "pointer", opacity: avatarUploading ? 0.6 : 1,
-                }}
-              >
-                {avatarUploading ? "..." : t("uploadPhoto")}
-              </button>
-              <button
-                type="button"
-                onClick={() => setAvatarUrl(null)}
-                disabled={!avatarUrl}
-                style={{
-                  padding: "7px 14px", borderRadius: "100px",
-                  border: "1px solid var(--ui-border-strongest)",
-                  background: "transparent", color: "var(--ui-muted)",
-                  fontFamily: "var(--font-sans)", fontSize: "12px", fontWeight: 700,
-                  cursor: avatarUrl ? "pointer" : "default", opacity: avatarUrl ? 1 : 0.45,
-                }}
-              >
-                {t("removePhoto")}
-              </button>
-              <button
-                type="button"
-                onClick={() => bannerInputRef.current?.click()}
-                disabled={bannerUploading}
-                style={{
-                  padding: "7px 14px", borderRadius: "100px",
-                  border: "1px solid var(--ui-border-strongest)",
-                  background: "transparent", color: "var(--ui-text)",
-                  fontFamily: "var(--font-sans)", fontSize: "12px", fontWeight: 700,
-                  cursor: "pointer", opacity: bannerUploading ? 0.6 : 1,
-                }}
-              >
-                {bannerUploading ? "..." : t("uploadBanner")}
-              </button>
-              <button
-                type="button"
-                onClick={() => setBannerUrl(null)}
-                disabled={!bannerUrl}
-                style={{
-                  padding: "7px 14px", borderRadius: "100px",
-                  border: "1px solid var(--ui-border-strongest)",
-                  background: "transparent", color: "var(--ui-muted)",
-                  fontFamily: "var(--font-sans)", fontSize: "12px", fontWeight: 700,
-                  cursor: bannerUrl ? "pointer" : "default", opacity: bannerUrl ? 1 : 0.45,
-                }}
-              >
-                {t("removeBanner")}
-              </button>
-            </div>
+          </div>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+              gap: "10px",
+              marginTop: "12px",
+            }}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                if (avatarUrl) {
+                  setAvatarUrl(null)
+                  return
+                }
+                avatarInputRef.current?.click()
+              }}
+              disabled={avatarUploading}
+              style={{
+                padding: "10px 14px",
+                borderRadius: "14px",
+                border: "1px solid var(--ui-border-strongest)",
+                background: "transparent",
+                color: avatarUrl ? "var(--ui-muted)" : "var(--ui-text)",
+                fontFamily: "var(--font-sans)",
+                fontSize: "12px",
+                fontWeight: 700,
+                cursor: "pointer",
+                opacity: avatarUploading ? 0.6 : 1,
+              }}
+            >
+              {avatarUploading ? "..." : avatarUrl ? t("removeProfilePhoto") : t("uploadPhoto")}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (bannerUrl) {
+                  setBannerUrl(null)
+                  return
+                }
+                bannerInputRef.current?.click()
+              }}
+              disabled={bannerUploading}
+              style={{
+                padding: "10px 14px",
+                borderRadius: "14px",
+                border: "1px solid var(--ui-border-strongest)",
+                background: "transparent",
+                color: bannerUrl ? "var(--ui-muted)" : "var(--ui-text)",
+                fontFamily: "var(--font-sans)",
+                fontSize: "12px",
+                fontWeight: 700,
+                cursor: "pointer",
+                opacity: bannerUploading ? 0.6 : 1,
+              }}
+            >
+              {bannerUploading ? "..." : bannerUrl ? t("removeBanner") : t("uploadBanner")}
+            </button>
           </div>
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
