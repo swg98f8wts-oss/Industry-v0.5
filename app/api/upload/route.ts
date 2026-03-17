@@ -9,6 +9,10 @@ export async function POST(request: NextRequest) {
 
     const formData = await request.formData()
     const file = formData.get('file') as File
+    const scope = formData.get('scope')
+    const safeScope = typeof scope === 'string' && ['posts', 'avatars', 'banners'].includes(scope)
+      ? scope
+      : 'posts'
 
     if (!file) {
       return NextResponse.json({ error: 'No file provided' }, { status: 400 })
@@ -25,7 +29,7 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'File too large. Max 5MB.' }, { status: 400 })
     }
 
-    const blob = await put(`posts/${session.userId}/${Date.now()}-${file.name}`, file, {
+    const blob = await put(`${safeScope}/${session.userId}/${Date.now()}-${file.name}`, file, {
       access: 'public',
     })
 

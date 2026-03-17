@@ -30,7 +30,7 @@ export async function POST(request: NextRequest) {
     const rows = await withDbRetry((db) => db`
       INSERT INTO users (username, display_name, email, password_hash, avatar_initials, avatar_color)
       VALUES (${username}, ${displayName}, ${email}, ${passwordHash}, ${initials}, ${avatarColor})
-      RETURNING id, username, display_name, email, bio, location, avatar_color, avatar_initials, created_at
+      RETURNING id, username, display_name, email, bio, location, avatar_url, avatar_color, avatar_initials, banner_url, created_at
     `)
 
     await setSession(rows[0].id)

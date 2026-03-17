@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
 import { toBool, toInt } from '@/lib/normalize'
+import { attachPollsToPosts, loadPollsByPostId } from '@/lib/post-polls'
 
 export async function GET(request: NextRequest) {
   try {
@@ -49,10 +50,10 @@ export async function GET(request: NextRequest) {
       return db`
       WITH feed_posts AS (
         SELECT p.id, p.content, p.image_url, p.quoted_post_id, p.is_repost, p.original_post_id, p.created_at,
-               u.id as user_id, u.username, u.display_name, u.avatar_color, u.avatar_initials,
+               u.id as user_id, u.username, u.display_name, u.avatar_url, u.avatar_color, u.avatar_initials,
                qp.id as quoted_id, qp.content as quoted_content, qp.image_url as quoted_image_url,
                qu.username as quoted_username, qu.display_name as quoted_display_name,
-               qu.avatar_color as quoted_avatar_color, qu.avatar_initials as quoted_avatar_initials
+               qu.avatar_url as quoted_avatar_url, qu.avatar_color as quoted_avatar_color, qu.avatar_initials as quoted_avatar_initials
         FROM posts p
         JOIN users u ON p.user_id = u.id
         LEFT JOIN posts qp ON qp.id = p.quoted_post_id
@@ -109,12 +110,17 @@ export async function GET(request: NextRequest) {
         image_url: (post.quoted_image_url as string | null) ?? null,
         username: String(post.quoted_username ?? ''),
         display_name: String(post.quoted_display_name ?? ''),
+        avatar_url: (post.quoted_avatar_url as string | null) ?? null,
         avatar_color: String(post.quoted_avatar_color ?? ''),
         avatar_initials: String(post.quoted_avatar_initials ?? ''),
       } : null,
     }))
 
-    return NextResponse.json({ posts: normalized })
+    const pollsByPostId = await withDbRetry((db) =>
+      loadPollsByPostId(db, normalized.map((post) => String(post.id)), userId)
+    )
+
+    return NextResponse.json({ posts: attachPollsToPosts(normalized, pollsByPostId) })
   } catch (error) {
     console.error('Posts fetch error:', error)
     return NextResponse.json({ error: 'Failed to fetch posts' }, { status: 500 })
@@ -128,33 +134,79 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const { content, imageUrl, quotedPostId } = await request.json()
+    const { content, imageUrl, quotedPostId, pollOptions } = await request.json()
+    const normalizedPollOptions = Array.isArray(pollOptions)
+      ? pollOptions
+          .map((option) => (typeof option === 'string' ? option.trim() : ''))
+          .filter((option) => option.length > 0)
+      : []
 
-    if (!content && !imageUrl) {
-      return NextResponse.json({ error: 'Content or image is required' }, { status: 400 })
+    if (!content && !imageUrl && normalizedPollOptions.length === 0) {
+      return NextResponse.json({ error: 'Content, image, or poll is required' }, { status: 400 })
     }
 
     if (content && content.length > 280) {
       return NextResponse.json({ error: 'Content exceeds 280 characters' }, { status: 400 })
     }
 
-    const rows = await withDbRetry((db) => db`
-      WITH inserted_post AS (
-        INSERT INTO posts (user_id, content, image_url, quoted_post_id)
-        VALUES (${session.userId}, ${content || ''}, ${imageUrl || null}, ${quotedPostId || null})
-        RETURNING id, user_id, content, image_url, quoted_post_id, is_repost, original_post_id, created_at
-      )
-      SELECT ip.id, ip.content, ip.image_url, ip.quoted_post_id, ip.is_repost, ip.original_post_id, ip.created_at,
-             u.id as user_id, u.username, u.display_name, u.avatar_color, u.avatar_initials
-      FROM inserted_post ip
-      JOIN users u ON u.id = ip.user_id
-    `)
+    if (normalizedPollOptions.length === 1 || normalizedPollOptions.length > 4) {
+      return NextResponse.json({ error: 'Poll must have between 2 and 4 options' }, { status: 400 })
+    }
 
-    const post = rows[0]
+    const rows = await withDbRetry((db) => db`
+        WITH inserted_post AS (
+          INSERT INTO posts (user_id, content, image_url, quoted_post_id)
+          VALUES (${session.userId}, ${content || ''}, ${imageUrl || null}, ${quotedPostId || null})
+          RETURNING id, user_id, content, image_url, quoted_post_id, is_repost, original_post_id, created_at
+        )
+        SELECT ip.id, ip.content, ip.image_url, ip.quoted_post_id, ip.is_repost, ip.original_post_id, ip.created_at,
+               u.id as user_id, u.username, u.display_name, u.avatar_url, u.avatar_color, u.avatar_initials
+        FROM inserted_post ip
+        JOIN users u ON u.id = ip.user_id
+      `)
+
+    const insertedPost = rows[0] as Record<string, unknown>
+    let poll: Record<string, unknown> | null = null
+
+    if (normalizedPollOptions.length >= 2) {
+      try {
+        const pollRows = await withDbRetry((db) => db.unsafe(
+          'INSERT INTO post_polls (post_id) VALUES ($1) RETURNING id',
+          [insertedPost.id as string],
+        ))
+        const pollId = pollRows[0].id as string
+
+        for (const [index, option] of normalizedPollOptions.entries()) {
+          await withDbRetry((db) => db.unsafe(
+            'INSERT INTO post_poll_options (poll_id, label, position) VALUES ($1, $2, $3)',
+            [pollId, option, index],
+          ))
+        }
+
+        poll = {
+          id: pollId,
+          total_votes: 0,
+          user_vote_option_id: null,
+          options: normalizedPollOptions.map((option, index) => ({
+            id: `temp-${index}`,
+            label: option,
+            position: index,
+            votes_count: 0,
+            percentage: 0,
+          })),
+        }
+      } catch (error) {
+        await withDbRetry((db) => db`
+          DELETE FROM posts
+          WHERE id = ${insertedPost.id as string}
+        `).catch(() => {})
+        throw error
+      }
+    }
 
     return NextResponse.json({
       post: {
-        ...post,
+        ...insertedPost,
         likes_count: 0,
         comments_count: 0,
         reposts_count: 0,
@@ -162,6 +214,7 @@ export async function POST(request: NextRequest) {
         reposted: false,
         bookmarked: false,
         quoted_post: null,
+        poll,
       }
     }, { status: 201 })
   } catch (error) {

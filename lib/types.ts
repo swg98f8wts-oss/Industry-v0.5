@@ -5,14 +5,31 @@ export interface User {
   email?: string
   bio: string
   location: string
+  avatar_url?: string | null
   avatar_color: string
   avatar_initials: string
-  banner_url?: string
+  banner_url?: string | null
   created_at: string
   following_count?: number
   followers_count?: number
   posts_count?: number
   is_following?: boolean
+  enabled?: boolean
+}
+
+export interface PollOption {
+  id: string
+  label: string
+  position: number
+  votes_count: number
+  percentage: number
+}
+
+export interface PostPoll {
+  id: string
+  total_votes: number
+  user_vote_option_id: string | null
+  options: PollOption[]
 }
 
 export interface Post {
@@ -26,20 +43,24 @@ export interface Post {
   user_id: string
   username: string
   display_name: string
+  avatar_url?: string | null
   avatar_color: string
   avatar_initials: string
   likes_count: number
   comments_count: number
   reposts_count: number
+  bookmarks_count?: number
   liked: boolean
   reposted: boolean
   bookmarked: boolean
+  poll: PostPoll | null
   quoted_post: {
     id: string
     content: string
     image_url: string | null
     username: string
     display_name: string
+    avatar_url?: string | null
     avatar_color: string
     avatar_initials: string
   } | null
@@ -52,6 +73,7 @@ export interface Comment {
   user_id: string
   username: string
   display_name: string
+  avatar_url?: string | null
   avatar_color: string
   avatar_initials: string
 }

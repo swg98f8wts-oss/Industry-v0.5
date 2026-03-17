@@ -1,7 +1,10 @@
 "use client"
 
 import { useState, useRef, useEffect } from "react"
-import { HeartIcon, RepostIcon, ReplyIcon, BookmarkIcon, QuoteIcon, MoreIcon, ShareIcon, FlagIcon, TrashIcon } from "./icons"
+import { HeartIcon, RepostIcon, ReplyIcon, BookmarkIcon, QuoteIcon, MoreIcon } from "./icons"
+import UserAvatar from "./user-avatar"
+import PostActionsMenu from "./post-actions-menu"
+import PostPollCard from "./post-poll"
 import type { Post } from "@/lib/types"
 
 export type PostLabels = {
@@ -17,6 +20,8 @@ export type PostLabels = {
   deletePostAction: string
   sharePost: string
   reportPost: string
+  vote: string
+  votes: string
 }
 
 function fmt(n: number) {
@@ -106,97 +111,6 @@ function RepostMenu({
   )
 }
 
-function PostActionsMenu({
-  canDelete,
-  onDelete,
-  onShare,
-  onReport,
-  onClose,
-  labels,
-}: {
-  canDelete: boolean
-  onDelete?: () => void
-  onShare: () => void
-  onReport?: () => void
-  onClose: () => void
-  labels: PostLabels
-}) {
-  const ref = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const handler = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) onClose()
-    }
-    setTimeout(() => document.addEventListener("mousedown", handler), 0)
-    return () => document.removeEventListener("mousedown", handler)
-  }, [onClose])
-
-  return (
-    <div
-      ref={ref}
-      style={{
-        position: "absolute",
-        top: "calc(100% + 6px)",
-        right: 0,
-        background: "var(--ui-panel-strong)",
-        border: "1px solid var(--ui-border-stronger)",
-        borderRadius: "16px",
-        overflow: "hidden",
-        minWidth: "182px",
-        boxShadow: "0 8px 32px var(--ui-shadow)",
-        zIndex: 300,
-        animation: "menuIn 0.15s ease",
-      }}
-    >
-      <button
-        style={{
-          display: "flex", alignItems: "center", gap: "10px",
-          width: "100%", padding: "13px 16px",
-          border: "none", background: "transparent", cursor: "pointer",
-          color: "var(--ui-text)",
-          fontFamily: "var(--font-sans)", fontSize: "14px", fontWeight: 600,
-          textAlign: "left",
-        }}
-        onClick={(e) => { e.stopPropagation(); onShare(); onClose() }}
-      >
-        <ShareIcon size={16} />
-        <span>{labels.sharePost}</span>
-      </button>
-      {canDelete ? (
-        <button
-          style={{
-            display: "flex", alignItems: "center", gap: "10px",
-            width: "100%", padding: "13px 16px",
-            border: "none", background: "transparent", cursor: "pointer",
-            color: "var(--ui-danger)",
-            fontFamily: "var(--font-sans)", fontSize: "14px", fontWeight: 600,
-            textAlign: "left",
-          }}
-          onClick={(e) => { e.stopPropagation(); onDelete?.(); onClose() }}
-        >
-          <TrashIcon size={16} />
-          <span>{labels.deletePostAction}</span>
-        </button>
-      ) : (
-        <button
-          style={{
-            display: "flex", alignItems: "center", gap: "10px",
-            width: "100%", padding: "13px 16px",
-            border: "none", background: "transparent", cursor: "pointer",
-            color: "var(--ui-text)",
-            fontFamily: "var(--font-sans)", fontSize: "14px", fontWeight: 600,
-            textAlign: "left",
-          }}
-          onClick={(e) => { e.stopPropagation(); onReport?.(); onClose() }}
-        >
-          <FlagIcon size={16} />
-          <span>{labels.reportPost}</span>
-        </button>
-      )}
-    </div>
-  )
-}
-
 function QuotedPostPreview({ quoted }: { quoted: Post["quoted_post"] }) {
   if (!quoted) return null
   return (
@@ -210,16 +124,12 @@ function QuotedPostPreview({ quoted }: { quoted: Post["quoted_post"] }) {
       }}
     >
       <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "5px" }}>
-        <div
-          style={{
-            width: 18, height: 18, borderRadius: "50%",
-            display: "flex", alignItems: "center", justifyContent: "center",
-            fontSize: "8px", fontWeight: 800, color: "#000",
-            background: quoted.avatar_color,
-          }}
-        >
-          {quoted.avatar_initials}
-        </div>
+        <UserAvatar
+          src={quoted.avatar_url}
+          initials={quoted.avatar_initials}
+          color={quoted.avatar_color}
+          size={18}
+        />
         <span style={{ fontSize: "13px", fontWeight: 700 }}>{quoted.display_name}</span>
         <span style={{ fontSize: "12px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)" }}>
           @{quoted.username}
@@ -250,6 +160,8 @@ export default function PostCard({
   onDelete,
   onShare,
   onReport,
+  onVotePoll,
+  isPollVotePending,
   currentUserId,
   isNew,
   labels,
@@ -264,6 +176,8 @@ export default function PostCard({
   onDelete?: (id: string) => void
   onShare: (post: Post) => void
   onReport?: (postId: string) => void
+  onVotePoll?: (postId: string, optionId: string) => void
+  isPollVotePending?: boolean
   currentUserId?: string | null
   isNew?: boolean
   labels: PostLabels
@@ -297,16 +211,15 @@ export default function PostCard({
       <div style={{ display: "flex", gap: "12px", padding: "14px 20px 0" }}>
         <div
           onClick={(e) => { e.stopPropagation(); onOpenProfile(post.user_id) }}
-          style={{
-            width: 44, height: 44, minWidth: 44,
-            borderRadius: "50%",
-            display: "flex", alignItems: "center", justifyContent: "center",
-            fontSize: "13px", fontWeight: 800, color: "#000",
-            background: post.avatar_color,
-            cursor: "pointer",
-          }}
         >
-          {post.avatar_initials}
+          <UserAvatar
+            src={post.avatar_url}
+            initials={post.avatar_initials}
+            color={post.avatar_color}
+            size={44}
+            alt={post.display_name}
+            style={{ cursor: "pointer" }}
+          />
         </div>
         <div style={{ flex: 1, minWidth: 0, paddingBottom: "14px" }}>
           <div style={{ display: "flex", alignItems: "baseline", gap: "6px", flexWrap: "wrap", marginBottom: "4px" }}>
@@ -351,6 +264,7 @@ export default function PostCard({
                     onReport={!canDelete ? () => onReport?.(post.id) : undefined}
                     onClose={() => setShowActionsMenu(false)}
                     labels={labels}
+                    position="bottom-right"
                   />
                 )}
               </div>
@@ -367,7 +281,27 @@ export default function PostCard({
             />
           )}
           {post.quoted_post && <QuotedPostPreview quoted={post.quoted_post} />}
+          {post.poll && onVotePoll && (
+            <PostPollCard
+              poll={post.poll}
+              onVote={(optionId) => onVotePoll(post.id, optionId)}
+              isSubmitting={isPollVotePending}
+              labels={{ vote: labels.vote, votes: labels.votes }}
+            />
+          )}
           <div style={{ display: "flex", gap: "4px" }}>
+            <button
+              onClick={(e) => { e.stopPropagation(); onLike(post.id) }}
+              style={{
+                display: "flex", alignItems: "center", gap: "5px",
+                padding: "6px 10px", borderRadius: "100px", border: "none",
+                background: "transparent", cursor: "pointer",
+                fontFamily: "var(--font-mono)", fontSize: "12px", fontWeight: 500,
+                color: post.liked ? "var(--ui-danger)" : "var(--ui-muted)",
+              }}
+            >
+              <HeartIcon filled={post.liked} /> {fmt(Number(post.likes_count))}
+            </button>
             <button
               onClick={(e) => { e.stopPropagation(); onOpenComments(post) }}
               style={{
@@ -407,18 +341,6 @@ export default function PostCard({
                 />
               )}
             </div>
-            <button
-              onClick={(e) => { e.stopPropagation(); onLike(post.id) }}
-              style={{
-                display: "flex", alignItems: "center", gap: "5px",
-                padding: "6px 10px", borderRadius: "100px", border: "none",
-                background: "transparent", cursor: "pointer",
-                fontFamily: "var(--font-mono)", fontSize: "12px", fontWeight: 500,
-                color: post.liked ? "var(--ui-danger)" : "var(--ui-muted)",
-              }}
-            >
-              <HeartIcon filled={post.liked} /> {fmt(Number(post.likes_count))}
-            </button>
             <button
               onClick={(e) => { e.stopPropagation(); onBookmark(post.id) }}
               style={{

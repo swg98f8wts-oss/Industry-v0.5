@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   description: 'Industry — a social platform',
   manifest: '/manifest.json',
   icons: {
-    icon: '/icon.svg',
+    icon: '/icon-light-32x32.png',
     apple: '/apple-icon.png',
   },
 }

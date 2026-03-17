@@ -12,7 +12,7 @@ export async function GET() {
 
     const rows = await withDbRetry((db) => db`
       SELECT u.id, u.username, u.display_name, u.email, u.bio, u.location,
-             u.avatar_color, u.avatar_initials, u.banner_url, u.created_at,
+             u.avatar_url, u.avatar_color, u.avatar_initials, u.banner_url, u.created_at,
              (SELECT COUNT(*) FROM follows WHERE follower_id = u.id) as following_count,
              (SELECT COUNT(*) FROM follows WHERE following_id = u.id) as followers_count,
              (SELECT COUNT(*) FROM posts WHERE user_id = u.id AND is_repost = false) as posts_count

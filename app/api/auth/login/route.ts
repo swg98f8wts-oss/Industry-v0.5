@@ -12,7 +12,7 @@ export async function POST(request: NextRequest) {
     }
 
     const rows = await withDbRetry((db) => db`
-      SELECT id, username, display_name, email, password_hash, bio, location, avatar_color, avatar_initials, created_at
+      SELECT id, username, display_name, email, password_hash, bio, location, avatar_url, avatar_color, avatar_initials, banner_url, created_at
       FROM users WHERE email = ${email}
     `)
 

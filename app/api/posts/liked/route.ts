@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
 import { toBool, toInt } from '@/lib/normalize'
+import { attachPollsToPosts, loadPollsByPostId } from '@/lib/post-polls'
 
 export async function GET() {
   try {
@@ -10,10 +11,10 @@ export async function GET() {
 
     const posts = await withDbRetry((db) => db`
       SELECT p.id, p.content, p.image_url, p.quoted_post_id, p.is_repost, p.original_post_id, p.created_at,
-             u.id as user_id, u.username, u.display_name, u.avatar_color, u.avatar_initials,
+             u.id as user_id, u.username, u.display_name, u.avatar_url, u.avatar_color, u.avatar_initials,
              qp.id as quoted_id, qp.content as quoted_content, qp.image_url as quoted_image_url,
              qu.username as quoted_username, qu.display_name as quoted_display_name,
-             qu.avatar_color as quoted_avatar_color, qu.avatar_initials as quoted_avatar_initials,
+             qu.avatar_url as quoted_avatar_url, qu.avatar_color as quoted_avatar_color, qu.avatar_initials as quoted_avatar_initials,
              (SELECT COUNT(*) FROM likes WHERE post_id = p.id) as likes_count,
              (SELECT COUNT(*) FROM comments WHERE post_id = p.id) as comments_count,
              (SELECT COUNT(*) FROM reposts WHERE post_id = p.id) as reposts_count,
@@ -43,12 +44,17 @@ export async function GET() {
         image_url: (post.quoted_image_url as string | null) ?? null,
         username: String(post.quoted_username ?? ''),
         display_name: String(post.quoted_display_name ?? ''),
+        avatar_url: (post.quoted_avatar_url as string | null) ?? null,
         avatar_color: String(post.quoted_avatar_color ?? ''),
         avatar_initials: String(post.quoted_avatar_initials ?? ''),
       } : null,
     }))
 
-    return NextResponse.json({ posts: normalized })
+    const pollsByPostId = await withDbRetry((db) =>
+      loadPollsByPostId(db, normalized.map((post) => String(post.id)), session.userId)
+    )
+
+    return NextResponse.json({ posts: attachPollsToPosts(normalized, pollsByPostId) })
   } catch (error) {
     console.error('Liked posts error:', error)
     return NextResponse.json({ error: 'Failed to fetch liked posts' }, { status: 500 })

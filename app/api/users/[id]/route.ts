@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { sql } from '@/lib/db'
+import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
 import { toBool, toInt } from '@/lib/normalize'
 
@@ -8,15 +8,15 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const session = await getSession()
     const { id: userId } = await params
 
-    const rows = await sql`
+    const rows = await withDbRetry((db) => db`
       SELECT u.id, u.username, u.display_name, u.bio, u.location,
-             u.avatar_color, u.avatar_initials, u.banner_url, u.created_at,
+             u.avatar_url, u.avatar_color, u.avatar_initials, u.banner_url, u.created_at,
              (SELECT COUNT(*) FROM follows WHERE follower_id = u.id) as following_count,
              (SELECT COUNT(*) FROM follows WHERE following_id = u.id) as followers_count,
              (SELECT COUNT(*) FROM posts WHERE user_id = u.id AND is_repost = false) as posts_count,
-             ${session ? sql`(SELECT COUNT(*) FROM follows WHERE follower_id = ${session.userId} AND following_id = u.id) > 0` : sql`false`} as is_following
+             ${session ? db`(SELECT COUNT(*) FROM follows WHERE follower_id = ${session.userId} AND following_id = u.id) > 0` : db`false`} as is_following
       FROM users u WHERE u.id = ${userId}
-    `
+    `)
 
     if (rows.length === 0) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 })

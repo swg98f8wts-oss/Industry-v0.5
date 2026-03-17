@@ -12,15 +12,20 @@ const globalForDb = globalThis as typeof globalThis & {
 
 const createClient = () => postgres(connectionString, {
   ssl: 'require',
-  // Keep each local runtime on a single pooled connection; dev hot reload can
-  // otherwise accumulate many long-lived Supavisor sessions.
-  max: 1,
+  // Keep each route-level client small but capable of handling a few
+  // parallel subqueries/transactions when needed.
+  max: 3,
   idle_timeout: 5,
   connect_timeout: 5,
   max_lifetime: 60,
   // Supabase pooler can hang on type discovery/prepared statements from localhost.
   prepare: false,
   fetch_types: false,
+  connection: {
+    statement_timeout: 10000,
+    lock_timeout: 5000,
+    idle_in_transaction_session_timeout: 10000,
+  },
 })
 
 export const sql = globalForDb.__industrySql ?? createClient()

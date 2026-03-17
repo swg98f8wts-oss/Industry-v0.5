@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
 import { toBool, toInt } from '@/lib/normalize'
+import { attachPollsToPosts, loadPollsByPostId } from '@/lib/post-polls'
 
 function normalizePost(post: Record<string, unknown>) {
   return {
@@ -18,6 +19,7 @@ function normalizePost(post: Record<string, unknown>) {
       image_url: (post.quoted_image_url as string | null) ?? null,
       username: String(post.quoted_username ?? ''),
       display_name: String(post.quoted_display_name ?? ''),
+      avatar_url: (post.quoted_avatar_url as string | null) ?? null,
       avatar_color: String(post.quoted_avatar_color ?? ''),
       avatar_initials: String(post.quoted_avatar_initials ?? ''),
     } : null,
@@ -38,10 +40,10 @@ async function getPostById(postId: string, userId: string | null) {
     return db`
       WITH target_post AS (
         SELECT p.id, p.content, p.image_url, p.quoted_post_id, p.is_repost, p.original_post_id, p.created_at,
-               u.id as user_id, u.username, u.display_name, u.avatar_color, u.avatar_initials,
+               u.id as user_id, u.username, u.display_name, u.avatar_url, u.avatar_color, u.avatar_initials,
                qp.id as quoted_id, qp.content as quoted_content, qp.image_url as quoted_image_url,
                qu.username as quoted_username, qu.display_name as quoted_display_name,
-               qu.avatar_color as quoted_avatar_color, qu.avatar_initials as quoted_avatar_initials
+               qu.avatar_url as quoted_avatar_url, qu.avatar_color as quoted_avatar_color, qu.avatar_initials as quoted_avatar_initials
         FROM posts p
         JOIN users u ON u.id = p.user_id
         LEFT JOIN posts qp ON qp.id = p.quoted_post_id
@@ -100,7 +102,11 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       return NextResponse.json({ error: 'Post not found' }, { status: 404 })
     }
 
-    return NextResponse.json({ post })
+    const pollsByPostId = await withDbRetry((db) =>
+      loadPollsByPostId(db, [postId], session?.userId || null)
+    )
+
+    return NextResponse.json({ post: attachPollsToPosts([post], pollsByPostId)[0] })
   } catch (error) {
     console.error('Post fetch error:', error)
     return NextResponse.json({ error: 'Failed to fetch post' }, { status: 500 })

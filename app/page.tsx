@@ -1,12 +1,16 @@
 "use client"
 
-import { useState, useEffect, useCallback, useRef } from "react"
-import type { UIEvent } from "react"
+import { useState, useEffect, useCallback, useMemo, useRef } from "react"
+import type { ChangeEvent, KeyboardEvent, UIEvent } from "react"
 import useSWR, { mutate, useSWRConfig } from "swr"
 import PostCard, { type PostLabels } from "@/components/post-card"
+import UserAvatar from "@/components/user-avatar"
+import PostActionsMenu from "@/components/post-actions-menu"
+import PostPollCard from "@/components/post-poll"
 import {
   NavHomeIcon, NavSearchIcon, NavComposeIcon, NavHeartIcon, NavProfileIcon,
   ImageIcon, XIcon, BackIcon, NavSearchIcon as SearchIcon,
+  MoreIcon,
 } from "@/components/icons"
 import type { Post, User, Comment } from "@/lib/types"
 import { getTranslator, type Locale, type Translator } from "@/lib/i18n"
@@ -29,6 +33,30 @@ const DEFAULT_PRIVACY = {
   privateAccount: false,
   showActivityStatus: true,
   allowMessages: true,
+}
+
+function ProfileBanner({ url }: { url?: string | null }) {
+  if (url) {
+    return (
+      <img
+        src={url}
+        alt=""
+        style={{
+          width: "100%",
+          height: "100px",
+          objectFit: "cover",
+          display: "block",
+        }}
+      />
+    )
+  }
+
+  return (
+    <div style={{
+      height: "100px",
+      background: "linear-gradient(135deg, var(--ui-primary-tint) 0%, var(--ui-accent-tint) 100%)",
+    }} />
+  )
 }
 
 function GoogleMark() {
@@ -343,17 +371,33 @@ function CommentsModal({
   post,
   onClose,
   onCommentCreated,
+  onShare,
+  onReport,
+  onDelete,
+  onVotePoll,
+  isPollVotePending,
+  currentUserId,
   t,
+  postLabels,
 }: {
   post: Post
   onClose: () => void
   onCommentCreated: (postId: string) => void
+  onShare: (post: Post) => void
+  onReport: (postId: string) => void
+  onDelete: (postId: string) => void
+  onVotePoll: (postId: string, optionId: string) => void
+  isPollVotePending: boolean
+  currentUserId?: string | null
   t: Translator
+  postLabels: PostLabels
 }) {
   const { data } = useSWR(`/api/posts/${post.id}/comments`, fetcher, { refreshInterval: 5000 })
   const [text, setText] = useState("")
   const [submitting, setSubmitting] = useState(false)
+  const [showActionsMenu, setShowActionsMenu] = useState(false)
   const comments: Comment[] = data?.comments || []
+  const canDelete = Boolean(currentUserId && currentUserId === post.user_id)
 
   const handleSubmit = async () => {
     if (!text.trim() || submitting) return
@@ -429,22 +473,49 @@ function CommentsModal({
           {/* Original post */}
           <div style={{ padding: "16px 18px", borderBottom: "1px solid var(--ui-border)" }}>
             <div style={{ display: "flex", gap: "12px" }}>
-              <div
-                style={{
-                  width: 44, height: 44, minWidth: 44, borderRadius: "50%",
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                  fontSize: "13px", fontWeight: 800, color: "#000",
-                  background: post.avatar_color,
-                }}
-              >
-                {post.avatar_initials}
-              </div>
+              <UserAvatar
+                src={post.avatar_url}
+                initials={post.avatar_initials}
+                color={post.avatar_color}
+                size={44}
+                alt={post.display_name}
+              />
               <div style={{ flex: 1 }}>
                 <div style={{ display: "flex", alignItems: "baseline", gap: "6px", marginBottom: "4px" }}>
                   <span style={{ fontWeight: 700, fontSize: "15px" }}>{post.display_name}</span>
                   <span style={{ color: "var(--ui-muted)", fontSize: "13px", fontFamily: "var(--font-mono)" }}>
                     @{post.username}
                   </span>
+                  <div style={{ marginLeft: "auto", position: "relative" }}>
+                    <button
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        setShowActionsMenu((value) => !value)
+                      }}
+                      style={{
+                        width: 30, height: 30,
+                        border: "none", borderRadius: "999px",
+                        background: showActionsMenu ? "var(--ui-surface)" : "transparent",
+                        color: "var(--ui-muted)",
+                        display: "flex", alignItems: "center", justifyContent: "center",
+                        cursor: "pointer",
+                      }}
+                      aria-label={postLabels.postActions}
+                    >
+                      <MoreIcon size={18} />
+                    </button>
+                    {showActionsMenu && (
+                      <PostActionsMenu
+                        canDelete={canDelete}
+                        onDelete={canDelete ? () => onDelete(post.id) : undefined}
+                        onShare={() => onShare(post)}
+                        onReport={!canDelete ? () => onReport(post.id) : undefined}
+                        onClose={() => setShowActionsMenu(false)}
+                        labels={postLabels}
+                        position="bottom-right"
+                      />
+                    )}
+                  </div>
                 </div>
                 <div style={{ fontSize: "15px", lineHeight: 1.6, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
                   {post.content}
@@ -454,6 +525,14 @@ function CommentsModal({
                     src={post.image_url}
                     alt={t("post")}
                     style={{ width: "100%", borderRadius: "14px", marginTop: "10px", maxHeight: "300px", objectFit: "cover" }}
+                  />
+                )}
+                {post.poll && (
+                  <PostPollCard
+                    poll={post.poll}
+                    onVote={(optionId) => onVotePoll(post.id, optionId)}
+                    isSubmitting={isPollVotePending}
+                    labels={{ vote: t("vote"), votes: t("votes") }}
                   />
                 )}
                 <div style={{ display: "flex", gap: "16px", marginTop: "12px", fontSize: "12px", fontFamily: "var(--font-mono)", color: "var(--ui-muted)" }}>
@@ -475,16 +554,13 @@ function CommentsModal({
           ) : (
             comments.map((c) => (
               <div key={c.id} style={{ display: "flex", gap: "12px", padding: "14px 18px", borderBottom: "1px solid var(--ui-border-subtle)" }}>
-                <div
-                  style={{
-                    width: 36, height: 36, minWidth: 36, borderRadius: "50%",
-                    display: "flex", alignItems: "center", justifyContent: "center",
-                    fontSize: "11px", fontWeight: 800, color: "#000",
-                    background: c.avatar_color,
-                  }}
-                >
-                  {c.avatar_initials}
-                </div>
+                <UserAvatar
+                  src={c.avatar_url}
+                  initials={c.avatar_initials}
+                  color={c.avatar_color}
+                  size={36}
+                  alt={c.display_name}
+                />
                 <div style={{ flex: 1 }}>
                   <div style={{ display: "flex", alignItems: "baseline", gap: "6px", marginBottom: "2px" }}>
                     <span style={{ fontWeight: 700, fontSize: "14px" }}>{c.display_name}</span>
@@ -636,16 +712,13 @@ function QuoteComposeModal({
             }}
           >
             <div style={{ display: "flex", alignItems: "center", gap: "6px", marginBottom: "5px" }}>
-              <div
-                style={{
-                  width: 18, height: 18, borderRadius: "50%",
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                  fontSize: "8px", fontWeight: 800, color: "#000",
-                  background: quotedPost.avatar_color,
-                }}
-              >
-                {quotedPost.avatar_initials}
-              </div>
+              <UserAvatar
+                src={quotedPost.avatar_url}
+                initials={quotedPost.avatar_initials}
+                color={quotedPost.avatar_color}
+                size={18}
+                alt={quotedPost.display_name}
+              />
               <span style={{ fontSize: "13px", fontWeight: 700 }}>{quotedPost.display_name}</span>
               <span style={{ fontSize: "12px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)" }}>
                 @{quotedPost.username}
@@ -679,6 +752,8 @@ function UserProfileModal({
   onDeletePost,
   onSharePost,
   onReportPost,
+  onVotePoll,
+  pendingPollVotes,
   t,
   postLabels,
   dateLocale,
@@ -694,6 +769,8 @@ function UserProfileModal({
   onDeletePost: (id: string) => void
   onSharePost: (post: Post) => void
   onReportPost: (postId: string) => void
+  onVotePoll: (postId: string, optionId: string) => void
+  pendingPollVotes: Record<string, boolean>
   t: Translator
   postLabels: PostLabels
   dateLocale: string
@@ -765,27 +842,19 @@ function UserProfileModal({
         </div>
 
         {/* Banner */}
-        <div
-          style={{
-            height: "100px",
-            background: "linear-gradient(135deg, var(--ui-primary-tint) 0%, var(--ui-accent-tint) 100%)",
-          }}
-        />
+        <ProfileBanner url={user.banner_url} />
 
         {/* Profile info */}
         <div style={{ padding: "0 20px 16px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginTop: "-30px", marginBottom: "12px" }}>
-            <div
-              style={{
-                width: 72, height: 72, borderRadius: "50%",
-                display: "flex", alignItems: "center", justifyContent: "center",
-                fontSize: "22px", fontWeight: 800, color: "#000",
-                background: user.avatar_color,
-                border: "3px solid var(--ui-bg)",
-              }}
-            >
-              {user.avatar_initials}
-            </div>
+            <UserAvatar
+              src={user.avatar_url}
+              initials={user.avatar_initials}
+              color={user.avatar_color}
+              size={72}
+              alt={user.display_name}
+              style={{ border: "3px solid var(--ui-bg)" }}
+            />
             {!isOwnProfile && (
               <button
                 onClick={handleFollow}
@@ -849,6 +918,8 @@ function UserProfileModal({
                 onDelete={onDeletePost}
                 onShare={onSharePost}
                 onReport={onReportPost}
+                onVotePoll={onVotePoll}
+                isPollVotePending={Boolean(post.poll && pendingPollVotes[post.id])}
                 currentUserId={currentUserId}
                 labels={postLabels}
               />
@@ -872,19 +943,87 @@ function EditProfileModal({
   onSave: (user: User) => void
   t: Translator
 }) {
+  const avatarInputRef = useRef<HTMLInputElement>(null)
+  const bannerInputRef = useRef<HTMLInputElement>(null)
+  const [username, setUsername] = useState(user.username)
   const [displayName, setDisplayName] = useState(user.display_name)
   const [bio, setBio] = useState(user.bio || "")
   const [location, setLocation] = useState(user.location || "")
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(user.avatar_url || null)
+  const [bannerUrl, setBannerUrl] = useState<string | null>(user.banner_url || null)
+  const [error, setError] = useState("")
   const [saving, setSaving] = useState(false)
+  const [avatarUploading, setAvatarUploading] = useState(false)
+  const [bannerUploading, setBannerUploading] = useState(false)
+
+  const uploadImage = async (file: File, scope: "avatars" | "banners") => {
+    const formData = new FormData()
+    formData.append("file", file)
+    formData.append("scope", scope)
+
+    const res = await fetch("/api/upload", {
+      method: "POST",
+      body: formData,
+    })
+    const data = await res.json().catch(() => null)
+    if (!res.ok || !data?.url) {
+      throw new Error(data?.error || t("somethingWrong"))
+    }
+    return data.url as string
+  }
+
+  const handleImageUpload = async (
+    event: ChangeEvent<HTMLInputElement>,
+    scope: "avatars" | "banners",
+  ) => {
+    const file = event.target.files?.[0]
+    event.target.value = ""
+    if (!file) return
+
+    setError("")
+
+    try {
+      if (scope === "avatars") {
+        setAvatarUploading(true)
+        setAvatarUrl(await uploadImage(file, scope))
+      } else {
+        setBannerUploading(true)
+        setBannerUrl(await uploadImage(file, scope))
+      }
+    } catch (uploadError) {
+      setError(uploadError instanceof Error ? uploadError.message : t("somethingWrong"))
+    } finally {
+      if (scope === "avatars") {
+        setAvatarUploading(false)
+      } else {
+        setBannerUploading(false)
+      }
+    }
+  }
 
   const handleSave = async () => {
+    if (!displayName.trim() || !username.trim()) {
+      setError(t("somethingWrong"))
+      return
+    }
+
+    setError("")
     setSaving(true)
     const res = await fetch("/api/auth/profile", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ displayName, bio, location }),
+      body: JSON.stringify({
+        username,
+        displayName,
+        bio,
+        location,
+        avatarUrl,
+        bannerUrl,
+      }),
     })
     if (!res.ok) {
+      const data = await res.json().catch(() => null)
+      setError(data?.error || t("somethingWrong"))
       setSaving(false)
       return
     }
@@ -916,6 +1055,20 @@ function EditProfileModal({
         }}
         onClick={(e) => e.stopPropagation()}
       >
+        <input
+          ref={bannerInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/gif,image/webp"
+          onChange={(event) => void handleImageUpload(event, "banners")}
+          style={{ display: "none" }}
+        />
+        <input
+          ref={avatarInputRef}
+          type="file"
+          accept="image/jpeg,image/png,image/gif,image/webp"
+          onChange={(event) => void handleImageUpload(event, "avatars")}
+          style={{ display: "none" }}
+        />
         <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "20px" }}>
           <button
             onClick={onClose}
@@ -931,16 +1084,89 @@ function EditProfileModal({
           <span style={{ flex: 1, textAlign: "center", fontSize: "16px", fontWeight: 800 }}>{t("editProfile")}</span>
           <button
             onClick={handleSave}
-            disabled={saving}
+            disabled={saving || avatarUploading || bannerUploading || !displayName.trim() || !username.trim()}
             style={{
               padding: "7px 18px", borderRadius: "100px", border: "none",
               background: "var(--ui-primary)", color: "#fff",
               fontFamily: "var(--font-sans)", fontWeight: 700, fontSize: "14px",
-              cursor: "pointer", opacity: saving ? 0.6 : 1,
+              cursor: "pointer", opacity: saving || avatarUploading || bannerUploading || !displayName.trim() || !username.trim() ? 0.6 : 1,
             }}
           >
             {t("save")}
           </button>
+        </div>
+        <div style={{ marginBottom: "18px" }}>
+          <div style={{ position: "relative", overflow: "hidden", borderRadius: "18px", border: "1px solid var(--ui-border)" }}>
+            <ProfileBanner url={bannerUrl} />
+          </div>
+          <div style={{ display: "flex", alignItems: "flex-end", justifyContent: "space-between", gap: "12px", marginTop: "-24px", padding: "0 14px" }}>
+            <UserAvatar
+              src={avatarUrl}
+              initials={user.avatar_initials}
+              color={user.avatar_color}
+              size={72}
+              alt={displayName}
+              style={{ border: "3px solid var(--ui-panel)" }}
+            />
+            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", justifyContent: "flex-end" }}>
+              <button
+                type="button"
+                onClick={() => avatarInputRef.current?.click()}
+                disabled={avatarUploading}
+                style={{
+                  padding: "7px 14px", borderRadius: "100px",
+                  border: "1px solid var(--ui-border-strongest)",
+                  background: "transparent", color: "var(--ui-text)",
+                  fontFamily: "var(--font-sans)", fontSize: "12px", fontWeight: 700,
+                  cursor: "pointer", opacity: avatarUploading ? 0.6 : 1,
+                }}
+              >
+                {avatarUploading ? "..." : t("uploadPhoto")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setAvatarUrl(null)}
+                disabled={!avatarUrl}
+                style={{
+                  padding: "7px 14px", borderRadius: "100px",
+                  border: "1px solid var(--ui-border-strongest)",
+                  background: "transparent", color: "var(--ui-muted)",
+                  fontFamily: "var(--font-sans)", fontSize: "12px", fontWeight: 700,
+                  cursor: avatarUrl ? "pointer" : "default", opacity: avatarUrl ? 1 : 0.45,
+                }}
+              >
+                {t("removePhoto")}
+              </button>
+              <button
+                type="button"
+                onClick={() => bannerInputRef.current?.click()}
+                disabled={bannerUploading}
+                style={{
+                  padding: "7px 14px", borderRadius: "100px",
+                  border: "1px solid var(--ui-border-strongest)",
+                  background: "transparent", color: "var(--ui-text)",
+                  fontFamily: "var(--font-sans)", fontSize: "12px", fontWeight: 700,
+                  cursor: "pointer", opacity: bannerUploading ? 0.6 : 1,
+                }}
+              >
+                {bannerUploading ? "..." : t("uploadBanner")}
+              </button>
+              <button
+                type="button"
+                onClick={() => setBannerUrl(null)}
+                disabled={!bannerUrl}
+                style={{
+                  padding: "7px 14px", borderRadius: "100px",
+                  border: "1px solid var(--ui-border-strongest)",
+                  background: "transparent", color: "var(--ui-muted)",
+                  fontFamily: "var(--font-sans)", fontSize: "12px", fontWeight: 700,
+                  cursor: bannerUrl ? "pointer" : "default", opacity: bannerUrl ? 1 : 0.45,
+                }}
+              >
+                {t("removeBanner")}
+              </button>
+            </div>
+          </div>
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
           <div>
@@ -948,6 +1174,19 @@ function EditProfileModal({
             <input
               value={displayName}
               onChange={(e) => setDisplayName(e.target.value)}
+              style={{
+                width: "100%", padding: "12px 14px", borderRadius: "12px",
+                border: "1px solid var(--ui-border-stronger)", background: "var(--ui-surface-2)",
+                color: "var(--ui-text)", fontSize: "16px", fontFamily: "var(--font-sans)",
+                outline: "none", boxSizing: "border-box",
+              }}
+            />
+          </div>
+          <div>
+            <label style={{ fontSize: "12px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)", marginBottom: "4px", display: "block" }}>{t("username")}</label>
+            <input
+              value={username}
+              onChange={(event) => setUsername(event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ""))}
               style={{
                 width: "100%", padding: "12px 14px", borderRadius: "12px",
                 border: "1px solid var(--ui-border-stronger)", background: "var(--ui-surface-2)",
@@ -984,6 +1223,11 @@ function EditProfileModal({
             />
           </div>
         </div>
+        {error && (
+          <div style={{ marginTop: "12px", fontSize: "13px", color: "var(--ui-danger)" }}>
+            {error}
+          </div>
+        )}
       </div>
     </div>
   )
@@ -1037,6 +1281,7 @@ export default function TweetService() {
   const { cache } = useSWRConfig()
   const [authed, setAuthed] = useState<boolean | null>(null)
   const [page, setPage] = useState<"home" | "search" | "compose" | "likes" | "profile" | "settings">("home")
+  const [settingsTab, setSettingsTab] = useState<"appearance" | "notifications" | "privacy" | "account">("appearance")
   const [activeTab, setActiveTab] = useState("for-you")
   const [quoteTarget, setQuoteTarget] = useState<Post | null>(null)
   const [commentsTarget, setCommentsTarget] = useState<Post | null>(null)
@@ -1065,6 +1310,8 @@ export default function TweetService() {
     deletePostAction: t("deletePostAction"),
     sharePost: t("sharePost"),
     reportPost: t("reportPost"),
+    vote: t("vote"),
+    votes: t("votes"),
   }
   const dateLocale = language === "ru" ? "ru-RU" : "en-US"
 
@@ -1072,14 +1319,38 @@ export default function TweetService() {
   const [draft, setDraft] = useState("")
   const [imageFile, setImageFile] = useState<File | null>(null)
   const [imagePreview, setImagePreview] = useState<string | null>(null)
+  const [showPollBuilder, setShowPollBuilder] = useState(false)
+  const [pollOptions, setPollOptions] = useState(["", ""])
+  const [mentionQuery, setMentionQuery] = useState("")
+  const [mentionRange, setMentionRange] = useState<{ start: number; end: number } | null>(null)
+  const [pendingPollVotes, setPendingPollVotes] = useState<Record<string, boolean>>({})
   const [posting, setPosting] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const composeTextareaRef = useRef<HTMLTextAreaElement>(null)
 
   // Search state
   const [searchQuery, setSearchQuery] = useState("")
+  const [emailDraft, setEmailDraft] = useState("")
+  const [emailCurrentPassword, setEmailCurrentPassword] = useState("")
+  const [passwordCurrent, setPasswordCurrent] = useState("")
+  const [passwordNext, setPasswordNext] = useState("")
+  const [savingEmail, setSavingEmail] = useState(false)
+  const [savingPassword, setSavingPassword] = useState(false)
 
   // Auth check
   const { data: meData, mutate: mutateMe } = useSWR("/api/auth/me", fetcher)
+  const { data: mentionData } = useSWR(
+    authed && page === "compose" && mentionQuery
+      ? `/api/users/search?q=${encodeURIComponent(mentionQuery)}`
+      : null,
+    fetcher
+  )
+  const { data: notificationSettingsData, mutate: mutateNotificationSettings } = useSWR(
+    authed && page === "settings" && settingsTab === "notifications"
+      ? "/api/settings/notifications"
+      : null,
+    fetcher
+  )
 
   useEffect(() => {
     if (meData) {
@@ -1161,6 +1432,69 @@ export default function TweetService() {
     syncSharedPostParam(null)
   }, [syncSharedPostParam])
 
+  const currentUser: User | null = meData?.user || null
+  const mentionUsers = useMemo<User[]>(() => mentionData?.users || [], [mentionData])
+  const notificationMode = notificationSettingsData?.mode || "all"
+  const notificationAccounts: User[] = notificationSettingsData?.accounts || []
+  const trimmedPollOptions = pollOptions
+    .map((option) => option.trim())
+    .filter((option) => option.length > 0)
+  const hasPollDraft = showPollBuilder && pollOptions.some((option) => option.trim().length > 0)
+  const incompletePoll = hasPollDraft && trimmedPollOptions.length < 2
+
+  const syncMentionState = useCallback((value: string, caretPosition?: number | null) => {
+    const caret = typeof caretPosition === "number" ? caretPosition : value.length
+    const prefix = value.slice(0, caret)
+    const atIndex = prefix.lastIndexOf("@")
+
+    if (atIndex === -1) {
+      setMentionQuery("")
+      setMentionRange(null)
+      return
+    }
+
+    const before = prefix.slice(0, atIndex)
+    const rawQuery = prefix.slice(atIndex + 1)
+    const isBoundary = atIndex === 0 || /\s/.test(before.slice(-1))
+    const isValid = isBoundary && !/\s/.test(rawQuery)
+
+    if (!isValid) {
+      setMentionQuery("")
+      setMentionRange(null)
+      return
+    }
+
+    setMentionQuery(rawQuery.toLowerCase())
+    setMentionRange({ start: atIndex, end: caret })
+  }, [])
+
+  const handleDraftChange = useCallback((value: string, caretPosition?: number | null) => {
+    setDraft(value)
+    syncMentionState(value, caretPosition)
+  }, [syncMentionState])
+
+  const handleMentionSelect = useCallback((user: User) => {
+    if (!mentionRange) return
+
+    const nextDraft = `${draft.slice(0, mentionRange.start)}@${user.username} ${draft.slice(mentionRange.end)}`
+    const nextCaret = mentionRange.start + user.username.length + 2
+    setDraft(nextDraft)
+    setMentionQuery("")
+    setMentionRange(null)
+
+    requestAnimationFrame(() => {
+      if (!composeTextareaRef.current) return
+      composeTextareaRef.current.focus()
+      composeTextareaRef.current.setSelectionRange(nextCaret, nextCaret)
+    })
+  }, [draft, mentionRange])
+
+  const handleComposeKeyDown = useCallback((event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key !== "Enter" || !mentionUsers.length || !mentionRange) return
+    event.preventDefault()
+    handleMentionSelect(mentionUsers[0])
+  }, [handleMentionSelect, mentionRange, mentionUsers])
+
   const handleFeedScroll = (e: UIEvent<HTMLDivElement>) => {
     if (page !== "home") return
     const current = e.currentTarget.scrollTop
@@ -1178,7 +1512,17 @@ export default function TweetService() {
     lastScrollTopRef.current = current
   }
 
-  const currentUser: User | null = meData?.user || null
+  useEffect(() => {
+    if (currentUser?.email) {
+      setEmailDraft(currentUser.email)
+    }
+  }, [currentUser?.email])
+
+  useEffect(() => {
+    if (page !== "settings") {
+      setSettingsTab("appearance")
+    }
+  }, [page])
 
   useEffect(() => {
     if (authed !== true || commentsTarget || typeof window === "undefined") return
@@ -1296,7 +1640,7 @@ export default function TweetService() {
   const optimisticToggle = useCallback((
     postId: string,
     field: "liked" | "reposted" | "bookmarked",
-    countField: "likes_count" | "reposts_count" | "bookmarks_count",
+    countField: "likes_count" | "reposts_count" | null,
     endpoint: string,
   ) => {
     const keys = getPostCacheKeys()
@@ -1315,7 +1659,9 @@ export default function TweetService() {
         return [{
           ...post,
           [field]: !post[field],
-          [countField]: Math.max(0, Number(post[countField]) + (post[field] ? -1 : 1)),
+          ...(countField ? {
+            [countField]: Math.max(0, Number(post[countField]) + (post[field] ? -1 : 1)),
+          } : {}),
         }]
       })
     )
@@ -1356,7 +1702,7 @@ export default function TweetService() {
   }, [optimisticToggle])
 
   const handleBookmark = useCallback((postId: string) => {
-    optimisticToggle(postId, "bookmarked", "bookmarks_count", `/api/posts/${postId}/bookmark`)
+    optimisticToggle(postId, "bookmarked", null, `/api/posts/${postId}/bookmark`)
   }, [optimisticToggle])
 
   const handleCommentCreated = useCallback((postId: string) => {
@@ -1366,6 +1712,11 @@ export default function TweetService() {
           ? { ...post, comments_count: Number(post.comments_count) + 1 }
           : post
       )
+    )
+    setCommentsTarget((current) =>
+      current?.id === postId
+        ? { ...current, comments_count: Number(current.comments_count) + 1 }
+        : current
     )
     revalidatePostCollections()
   }, [patchPostCollections, revalidatePostCollections])
@@ -1484,14 +1835,130 @@ export default function TweetService() {
     t,
   ])
 
+  const applyOptimisticPollVote = useCallback((poll: Post["poll"], optionId: string) => {
+    if (!poll) return poll
+
+    const previousOptionId = poll.user_vote_option_id
+    const nextOptionId = previousOptionId === optionId ? null : optionId
+    const nextTotalVotes = Math.max(
+      0,
+      Number(poll.total_votes)
+      + (previousOptionId ? 0 : nextOptionId ? 1 : 0)
+      - (previousOptionId && !nextOptionId ? 1 : 0),
+    )
+
+    const nextOptions = poll.options.map((option) => {
+      let votesCount = Number(option.votes_count)
+
+      if (previousOptionId && option.id === previousOptionId && previousOptionId !== nextOptionId) {
+        votesCount = Math.max(0, votesCount - 1)
+      }
+
+      if (nextOptionId && option.id === nextOptionId && nextOptionId !== previousOptionId) {
+        votesCount += 1
+      }
+
+      return {
+        ...option,
+        votes_count: votesCount,
+      }
+    }).map((option) => ({
+      ...option,
+      percentage: nextTotalVotes > 0
+        ? Math.round((Number(option.votes_count) / nextTotalVotes) * 100)
+        : 0,
+    }))
+
+    return {
+      ...poll,
+      total_votes: nextTotalVotes,
+      user_vote_option_id: nextOptionId,
+      options: nextOptions,
+    }
+  }, [])
+
+  const handleVotePoll = useCallback(async (postId: string, optionId: string) => {
+    if (pendingPollVotes[postId]) return
+
+    const keys = getPostCacheKeys()
+    const previousEntries = keys.map((key) => [
+      key,
+      cache.get(key) as { posts: Post[] } | undefined,
+    ] as const)
+    const previousCommentsTarget = commentsTarget
+
+    patchPostCollections((posts) =>
+      posts.map((post) =>
+        post.id === postId
+          ? { ...post, poll: applyOptimisticPollVote(post.poll, optionId) }
+          : post
+      )
+    )
+
+    setCommentsTarget((current) =>
+      current?.id === postId
+        ? { ...current, poll: applyOptimisticPollVote(current.poll, optionId) }
+        : current
+    )
+    setPendingPollVotes((current) => ({ ...current, [postId]: true }))
+
+    const res = await fetch(`/api/posts/${postId}/poll-vote`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ optionId }),
+    })
+
+    const data = await res.json().catch(() => null)
+    if (!res.ok || !data?.poll) {
+      previousEntries.forEach(([key, value]) => {
+        mutate(key, value, false)
+      })
+      setCommentsTarget(previousCommentsTarget)
+      setPendingPollVotes((current) => {
+        const next = { ...current }
+        delete next[postId]
+        return next
+      })
+      console.error("Poll vote failed:", data?.error || res.status)
+      return
+    }
+
+    patchPostCollections((posts) =>
+      posts.map((post) =>
+        post.id === postId
+          ? { ...post, poll: data.poll }
+          : post
+      )
+    )
+
+    setCommentsTarget((current) =>
+      current?.id === postId
+        ? { ...current, poll: data.poll }
+        : current
+    )
+    setPendingPollVotes((current) => {
+      const next = { ...current }
+      delete next[postId]
+      return next
+    })
+  }, [
+    applyOptimisticPollVote,
+    cache,
+    commentsTarget,
+    getPostCacheKeys,
+    patchPostCollections,
+    pendingPollVotes,
+  ])
+
   const handlePost = async () => {
-    if ((!draft.trim() && !imageFile) || posting) return
+    if ((!draft.trim() && !imageFile && trimmedPollOptions.length < 2) || incompletePoll || posting) return
     setPosting(true)
 
     let imageUrl = null
     if (imageFile) {
       const formData = new FormData()
       formData.append("file", imageFile)
+      formData.append("scope", "posts")
       const uploadRes = await fetch("/api/upload", { method: "POST", body: formData })
       if (!uploadRes.ok) {
         setPosting(false)
@@ -1504,7 +1971,11 @@ export default function TweetService() {
     const res = await fetch("/api/posts", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content: draft, imageUrl }),
+      body: JSON.stringify({
+        content: draft,
+        imageUrl,
+        pollOptions: trimmedPollOptions.length >= 2 ? trimmedPollOptions : undefined,
+      }),
     })
     if (!res.ok) {
       setPosting(false)
@@ -1515,6 +1986,10 @@ export default function TweetService() {
     setDraft("")
     setImageFile(null)
     setImagePreview(null)
+    setShowPollBuilder(false)
+    setPollOptions(["", ""])
+    setMentionQuery("")
+    setMentionRange(null)
     setPosting(false)
     setPage("home")
     insertPostIntoCollections(data.post)
@@ -1534,8 +2009,9 @@ export default function TweetService() {
     setPage("home")
   }
 
-  const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleFileSelect = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
+    e.target.value = ""
     if (file) {
       setImageFile(file)
       const reader = new FileReader()
@@ -1543,6 +2019,35 @@ export default function TweetService() {
       reader.readAsDataURL(file)
     }
   }
+
+  const handlePollOptionChange = useCallback((index: number, value: string) => {
+    setPollOptions((options) => options.map((option, currentIndex) => (
+      currentIndex === index ? value : option
+    )))
+  }, [])
+
+  const handleAddPollOption = useCallback(() => {
+    setPollOptions((options) => options.length >= 4 ? options : [...options, ""])
+  }, [])
+
+  const handleRemovePollOption = useCallback((index: number) => {
+    setPollOptions((options) => {
+      if (options.length <= 2) return options
+      return options.filter((_, currentIndex) => currentIndex !== index)
+    })
+  }, [])
+
+  const handleTogglePollBuilder = useCallback(() => {
+    setShowPollBuilder((current) => {
+      if (current) {
+        setPollOptions(["", ""])
+        return false
+      }
+
+      setPollOptions((options) => options.length >= 2 ? options : ["", ""])
+      return true
+    })
+  }, [])
 
   const handleLogout = async () => {
     const res = await fetch("/api/auth/logout", { method: "POST" })
@@ -1556,9 +2061,139 @@ export default function TweetService() {
     setDraft("")
     setImageFile(null)
     setImagePreview(null)
+    setShowPollBuilder(false)
+    setPollOptions(["", ""])
+    setMentionQuery("")
+    setMentionRange(null)
     setAuthed(false)
     mutateMe({ user: null }, false)
   }
+
+  const handleNotificationModeChange = useCallback(async (mode: "off" | "all" | "selected") => {
+    await mutateNotificationSettings(
+      async (prev: { mode: string; accounts: User[] } | undefined) => {
+        const optimistic = { mode, accounts: prev?.accounts || [] }
+        const res = await fetch("/api/settings/notifications", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ mode }),
+        })
+
+        if (!res.ok) {
+          throw new Error("Failed to update notification mode")
+        }
+
+        return optimistic
+      },
+      {
+        optimisticData: (prev: { mode: string; accounts: User[] } | undefined) => ({
+          mode,
+          accounts: prev?.accounts || [],
+        }),
+        rollbackOnError: true,
+        revalidate: false,
+      }
+    )
+  }, [mutateNotificationSettings])
+
+  const handleNotificationAccountToggle = useCallback(async (targetUserId: string, enabled: boolean) => {
+    await mutateNotificationSettings(
+      async (prev: { mode: string; accounts: User[] } | undefined) => {
+        const accounts = (prev?.accounts || []).map((account) =>
+          account.id === targetUserId ? { ...account, enabled } : account
+        )
+
+        const res = await fetch("/api/settings/notifications", {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ targetUserId, enabled }),
+        })
+
+        if (!res.ok) {
+          throw new Error("Failed to update notification account")
+        }
+
+        return {
+          mode: prev?.mode || notificationMode,
+          accounts,
+        }
+      },
+      {
+        optimisticData: (prev: { mode: string; accounts: User[] } | undefined) => ({
+          mode: prev?.mode || notificationMode,
+          accounts: (prev?.accounts || []).map((account) =>
+            account.id === targetUserId ? { ...account, enabled } : account
+          ),
+        }),
+        rollbackOnError: true,
+        revalidate: false,
+      }
+    )
+  }, [mutateNotificationSettings, notificationMode])
+
+  const handleUpdateEmail = useCallback(async () => {
+    if (!emailDraft.trim() || !emailCurrentPassword) return
+    setSavingEmail(true)
+
+    try {
+      const res = await fetch("/api/auth/account/email", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: emailDraft.trim(),
+          currentPassword: emailCurrentPassword,
+        }),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || t("somethingWrong"))
+      }
+
+      mutateMe((prev: { user: User | null } | undefined) => (
+        prev?.user
+          ? { user: { ...prev.user, email: emailDraft.trim() } }
+          : prev
+      ), false)
+      setEmailCurrentPassword("")
+      if (typeof window !== "undefined") window.alert(t("emailUpdated"))
+    } catch (error) {
+      if (typeof window !== "undefined") {
+        window.alert(error instanceof Error ? error.message : t("somethingWrong"))
+      }
+    } finally {
+      setSavingEmail(false)
+    }
+  }, [emailCurrentPassword, emailDraft, mutateMe, t])
+
+  const handleUpdatePassword = useCallback(async () => {
+    if (!passwordCurrent || !passwordNext) return
+    setSavingPassword(true)
+
+    try {
+      const res = await fetch("/api/auth/account/password", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          currentPassword: passwordCurrent,
+          newPassword: passwordNext,
+        }),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || t("somethingWrong"))
+      }
+
+      setPasswordCurrent("")
+      setPasswordNext("")
+      if (typeof window !== "undefined") window.alert(t("passwordUpdated"))
+    } catch (error) {
+      if (typeof window !== "undefined") {
+        window.alert(error instanceof Error ? error.message : t("somethingWrong"))
+      }
+    } finally {
+      setSavingPassword(false)
+    }
+  }, [passwordCurrent, passwordNext, t])
 
   const handleDeleteAccount = async () => {
     if (typeof window !== "undefined" && !window.confirm(t("deleteAccountConfirm"))) return
@@ -1573,6 +2208,10 @@ export default function TweetService() {
     setDraft("")
     setImageFile(null)
     setImagePreview(null)
+    setShowPollBuilder(false)
+    setPollOptions(["", ""])
+    setMentionQuery("")
+    setMentionRange(null)
     setAuthed(false)
     mutateMe({ user: null }, false)
   }
@@ -1718,6 +2357,8 @@ export default function TweetService() {
                       onDelete={handleDeletePost}
                       onShare={handleSharePost}
                       onReport={handleReportPost}
+                      onVotePoll={handleVotePoll}
+                      isPollVotePending={Boolean(pendingPollVotes[post.id])}
                       currentUserId={currentUser?.id}
                       labels={postLabels}
                     />
@@ -1804,6 +2445,8 @@ export default function TweetService() {
                         onDelete={handleDeletePost}
                         onShare={handleSharePost}
                         onReport={handleReportPost}
+                        onVotePoll={handleVotePoll}
+                        isPollVotePending={Boolean(pendingPollVotes[post.id])}
                         currentUserId={currentUser?.id}
                         labels={postLabels}
                       />
@@ -1833,23 +2476,25 @@ export default function TweetService() {
                   paddingBottom: "16px",
                   borderBottom: "1px solid var(--ui-border)",
                 }}>
-                  <div style={{
-                    width: 44, height: 44, minWidth: 44, borderRadius: "50%",
-                    background: currentUser.avatar_color,
-                    display: "flex", alignItems: "center", justifyContent: "center",
-                    fontSize: "13px", fontWeight: 800, color: "#000",
-                  }}>
-                    {currentUser.avatar_initials}
-                  </div>
+                  <UserAvatar
+                    src={currentUser.avatar_url}
+                    initials={currentUser.avatar_initials}
+                    color={currentUser.avatar_color}
+                    size={44}
+                    alt={currentUser.display_name}
+                  />
                   <div style={{ flex: 1 }}>
                     <div style={{ display: "flex", alignItems: "baseline", gap: "8px", marginBottom: "8px" }}>
                       <span style={{ fontSize: "15px", fontWeight: 700 }}>{currentUser.display_name}</span>
                       <span style={{ fontSize: "13px", fontFamily: "var(--font-mono)", color: "var(--ui-muted)" }}>@{currentUser.username}</span>
                     </div>
                     <textarea
+                      ref={composeTextareaRef}
                       placeholder={t("whatHappening")}
                       value={draft}
-                      onChange={(e) => setDraft(e.target.value)}
+                      onChange={(event) => handleDraftChange(event.target.value, event.target.selectionStart)}
+                      onClick={(event) => syncMentionState(event.currentTarget.value, event.currentTarget.selectionStart)}
+                      onKeyDown={handleComposeKeyDown}
                       autoFocus
                       rows={6}
                       style={{
@@ -1876,6 +2521,123 @@ export default function TweetService() {
                         </button>
                       </div>
                     )}
+                    {mentionRange && mentionUsers.length > 0 && (
+                      <div
+                        style={{
+                          marginTop: "8px",
+                          border: "1px solid var(--ui-border)",
+                          borderRadius: "16px",
+                          background: "var(--ui-panel)",
+                          overflow: "hidden",
+                        }}
+                      >
+                        {mentionUsers.map((user) => (
+                          <button
+                            key={user.id}
+                            type="button"
+                            onClick={() => handleMentionSelect(user)}
+                            style={{
+                              width: "100%",
+                              display: "flex",
+                              alignItems: "center",
+                              gap: "10px",
+                              padding: "10px 12px",
+                              border: "none",
+                              background: "transparent",
+                              color: "var(--ui-text)",
+                              cursor: "pointer",
+                              textAlign: "left",
+                            }}
+                          >
+                            <UserAvatar
+                              src={user.avatar_url}
+                              initials={user.avatar_initials}
+                              color={user.avatar_color}
+                              size={32}
+                              alt={user.display_name}
+                            />
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ fontSize: "14px", fontWeight: 700 }}>{user.display_name}</div>
+                              <div style={{ fontSize: "12px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)" }}>
+                                @{user.username}
+                              </div>
+                            </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    {showPollBuilder && (
+                      <div style={{
+                        marginTop: "12px",
+                        display: "flex",
+                        flexDirection: "column",
+                        gap: "10px",
+                        padding: "12px",
+                        borderRadius: "16px",
+                        border: "1px solid var(--ui-border)",
+                        background: "var(--ui-surface-1)",
+                      }}>
+                        <div style={{ fontSize: "13px", fontWeight: 700 }}>{t("pollOptions")}</div>
+                        {pollOptions.map((option, index) => (
+                          <div key={index} style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                            <input
+                              value={option}
+                              onChange={(event) => handlePollOptionChange(index, event.target.value)}
+                              placeholder={`${t("optionLabel")} ${index + 1}`}
+                              style={{
+                                flex: 1, padding: "11px 12px", borderRadius: "12px",
+                                border: "1px solid var(--ui-border-stronger)", background: "var(--ui-surface-2)",
+                                color: "var(--ui-text)", fontSize: "14px", fontFamily: "var(--font-sans)",
+                                outline: "none", boxSizing: "border-box",
+                              }}
+                            />
+                            {pollOptions.length > 2 && (
+                              <button
+                                type="button"
+                                onClick={() => handleRemovePollOption(index)}
+                                style={{
+                                  width: 36, height: 36, borderRadius: "10px", border: "none",
+                                  background: "var(--ui-surface-2)", color: "var(--ui-muted)",
+                                  cursor: "pointer", fontSize: "18px",
+                                }}
+                              >
+                                <XIcon size={14} />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                          <button
+                            type="button"
+                            onClick={handleAddPollOption}
+                            disabled={pollOptions.length >= 4}
+                            style={{
+                              padding: "8px 12px", borderRadius: "999px",
+                              border: "1px solid var(--ui-border-strongest)",
+                              background: "transparent", color: "var(--ui-text)",
+                              fontFamily: "var(--font-sans)", fontSize: "12px", fontWeight: 700,
+                              cursor: pollOptions.length >= 4 ? "default" : "pointer",
+                              opacity: pollOptions.length >= 4 ? 0.45 : 1,
+                            }}
+                          >
+                            {t("addOption")}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={handleTogglePollBuilder}
+                            style={{
+                              padding: "8px 12px", borderRadius: "999px",
+                              border: "1px solid var(--ui-border-strongest)",
+                              background: "transparent", color: "var(--ui-muted)",
+                              fontFamily: "var(--font-sans)", fontSize: "12px", fontWeight: 700,
+                              cursor: "pointer",
+                            }}
+                          >
+                            {t("removePoll")}
+                          </button>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 </div>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: "14px" }}>
@@ -1897,22 +2659,44 @@ export default function TweetService() {
                     >
                       <ImageIcon />
                     </button>
+                    <button
+                      type="button"
+                      onClick={handleTogglePollBuilder}
+                      style={{
+                        padding: "0 12px",
+                        height: 36,
+                        borderRadius: "999px",
+                        border: "1px solid var(--ui-border-stronger)",
+                        background: showPollBuilder ? "var(--ui-surface-2)" : "transparent",
+                        cursor: "pointer",
+                        color: "var(--ui-text)",
+                        fontFamily: "var(--font-sans)",
+                        fontSize: "12px",
+                        fontWeight: 700,
+                      }}
+                    >
+                      {showPollBuilder ? t("removePoll") : t("addPoll")}
+                    </button>
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
                     <span style={{
                       fontFamily: "var(--font-mono)", fontSize: "13px",
-                      color: nearLimit ? (overLimit ? "var(--ui-error)" : "var(--ui-warning)") : "var(--ui-muted)",
+                      color: incompletePoll
+                        ? "var(--ui-warning)"
+                        : nearLimit
+                          ? (overLimit ? "var(--ui-error)" : "var(--ui-warning)")
+                          : "var(--ui-muted)",
                     }}>
-                      {remaining}
+                      {incompletePoll ? `${trimmedPollOptions.length}/2` : remaining}
                     </span>
                     <button
                       onClick={handlePost}
-                      disabled={(!draft.trim() && !imageFile) || overLimit || posting}
+                      disabled={(!draft.trim() && !imageFile && trimmedPollOptions.length < 2) || overLimit || incompletePoll || posting}
                       style={{
                         padding: "9px 22px", borderRadius: "100px", border: "none", cursor: "pointer",
                         fontFamily: "var(--font-sans)", fontWeight: 700, fontSize: "14px",
                         background: "var(--ui-primary)", color: "#fff",
-                        opacity: (draft.trim() || imageFile) && !overLimit && !posting ? 1 : 0.4,
+                        opacity: (draft.trim() || imageFile || trimmedPollOptions.length >= 2) && !overLimit && !incompletePoll && !posting ? 1 : 0.4,
                       }}
                     >
                       {posting ? "..." : t("post")}
@@ -1955,6 +2739,8 @@ export default function TweetService() {
                       onDelete={handleDeletePost}
                       onShare={handleSharePost}
                       onReport={handleReportPost}
+                      onVotePoll={handleVotePoll}
+                      isPollVotePending={Boolean(pendingPollVotes[post.id])}
                       currentUserId={currentUser?.id}
                       labels={postLabels}
                     />
@@ -1978,21 +2764,17 @@ export default function TweetService() {
                 </div>
               </div>
               <div>
-                <div style={{
-                  height: "100px",
-            background: "linear-gradient(135deg, var(--ui-primary-tint) 0%, var(--ui-accent-tint) 100%)",
-                }} />
+                <ProfileBanner url={currentUser.banner_url} />
                 <div style={{ padding: "0 20px 16px" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginTop: "-30px", marginBottom: "12px" }}>
-                    <div style={{
-                      width: 72, height: 72, borderRadius: "50%",
-                      display: "flex", alignItems: "center", justifyContent: "center",
-                      fontSize: "22px", fontWeight: 800, color: "#000",
-                      background: currentUser.avatar_color,
-                      border: "3px solid var(--ui-bg)",
-                    }}>
-                      {currentUser.avatar_initials}
-                    </div>
+                    <UserAvatar
+                      src={currentUser.avatar_url}
+                      initials={currentUser.avatar_initials}
+                      color={currentUser.avatar_color}
+                      size={72}
+                      alt={currentUser.display_name}
+                      style={{ border: "3px solid var(--ui-bg)" }}
+                    />
                     <div style={{ display: "flex", gap: "8px" }}>
                       <button
                         onClick={() => setEditingProfile(true)}
@@ -2089,6 +2871,8 @@ export default function TweetService() {
                         onDelete={handleDeletePost}
                         onShare={handleSharePost}
                         onReport={handleReportPost}
+                        onVotePoll={handleVotePoll}
+                        isPollVotePending={Boolean(pendingPollVotes[post.id])}
                         currentUserId={currentUser?.id}
                         labels={postLabels}
                       />
@@ -2125,186 +2909,426 @@ export default function TweetService() {
               </div>
 
               <div style={{ padding: "16px 20px 90px", display: "flex", flexDirection: "column", gap: "16px" }}>
-                <div style={{
-                  border: "1px solid var(--ui-border)",
-                  borderRadius: "16px",
-                  background: "var(--ui-panel)",
-                  padding: "14px",
-                }}>
-                  <div style={{ fontSize: "13px", fontWeight: 800, color: "var(--ui-muted)", marginBottom: "10px", letterSpacing: "0.4px" }}>
-                    {t("appearance")}
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
-                    <div style={{ fontSize: "14px", fontWeight: 700 }}>{t("theme")}</div>
-                    <div style={{
-                      display: "flex", gap: "6px", padding: "4px",
-                      borderRadius: "999px", border: "1px solid var(--ui-border)",
-                      background: "var(--ui-surface)",
-                    }}>
-                      <button
-                        onClick={() => setTheme("dark")}
-                        style={{
-                          padding: "6px 12px", borderRadius: "999px",
-                          border: "none", cursor: "pointer",
-                          background: theme === "dark" ? "var(--ui-panel-strong)" : "transparent",
-                          color: theme === "dark" ? "var(--ui-text)" : "var(--ui-muted)",
-                          fontFamily: "var(--font-sans)", fontWeight: 700, fontSize: "12px",
-                        }}
-                      >
-                        {t("dark")}
-                      </button>
-                      <button
-                        onClick={() => setTheme("light")}
-                        style={{
-                          padding: "6px 12px", borderRadius: "999px",
-                          border: "none", cursor: "pointer",
-                          background: theme === "light" ? "var(--ui-panel-strong)" : "transparent",
-                          color: theme === "light" ? "var(--ui-text)" : "var(--ui-muted)",
-                          fontFamily: "var(--font-sans)", fontWeight: 700, fontSize: "12px",
-                        }}
-                      >
-                        {t("light")}
-                      </button>
-                    </div>
-                  </div>
-                </div>
-
-                <div style={{
-                  border: "1px solid var(--ui-border)",
-                  borderRadius: "16px",
-                  background: "var(--ui-panel)",
-                  padding: "14px",
-                }}>
-                  <div style={{ fontSize: "13px", fontWeight: 800, color: "var(--ui-muted)", marginBottom: "10px", letterSpacing: "0.4px" }}>
-                    {t("language")}
-                  </div>
-                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
-                    <div style={{ fontSize: "14px", fontWeight: 700 }}>{t("appLanguage")}</div>
-                    <select
-                      value={language}
-                      onChange={(e) => setLanguage(e.target.value as Locale)}
+                <div style={{ display: "flex", gap: "8px", overflowX: "auto", paddingBottom: "2px" }}>
+                  {([
+                    ["appearance", t("appearance")],
+                    ["notifications", t("notifications")],
+                    ["privacy", t("privacy")],
+                    ["account", t("account")],
+                  ] as const).map(([key, label]) => (
+                    <button
+                      key={key}
+                      onClick={() => setSettingsTab(key as typeof settingsTab)}
                       style={{
-                        padding: "8px 12px",
-                        borderRadius: "10px",
-                        border: "1px solid var(--ui-border-stronger)",
-                        background: "var(--ui-surface)",
-                        color: "var(--ui-text)",
+                        padding: "9px 14px",
+                        borderRadius: "999px",
+                        border: "1px solid var(--ui-border)",
+                        background: settingsTab === key ? "var(--ui-panel-strong)" : "transparent",
+                        color: settingsTab === key ? "var(--ui-text)" : "var(--ui-muted)",
                         fontFamily: "var(--font-sans)",
                         fontSize: "13px",
-                        fontWeight: 600,
-                        outline: "none",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                        whiteSpace: "nowrap",
                       }}
                     >
-                      <option value="en">English</option>
-                      <option value="ru">Русский</option>
-                    </select>
-                  </div>
+                      {label}
+                    </button>
+                  ))}
                 </div>
 
-                <div style={{
-                  border: "1px solid var(--ui-border)",
-                  borderRadius: "16px",
-                  background: "var(--ui-panel)",
-                  padding: "14px",
-                }}>
-                  <div style={{ fontSize: "13px", fontWeight: 800, color: "var(--ui-muted)", marginBottom: "10px", letterSpacing: "0.4px" }}>
-                    {t("privacy")}
-                  </div>
-                  <div style={{
-                    display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px",
-                    padding: "10px 0", borderBottom: "1px solid var(--ui-border)",
-                  }}>
-                    <div>
-                      <div style={{ fontSize: "14px", fontWeight: 700 }}>{t("privateAccount")}</div>
-                      <div style={{ fontSize: "12px", color: "var(--ui-muted)" }}>{t("privateAccountDesc")}</div>
+                {settingsTab === "appearance" && (
+                  <>
+                    <div style={{
+                      border: "1px solid var(--ui-border)",
+                      borderRadius: "16px",
+                      background: "var(--ui-panel)",
+                      padding: "14px",
+                    }}>
+                      <div style={{ fontSize: "13px", fontWeight: 800, color: "var(--ui-muted)", marginBottom: "10px", letterSpacing: "0.4px" }}>
+                        {t("appearance")}
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
+                        <div style={{ fontSize: "14px", fontWeight: 700 }}>{t("theme")}</div>
+                        <div style={{
+                          display: "flex", gap: "6px", padding: "4px",
+                          borderRadius: "999px", border: "1px solid var(--ui-border)",
+                          background: "var(--ui-surface)",
+                        }}>
+                          <button
+                            onClick={() => setTheme("dark")}
+                            style={{
+                              padding: "6px 12px", borderRadius: "999px",
+                              border: "none", cursor: "pointer",
+                              background: theme === "dark" ? "var(--ui-panel-strong)" : "transparent",
+                              color: theme === "dark" ? "var(--ui-text)" : "var(--ui-muted)",
+                              fontFamily: "var(--font-sans)", fontWeight: 700, fontSize: "12px",
+                            }}
+                          >
+                            {t("dark")}
+                          </button>
+                          <button
+                            onClick={() => setTheme("light")}
+                            style={{
+                              padding: "6px 12px", borderRadius: "999px",
+                              border: "none", cursor: "pointer",
+                              background: theme === "light" ? "var(--ui-panel-strong)" : "transparent",
+                              color: theme === "light" ? "var(--ui-text)" : "var(--ui-muted)",
+                              fontFamily: "var(--font-sans)", fontWeight: 700, fontSize: "12px",
+                            }}
+                          >
+                            {t("light")}
+                          </button>
+                        </div>
+                      </div>
                     </div>
-                    <ToggleSwitch
-                      checked={privacy.privateAccount}
-                      onChange={() => setPrivacy((p) => ({ ...p, privateAccount: !p.privateAccount }))}
-                      ariaLabel="Toggle private account"
-                    />
-                  </div>
-                  <div style={{
-                    display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px",
-                    padding: "10px 0", borderBottom: "1px solid var(--ui-border)",
-                  }}>
-                    <div>
-                      <div style={{ fontSize: "14px", fontWeight: 700 }}>{t("activityStatus")}</div>
-                      <div style={{ fontSize: "12px", color: "var(--ui-muted)" }}>{t("activityStatusDesc")}</div>
-                    </div>
-                    <ToggleSwitch
-                      checked={privacy.showActivityStatus}
-                      onChange={() => setPrivacy((p) => ({ ...p, showActivityStatus: !p.showActivityStatus }))}
-                      ariaLabel="Toggle activity status"
-                    />
-                  </div>
-                  <div style={{
-                    display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px",
-                    padding: "10px 0",
-                  }}>
-                    <div>
-                      <div style={{ fontSize: "14px", fontWeight: 700 }}>{t("directMessages")}</div>
-                      <div style={{ fontSize: "12px", color: "var(--ui-muted)" }}>{t("directMessagesDesc")}</div>
-                    </div>
-                    <ToggleSwitch
-                      checked={privacy.allowMessages}
-                      onChange={() => setPrivacy((p) => ({ ...p, allowMessages: !p.allowMessages }))}
-                      ariaLabel="Toggle direct messages"
-                    />
-                  </div>
-                </div>
 
-                <div style={{
-                  border: "1px solid var(--ui-border)",
-                  borderRadius: "16px",
-                  background: "var(--ui-panel)",
-                  padding: "14px",
-                }}>
-                  <div style={{ fontSize: "13px", fontWeight: 800, color: "var(--ui-muted)", marginBottom: "10px", letterSpacing: "0.4px" }}>
-                    {t("account")}
+                    <div style={{
+                      border: "1px solid var(--ui-border)",
+                      borderRadius: "16px",
+                      background: "var(--ui-panel)",
+                      padding: "14px",
+                    }}>
+                      <div style={{ fontSize: "13px", fontWeight: 800, color: "var(--ui-muted)", marginBottom: "10px", letterSpacing: "0.4px" }}>
+                        {t("language")}
+                      </div>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px" }}>
+                        <div style={{ fontSize: "14px", fontWeight: 700 }}>{t("appLanguage")}</div>
+                        <select
+                          value={language}
+                          onChange={(e) => setLanguage(e.target.value as Locale)}
+                          style={{
+                            padding: "8px 12px",
+                            borderRadius: "10px",
+                            border: "1px solid var(--ui-border-stronger)",
+                            background: "var(--ui-surface)",
+                            color: "var(--ui-text)",
+                            fontFamily: "var(--font-sans)",
+                            fontSize: "13px",
+                            fontWeight: 600,
+                            outline: "none",
+                          }}
+                        >
+                          <option value="en">English</option>
+                          <option value="ru">Русский</option>
+                        </select>
+                      </div>
+                    </div>
+                  </>
+                )}
+
+                {settingsTab === "notifications" && (
+                  <>
+                    <div style={{
+                      border: "1px solid var(--ui-border)",
+                      borderRadius: "16px",
+                      background: "var(--ui-panel)",
+                      padding: "14px",
+                    }}>
+                      <div style={{ fontSize: "13px", fontWeight: 800, color: "var(--ui-muted)", marginBottom: "10px", letterSpacing: "0.4px" }}>
+                        {t("notificationsMode")}
+                      </div>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
+                        {([
+                          ["off", t("notificationsOff")],
+                          ["all", t("notificationsAll")],
+                          ["selected", t("notificationsSelected")],
+                        ] as const).map(([mode, label]) => (
+                          <button
+                            key={mode}
+                            onClick={() => void handleNotificationModeChange(mode)}
+                            style={{
+                              width: "100%",
+                              display: "flex",
+                              alignItems: "center",
+                              justifyContent: "space-between",
+                              gap: "12px",
+                              padding: "12px 14px",
+                              borderRadius: "14px",
+                              border: "1px solid var(--ui-border-stronger)",
+                              background: notificationMode === mode ? "var(--ui-surface-2)" : "transparent",
+                              color: "var(--ui-text)",
+                              cursor: "pointer",
+                              textAlign: "left",
+                            }}
+                          >
+                            <span style={{ fontSize: "14px", fontWeight: 700 }}>{label}</span>
+                            <span style={{
+                              width: 10,
+                              height: 10,
+                              borderRadius: "50%",
+                              background: notificationMode === mode ? "var(--ui-primary)" : "var(--ui-border-stronger)",
+                            }} />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {notificationMode === "selected" && (
+                      <div style={{
+                        border: "1px solid var(--ui-border)",
+                        borderRadius: "16px",
+                        background: "var(--ui-panel)",
+                        padding: "14px",
+                      }}>
+                        <div style={{ fontSize: "13px", fontWeight: 800, color: "var(--ui-muted)", marginBottom: "10px", letterSpacing: "0.4px" }}>
+                          {t("notifications")}
+                        </div>
+                        {notificationAccounts.length === 0 ? (
+                          <div style={{ fontSize: "13px", color: "var(--ui-muted)" }}>
+                            {t("noFollowedAccounts")}
+                          </div>
+                        ) : (
+                          <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                            {notificationAccounts.map((account) => (
+                              <div
+                                key={account.id}
+                                style={{
+                                  display: "flex",
+                                  alignItems: "center",
+                                  justifyContent: "space-between",
+                                  gap: "12px",
+                                }}
+                              >
+                                <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
+                                  <UserAvatar
+                                    src={account.avatar_url}
+                                    initials={account.avatar_initials}
+                                    color={account.avatar_color}
+                                    size={36}
+                                    alt={account.display_name}
+                                  />
+                                  <div style={{ minWidth: 0 }}>
+                                    <div style={{ fontSize: "14px", fontWeight: 700 }}>{account.display_name}</div>
+                                    <div style={{ fontSize: "12px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)" }}>
+                                      @{account.username}
+                                    </div>
+                                  </div>
+                                </div>
+                                <ToggleSwitch
+                                  checked={Boolean(account.enabled)}
+                                  onChange={() => void handleNotificationAccountToggle(account.id, !account.enabled)}
+                                  ariaLabel={`Toggle notifications for @${account.username}`}
+                                />
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
+
+                {settingsTab === "privacy" && (
+                  <div style={{
+                    border: "1px solid var(--ui-border)",
+                    borderRadius: "16px",
+                    background: "var(--ui-panel)",
+                    padding: "14px",
+                  }}>
+                    <div style={{ fontSize: "13px", fontWeight: 800, color: "var(--ui-muted)", marginBottom: "10px", letterSpacing: "0.4px" }}>
+                      {t("privacy")}
+                    </div>
+                    <div style={{
+                      display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px",
+                      padding: "10px 0", borderBottom: "1px solid var(--ui-border)",
+                    }}>
+                      <div>
+                        <div style={{ fontSize: "14px", fontWeight: 700 }}>{t("privateAccount")}</div>
+                        <div style={{ fontSize: "12px", color: "var(--ui-muted)" }}>{t("privateAccountDesc")}</div>
+                      </div>
+                      <ToggleSwitch
+                        checked={privacy.privateAccount}
+                        onChange={() => setPrivacy((p) => ({ ...p, privateAccount: !p.privateAccount }))}
+                        ariaLabel="Toggle private account"
+                      />
+                    </div>
+                    <div style={{
+                      display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px",
+                      padding: "10px 0", borderBottom: "1px solid var(--ui-border)",
+                    }}>
+                      <div>
+                        <div style={{ fontSize: "14px", fontWeight: 700 }}>{t("activityStatus")}</div>
+                        <div style={{ fontSize: "12px", color: "var(--ui-muted)" }}>{t("activityStatusDesc")}</div>
+                      </div>
+                      <ToggleSwitch
+                        checked={privacy.showActivityStatus}
+                        onChange={() => setPrivacy((p) => ({ ...p, showActivityStatus: !p.showActivityStatus }))}
+                        ariaLabel="Toggle activity status"
+                      />
+                    </div>
+                    <div style={{
+                      display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px",
+                      padding: "10px 0",
+                    }}>
+                      <div>
+                        <div style={{ fontSize: "14px", fontWeight: 700 }}>{t("directMessages")}</div>
+                        <div style={{ fontSize: "12px", color: "var(--ui-muted)" }}>{t("directMessagesDesc")}</div>
+                      </div>
+                      <ToggleSwitch
+                        checked={privacy.allowMessages}
+                        onChange={() => setPrivacy((p) => ({ ...p, allowMessages: !p.allowMessages }))}
+                        ariaLabel="Toggle direct messages"
+                      />
+                    </div>
                   </div>
-                  <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
-                    <button
-                      onClick={() => setEditingProfile(true)}
-                      style={{
-                        padding: "7px 16px", borderRadius: "100px",
-                        border: "1px solid var(--ui-border-strongest)",
-                        background: "transparent", color: "var(--ui-text)",
-                        fontFamily: "var(--font-sans)", fontSize: "13px", fontWeight: 700,
-                        cursor: "pointer",
-                      }}
-                    >
-                      {t("editProfile")}
-                    </button>
-                    <button
-                      onClick={handleLogout}
-                      style={{
-                        padding: "7px 16px", borderRadius: "100px",
-                        border: "1px solid var(--ui-border-strongest)",
-                        background: "transparent", color: "var(--ui-danger)",
-                        fontFamily: "var(--font-sans)", fontSize: "13px", fontWeight: 700,
-                        cursor: "pointer",
-                      }}
-                    >
-                      {t("logout")}
-                    </button>
-                    <button
-                      onClick={handleDeleteAccount}
-                      style={{
-                        padding: "7px 16px", borderRadius: "100px",
-                        border: "1px solid var(--ui-danger)",
-                        background: "transparent", color: "var(--ui-danger)",
-                        fontFamily: "var(--font-sans)", fontSize: "13px", fontWeight: 700,
-                        cursor: "pointer",
-                      }}
-                    >
-                      {t("deleteAccount")}
-                    </button>
-                  </div>
-                  <div style={{ marginTop: "8px", fontSize: "12px", color: "var(--ui-muted)" }}>
-                    {t("deleteAccountDesc")}
-                  </div>
-                </div>
+                )}
+
+                {settingsTab === "account" && (
+                  <>
+                    <div style={{
+                      border: "1px solid var(--ui-border)",
+                      borderRadius: "16px",
+                      background: "var(--ui-panel)",
+                      padding: "14px",
+                    }}>
+                      <div style={{ fontSize: "13px", fontWeight: 800, color: "var(--ui-muted)", marginBottom: "10px", letterSpacing: "0.4px" }}>
+                        {t("changeEmail")}
+                      </div>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                        <input
+                          type="email"
+                          value={emailDraft}
+                          onChange={(event) => setEmailDraft(event.target.value)}
+                          placeholder={t("email")}
+                          style={{
+                            width: "100%", padding: "12px 14px", borderRadius: "12px",
+                            border: "1px solid var(--ui-border-stronger)", background: "var(--ui-surface-2)",
+                            color: "var(--ui-text)", fontSize: "15px", fontFamily: "var(--font-sans)",
+                            outline: "none", boxSizing: "border-box",
+                          }}
+                        />
+                        <input
+                          type="password"
+                          value={emailCurrentPassword}
+                          onChange={(event) => setEmailCurrentPassword(event.target.value)}
+                          placeholder={t("currentPassword")}
+                          style={{
+                            width: "100%", padding: "12px 14px", borderRadius: "12px",
+                            border: "1px solid var(--ui-border-stronger)", background: "var(--ui-surface-2)",
+                            color: "var(--ui-text)", fontSize: "15px", fontFamily: "var(--font-sans)",
+                            outline: "none", boxSizing: "border-box",
+                          }}
+                        />
+                        <button
+                          onClick={() => void handleUpdateEmail()}
+                          disabled={!emailDraft.trim() || !emailCurrentPassword || savingEmail}
+                          style={{
+                            alignSelf: "flex-start",
+                            padding: "9px 16px", borderRadius: "999px",
+                            border: "none", background: "var(--ui-primary)", color: "#fff",
+                            fontFamily: "var(--font-sans)", fontSize: "13px", fontWeight: 700,
+                            cursor: "pointer", opacity: emailDraft.trim() && emailCurrentPassword && !savingEmail ? 1 : 0.45,
+                          }}
+                        >
+                          {savingEmail ? "..." : t("updateEmail")}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div style={{
+                      border: "1px solid var(--ui-border)",
+                      borderRadius: "16px",
+                      background: "var(--ui-panel)",
+                      padding: "14px",
+                    }}>
+                      <div style={{ fontSize: "13px", fontWeight: 800, color: "var(--ui-muted)", marginBottom: "10px", letterSpacing: "0.4px" }}>
+                        {t("changePassword")}
+                      </div>
+                      <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                        <input
+                          type="password"
+                          value={passwordCurrent}
+                          onChange={(event) => setPasswordCurrent(event.target.value)}
+                          placeholder={t("currentPassword")}
+                          style={{
+                            width: "100%", padding: "12px 14px", borderRadius: "12px",
+                            border: "1px solid var(--ui-border-stronger)", background: "var(--ui-surface-2)",
+                            color: "var(--ui-text)", fontSize: "15px", fontFamily: "var(--font-sans)",
+                            outline: "none", boxSizing: "border-box",
+                          }}
+                        />
+                        <input
+                          type="password"
+                          value={passwordNext}
+                          onChange={(event) => setPasswordNext(event.target.value)}
+                          placeholder={t("newPassword")}
+                          style={{
+                            width: "100%", padding: "12px 14px", borderRadius: "12px",
+                            border: "1px solid var(--ui-border-stronger)", background: "var(--ui-surface-2)",
+                            color: "var(--ui-text)", fontSize: "15px", fontFamily: "var(--font-sans)",
+                            outline: "none", boxSizing: "border-box",
+                          }}
+                        />
+                        <button
+                          onClick={() => void handleUpdatePassword()}
+                          disabled={!passwordCurrent || !passwordNext || savingPassword}
+                          style={{
+                            alignSelf: "flex-start",
+                            padding: "9px 16px", borderRadius: "999px",
+                            border: "none", background: "var(--ui-primary)", color: "#fff",
+                            fontFamily: "var(--font-sans)", fontSize: "13px", fontWeight: 700,
+                            cursor: "pointer", opacity: passwordCurrent && passwordNext && !savingPassword ? 1 : 0.45,
+                          }}
+                        >
+                          {savingPassword ? "..." : t("updatePassword")}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div style={{
+                      border: "1px solid var(--ui-border)",
+                      borderRadius: "16px",
+                      background: "var(--ui-panel)",
+                      padding: "14px",
+                    }}>
+                      <div style={{ fontSize: "13px", fontWeight: 800, color: "var(--ui-muted)", marginBottom: "10px", letterSpacing: "0.4px" }}>
+                        {t("account")}
+                      </div>
+                      <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                        <button
+                          onClick={() => setEditingProfile(true)}
+                          style={{
+                            padding: "7px 16px", borderRadius: "100px",
+                            border: "1px solid var(--ui-border-strongest)",
+                            background: "transparent", color: "var(--ui-text)",
+                            fontFamily: "var(--font-sans)", fontSize: "13px", fontWeight: 700,
+                            cursor: "pointer",
+                          }}
+                        >
+                          {t("editProfile")}
+                        </button>
+                        <button
+                          onClick={handleLogout}
+                          style={{
+                            padding: "7px 16px", borderRadius: "100px",
+                            border: "1px solid var(--ui-border-strongest)",
+                            background: "transparent", color: "var(--ui-danger)",
+                            fontFamily: "var(--font-sans)", fontSize: "13px", fontWeight: 700,
+                            cursor: "pointer",
+                          }}
+                        >
+                          {t("logout")}
+                        </button>
+                        <button
+                          onClick={handleDeleteAccount}
+                          style={{
+                            padding: "7px 16px", borderRadius: "100px",
+                            border: "1px solid var(--ui-danger)",
+                            background: "transparent", color: "var(--ui-danger)",
+                            fontFamily: "var(--font-sans)", fontSize: "13px", fontWeight: 700,
+                            cursor: "pointer",
+                          }}
+                        >
+                          {t("deleteAccount")}
+                        </button>
+                      </div>
+                      <div style={{ marginTop: "8px", fontSize: "12px", color: "var(--ui-muted)" }}>
+                        {t("deleteAccountDesc")}
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
             </>
           )}
@@ -2377,7 +3401,14 @@ export default function TweetService() {
           post={commentsTarget}
           onClose={closeComments}
           onCommentCreated={handleCommentCreated}
+          onShare={handleSharePost}
+          onReport={handleReportPost}
+          onDelete={handleDeletePost}
+          onVotePoll={handleVotePoll}
+          isPollVotePending={Boolean(commentsTarget?.id && pendingPollVotes[commentsTarget.id])}
+          currentUserId={currentUser?.id}
           t={t}
+          postLabels={postLabels}
         />
       )}
       {viewingProfile && currentUser && (
@@ -2393,6 +3424,8 @@ export default function TweetService() {
           onDeletePost={handleDeletePost}
           onSharePost={handleSharePost}
           onReportPost={handleReportPost}
+          onVotePoll={handleVotePoll}
+          pendingPollVotes={pendingPollVotes}
           t={t}
           postLabels={postLabels}
           dateLocale={dateLocale}
@@ -2410,7 +3443,9 @@ export default function TweetService() {
                 post.user_id === mergedUser.id
                   ? {
                       ...post,
+                      username: mergedUser.username,
                       display_name: mergedUser.display_name,
+                      avatar_url: mergedUser.avatar_url,
                       avatar_color: mergedUser.avatar_color,
                       avatar_initials: mergedUser.avatar_initials,
                     }

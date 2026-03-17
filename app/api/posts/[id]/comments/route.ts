@@ -8,7 +8,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
     const comments = await withDbRetry((db) => db`
       SELECT c.id, c.content, c.created_at,
-             u.id as user_id, u.username, u.display_name, u.avatar_color, u.avatar_initials
+             u.id as user_id, u.username, u.display_name, u.avatar_url, u.avatar_color, u.avatar_initials
       FROM comments c
       JOIN users u ON c.user_id = u.id
       WHERE c.post_id = ${postId}
@@ -42,7 +42,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         RETURNING id, user_id, content, created_at
       )
       SELECT ic.id, ic.content, ic.created_at,
-             u.id as user_id, u.username, u.display_name, u.avatar_color, u.avatar_initials
+             u.id as user_id, u.username, u.display_name, u.avatar_url, u.avatar_color, u.avatar_initials
       FROM inserted_comment ic
       JOIN users u ON u.id = ic.user_id
     `)
