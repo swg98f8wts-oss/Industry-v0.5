@@ -1,0 +1,198 @@
+import postgres from 'postgres'
+import { toBool } from '@/lib/normalize'
+
+type Db = ReturnType<typeof postgres>
+
+export type AppNotificationType = 'follow' | 'like' | 'comment' | 'mention'
+
+const MENTION_REGEX = /(^|\s)@([a-zA-Z0-9_]+)/g
+
+async function adjustUnreadCount(db: Db, userId: string, delta: number) {
+  if (!userId || delta === 0) {
+    return
+  }
+
+  await db`
+    UPDATE users
+    SET unread_notifications_count = GREATEST(COALESCE(unread_notifications_count, 0) + ${delta}, 0)
+    WHERE id = ${userId}
+  `
+}
+
+export function extractMentionUsernames(content: string) {
+  const matches = new Set<string>()
+
+  for (const match of content.matchAll(MENTION_REGEX)) {
+    const username = match[2]?.trim().toLowerCase()
+    if (username) {
+      matches.add(username)
+    }
+  }
+
+  return [...matches].slice(0, 20)
+}
+
+async function canReceiveNotification(db: Db, recipientUserId: string, actorUserId: string) {
+  if (!recipientUserId || !actorUserId || recipientUserId === actorUserId) {
+    return false
+  }
+
+  const rows = await db`
+    SELECT COALESCE(ns.mode, 'all') as mode,
+           EXISTS (
+             SELECT 1
+             FROM notification_watchlist nw
+             WHERE nw.user_id = ${recipientUserId}
+               AND nw.target_user_id = ${actorUserId}
+           ) as enabled
+    FROM users u
+    LEFT JOIN notification_settings ns ON ns.user_id = u.id
+    WHERE u.id = ${recipientUserId}
+    LIMIT 1
+  `
+
+  if (rows.length === 0) {
+    return false
+  }
+
+  const mode = String(rows[0].mode ?? 'all')
+  if (mode === 'off') {
+    return false
+  }
+
+  if (mode === 'selected' && !toBool(rows[0].enabled)) {
+    return false
+  }
+
+  return true
+}
+
+export async function createNotification(
+  db: Db,
+  {
+    recipientUserId,
+    actorUserId,
+    type,
+    postId = null,
+    commentId = null,
+  }: {
+    recipientUserId: string
+    actorUserId: string
+    type: AppNotificationType
+    postId?: string | null
+    commentId?: string | null
+  },
+) {
+  if (!(await canReceiveNotification(db, recipientUserId, actorUserId))) {
+    return false
+  }
+
+  await db`
+    INSERT INTO notifications (recipient_user_id, actor_user_id, type, post_id, comment_id)
+    VALUES (${recipientUserId}, ${actorUserId}, ${type}, ${postId}, ${commentId})
+  `
+  await adjustUnreadCount(db, recipientUserId, 1)
+
+  return true
+}
+
+export async function deleteLikeNotification(
+  db: Db,
+  {
+    recipientUserId,
+    actorUserId,
+    postId,
+  }: {
+    recipientUserId: string
+    actorUserId: string
+    postId: string
+  },
+) {
+  const rows = await db`
+    DELETE FROM notifications
+    WHERE recipient_user_id = ${recipientUserId}
+      AND actor_user_id = ${actorUserId}
+      AND post_id = ${postId}
+      AND type = 'like'
+    RETURNING read_at
+  `
+
+  const unreadDeleted = rows.reduce((count, row) => count + (row.read_at ? 0 : 1), 0)
+  await adjustUnreadCount(db, recipientUserId, -unreadDeleted)
+}
+
+export async function deleteFollowNotification(
+  db: Db,
+  {
+    recipientUserId,
+    actorUserId,
+  }: {
+    recipientUserId: string
+    actorUserId: string
+  },
+) {
+  const rows = await db`
+    DELETE FROM notifications
+    WHERE recipient_user_id = ${recipientUserId}
+      AND actor_user_id = ${actorUserId}
+      AND type = 'follow'
+    RETURNING read_at
+  `
+
+  const unreadDeleted = rows.reduce((count, row) => count + (row.read_at ? 0 : 1), 0)
+  await adjustUnreadCount(db, recipientUserId, -unreadDeleted)
+}
+
+export async function createMentionNotifications(
+  db: Db,
+  {
+    actorUserId,
+    content,
+    postId = null,
+    commentId = null,
+  }: {
+    actorUserId: string
+    content: string
+    postId?: string | null
+    commentId?: string | null
+  },
+) {
+  const usernames = extractMentionUsernames(content)
+  if (usernames.length === 0) {
+    return
+  }
+
+  const rows = await db`
+    SELECT u.id,
+           COALESCE(ns.mode, 'all') as mode,
+           EXISTS (
+             SELECT 1
+             FROM notification_watchlist nw
+             WHERE nw.user_id = u.id
+               AND nw.target_user_id = ${actorUserId}
+           ) as enabled
+    FROM users u
+    LEFT JOIN notification_settings ns ON ns.user_id = u.id
+    WHERE lower(u.username) IN ${db(usernames)}
+  `
+
+  for (const row of rows as Array<{ id: string; mode: string; enabled: boolean }>) {
+    if (!row?.id || row.id === actorUserId) {
+      continue
+    }
+
+    if (row.mode === 'off') {
+      continue
+    }
+
+    if (row.mode === 'selected' && !toBool(row.enabled)) {
+      continue
+    }
+
+    await db`
+      INSERT INTO notifications (recipient_user_id, actor_user_id, type, post_id, comment_id)
+      VALUES (${row.id}, ${actorUserId}, 'mention', ${postId}, ${commentId})
+    `
+    await adjustUnreadCount(db, row.id, 1)
+  }
+}

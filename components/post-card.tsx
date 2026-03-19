@@ -12,6 +12,7 @@ export type PostLabels = {
   undoRepost: string
   repost: string
   quotePost: string
+  readMore: string
   now: string
   minutesShort: string
   hoursShort: string
@@ -23,6 +24,8 @@ export type PostLabels = {
   vote: string
   votes: string
 }
+
+const MAX_PREVIEW_CHARS = 100
 
 function fmt(n: number) {
   return n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
@@ -164,6 +167,7 @@ export default function PostCard({
   isPollVotePending,
   currentUserId,
   isNew,
+  truncateContent,
   labels,
 }: {
   post: Post
@@ -172,7 +176,7 @@ export default function PostCard({
   onBookmark: (id: string) => void
   onQuoteRepost: (post: Post) => void
   onOpenComments: (post: Post) => void
-  onOpenProfile: (userId: string) => void
+  onOpenProfile: (userId: string, username?: string) => void
   onDelete?: (id: string) => void
   onShare: (post: Post) => void
   onReport?: (postId: string) => void
@@ -180,11 +184,14 @@ export default function PostCard({
   isPollVotePending?: boolean
   currentUserId?: string | null
   isNew?: boolean
+  truncateContent?: boolean
   labels: PostLabels
 }) {
   const [showRepostMenu, setShowRepostMenu] = useState(false)
   const [showActionsMenu, setShowActionsMenu] = useState(false)
   const canDelete = !!onDelete && !!currentUserId && currentUserId === post.user_id
+  const shouldTruncate = Boolean(truncateContent && post.content.length > MAX_PREVIEW_CHARS)
+  const contentPreview = shouldTruncate ? post.content.slice(0, MAX_PREVIEW_CHARS).trimEnd() : post.content
 
   return (
     <div
@@ -210,7 +217,7 @@ export default function PostCard({
       )}
       <div style={{ display: "flex", gap: "12px", padding: "14px 20px 0" }}>
         <div
-          onClick={(e) => { e.stopPropagation(); onOpenProfile(post.user_id) }}
+          onClick={(e) => { e.stopPropagation(); onOpenProfile(post.user_id, post.username) }}
         >
           <UserAvatar
             src={post.avatar_url}
@@ -224,7 +231,7 @@ export default function PostCard({
         <div style={{ flex: 1, minWidth: 0, paddingBottom: "14px" }}>
           <div style={{ display: "flex", alignItems: "baseline", gap: "6px", flexWrap: "wrap", marginBottom: "4px" }}>
             <span
-              onClick={(e) => { e.stopPropagation(); onOpenProfile(post.user_id) }}
+              onClick={(e) => { e.stopPropagation(); onOpenProfile(post.user_id, post.username) }}
               style={{ fontWeight: 700, fontSize: "15px", letterSpacing: "-0.3px", cursor: "pointer" }}
             >
               {post.display_name}
@@ -271,7 +278,32 @@ export default function PostCard({
             )}
           </div>
           <div style={{ fontSize: "15px", lineHeight: 1.6, whiteSpace: "pre-wrap", wordBreak: "break-word", marginBottom: "10px" }}>
-            {post.content}
+            {contentPreview}
+            {shouldTruncate && (
+              <>
+                {"... "}
+                <button
+                  type="button"
+                  onClick={(event) => {
+                    event.stopPropagation()
+                    onOpenComments(post)
+                  }}
+                  style={{
+                    border: "none",
+                    background: "transparent",
+                    padding: 0,
+                    margin: 0,
+                    color: "var(--ui-primary)",
+                    fontFamily: "var(--font-sans)",
+                    fontSize: "15px",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  {labels.readMore}
+                </button>
+              </>
+            )}
           </div>
           {post.image_url && (
             <img

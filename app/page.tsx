@@ -3,17 +3,21 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import type { ChangeEvent, KeyboardEvent, UIEvent } from "react"
 import useSWR, { mutate, useSWRConfig } from "swr"
+import { AnimatePresence, motion } from "motion/react"
 import PostCard, { type PostLabels } from "@/components/post-card"
 import UserAvatar from "@/components/user-avatar"
 import PostActionsMenu from "@/components/post-actions-menu"
 import PostPollCard from "@/components/post-poll"
+import CommentActionsMenu from "@/components/comment-actions-menu"
+import TagPill from "@/components/tag-pill"
 import {
   NavHomeIcon, NavSearchIcon, NavComposeIcon, NavHeartIcon, NavProfileIcon,
   ImageIcon, XIcon, BackIcon, NavSearchIcon as SearchIcon,
-  MoreIcon,
+  MoreIcon, BellIcon,
 } from "@/components/icons"
-import type { Post, User, Comment } from "@/lib/types"
+import type { Post, User, Comment, SearchTag, AppNotification } from "@/lib/types"
 import { getTranslator, type Locale, type Translator } from "@/lib/i18n"
+import { consumeCompletedHashtags, extractHashtags, normalizeTag, toDisplayTag } from "@/lib/tags"
 import { signIn } from "next-auth/react"
 
 const fetcher = async (url: string) => {
@@ -67,6 +71,46 @@ function GoogleMark() {
       <path fill="#4CAF50" d="M24 44c5.168 0 9.86-1.977 13.409-5.192l-6.19-5.238C29.144 35.091 26.696 36 24 36c-5.242 0-9.619-3.317-11.283-7.946l-6.522 5.025C9.505 39.556 16.227 44 24 44Z" />
       <path fill="#1976D2" d="M43.611 20.083H42V20H24v8h11.303a12.05 12.05 0 0 1-4.084 5.571l.003-.002 6.19 5.238C36.971 39.205 44 34 44 24c0-1.341-.138-2.65-.389-3.917Z" />
     </svg>
+  )
+}
+
+function notificationBadgeText(count: number) {
+  if (count > 99) return "99+"
+  return String(count)
+}
+
+function NotificationBadge({ count, variant = "nav" }: { count: number; variant?: "nav" | "button" }) {
+  if (count <= 0) return null
+
+  const isButton = variant === "button"
+
+  return (
+    <span
+      style={{
+        position: "absolute",
+        top: isButton ? "-5px" : "-3px",
+        right: isButton ? "-5px" : "-8px",
+        minWidth: isButton ? "18px" : "16px",
+        height: isButton ? "18px" : "16px",
+        padding: isButton ? "0 5px" : "0 4px",
+        borderRadius: "999px",
+        background: "#ff3b30",
+        color: "#fff",
+        fontSize: isButton ? "10px" : "9px",
+        fontWeight: 800,
+        lineHeight: 1,
+        textAlign: "center",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        boxShadow: "0 4px 12px rgba(255, 59, 48, 0.32)",
+        border: "2px solid var(--ui-bg)",
+        pointerEvents: "none",
+        zIndex: 2,
+      }}
+    >
+      {notificationBadgeText(count)}
+    </span>
   )
 }
 
@@ -371,6 +415,8 @@ function CommentsModal({
   post,
   onClose,
   onCommentCreated,
+  onCommentDeleted,
+  onOpenTag,
   onShare,
   onReport,
   onDelete,
@@ -383,6 +429,8 @@ function CommentsModal({
   post: Post
   onClose: () => void
   onCommentCreated: (postId: string) => void
+  onCommentDeleted: (postId: string) => void
+  onOpenTag: (tag: string) => void
   onShare: (post: Post) => void
   onReport: (postId: string) => void
   onDelete: (postId: string) => void
@@ -396,8 +444,13 @@ function CommentsModal({
   const [text, setText] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const [showActionsMenu, setShowActionsMenu] = useState(false)
+  const [activeCommentMenuId, setActiveCommentMenuId] = useState<string | null>(null)
   const comments: Comment[] = data?.comments || []
   const canDelete = Boolean(currentUserId && currentUserId === post.user_id)
+  const tags = useMemo(
+    () => (post.tags && post.tags.length > 0 ? post.tags : extractHashtags(post.content || "")),
+    [post.content, post.tags],
+  )
 
   const handleSubmit = async () => {
     if (!text.trim() || submitting) return
@@ -422,6 +475,23 @@ function CommentsModal({
       false
     )
     onCommentCreated(post.id)
+  }
+
+  const handleDeleteComment = async (commentId: string) => {
+    const res = await fetch(`/api/comments/${commentId}`, { method: "DELETE" })
+    if (!res.ok) {
+      return
+    }
+
+    await mutate(
+      `/api/posts/${post.id}/comments`,
+      (prev: { comments: Comment[] } | undefined) => ({
+        comments: (prev?.comments || []).filter((comment) => comment.id !== commentId),
+      }),
+      false,
+    )
+    setActiveCommentMenuId(null)
+    onCommentDeleted(post.id)
   }
 
   return (
@@ -520,6 +590,17 @@ function CommentsModal({
                 <div style={{ fontSize: "15px", lineHeight: 1.6, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
                   {post.content}
                 </div>
+                {!post.poll && tags.length > 0 && (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "12px" }}>
+                    {tags.map((tag) => (
+                      <TagPill
+                        key={tag}
+                        tag={tag}
+                        onClick={() => onOpenTag(tag)}
+                      />
+                    ))}
+                  </div>
+                )}
                 {post.image_url && (
                   <img
                     src={post.image_url}
@@ -534,6 +615,17 @@ function CommentsModal({
                     isSubmitting={isPollVotePending}
                     labels={{ vote: t("vote"), votes: t("votes") }}
                   />
+                )}
+                {post.poll && tags.length > 0 && (
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "12px" }}>
+                    {tags.map((tag) => (
+                      <TagPill
+                        key={tag}
+                        tag={tag}
+                        onClick={() => onOpenTag(tag)}
+                      />
+                    ))}
+                  </div>
                 )}
                 <div style={{ display: "flex", gap: "16px", marginTop: "12px", fontSize: "12px", fontFamily: "var(--font-mono)", color: "var(--ui-muted)" }}>
                   <span>{Number(post.comments_count)} {t("replies")}</span>
@@ -570,6 +662,39 @@ function CommentsModal({
                     <span style={{ color: "var(--ui-muted-2)", fontSize: "11px", fontFamily: "var(--font-mono)", marginLeft: "auto" }}>
                       {new Date(c.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                     </span>
+                    {currentUserId === c.user_id && (
+                      <div style={{ position: "relative", marginLeft: "4px" }}>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveCommentMenuId((current) => current === c.id ? null : c.id)
+                          }}
+                          style={{
+                            width: 28,
+                            height: 28,
+                            borderRadius: "999px",
+                            border: "none",
+                            background: activeCommentMenuId === c.id ? "var(--ui-surface)" : "transparent",
+                            color: "var(--ui-muted)",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "center",
+                            cursor: "pointer",
+                          }}
+                          aria-label={postLabels.postActions}
+                          title={postLabels.postActions}
+                        >
+                          <MoreIcon size={16} />
+                        </button>
+                        {activeCommentMenuId === c.id && (
+                          <CommentActionsMenu
+                            label={t("deleteCommentAction")}
+                            onDelete={() => void handleDeleteComment(c.id)}
+                            onClose={() => setActiveCommentMenuId(null)}
+                          />
+                        )}
+                      </div>
+                    )}
                   </div>
                   <div style={{ fontSize: "14px", lineHeight: 1.5 }}>{c.content}</div>
                 </div>
@@ -921,6 +1046,7 @@ function UserProfileModal({
                 onVotePoll={onVotePoll}
                 isPollVotePending={Boolean(post.poll && pendingPollVotes[post.id])}
                 currentUserId={currentUserId}
+                truncateContent
                 labels={postLabels}
               />
             ))
@@ -1292,28 +1418,33 @@ function ToggleSwitch({
 export default function TweetService() {
   const { cache } = useSWRConfig()
   const [authed, setAuthed] = useState<boolean | null>(null)
-  const [page, setPage] = useState<"home" | "search" | "compose" | "likes" | "profile" | "settings">("home")
+  const [page, setPage] = useState<"home" | "search" | "compose" | "likes" | "profile" | "notifications" | "settings">("home")
   const [settingsTab, setSettingsTab] = useState<"appearance" | "notifications" | "privacy" | "account">("appearance")
   const [activeTab, setActiveTab] = useState("for-you")
   const [quoteTarget, setQuoteTarget] = useState<Post | null>(null)
   const [commentsTarget, setCommentsTarget] = useState<Post | null>(null)
   const [viewingProfile, setViewingProfile] = useState<string | null>(null)
+  const [viewingProfileUsername, setViewingProfileUsername] = useState<string | null>(null)
   const [editingProfile, setEditingProfile] = useState(false)
   const [profileTab, setProfileTab] = useState<"posts" | "bookmarks">("posts")
   const [theme, setTheme] = useState<"dark" | "light">("dark")
   const [language, setLanguage] = useState<Locale>("en")
   const [privacy, setPrivacy] = useState(DEFAULT_PRIVACY)
+  const [searchFilter, setSearchFilter] = useState<"posts" | "tags" | "accounts">("posts")
+  const [activeTag, setActiveTag] = useState<string | null>(null)
   const [homeHeaderHidden, setHomeHeaderHidden] = useState(false)
   const [homeHeaderHeight, setHomeHeaderHeight] = useState(0)
   const homeHeaderRef = useRef<HTMLDivElement>(null)
   const feedScrollRef = useRef<HTMLDivElement>(null)
   const lastScrollTopRef = useRef(0)
   const t = getTranslator(language)
+  const isRussian = language === "ru"
   const postLabels = {
     youReposted: t("youReposted"),
     undoRepost: t("undoRepost"),
     repost: t("repost"),
     quotePost: t("quotePost"),
+    readMore: t("readMore"),
     now: t("now"),
     minutesShort: t("minutesShort"),
     hoursShort: t("hoursShort"),
@@ -1329,6 +1460,7 @@ export default function TweetService() {
 
   // Compose state
   const [draft, setDraft] = useState("")
+  const [draftTags, setDraftTags] = useState<string[]>([])
   const [imageFile, setImageFile] = useState<File | null>(null)
   const [imagePreview, setImagePreview] = useState<string | null>(null)
   const [showPollBuilder, setShowPollBuilder] = useState(false)
@@ -1348,6 +1480,7 @@ export default function TweetService() {
   const [passwordNext, setPasswordNext] = useState("")
   const [savingEmail, setSavingEmail] = useState(false)
   const [savingPassword, setSavingPassword] = useState(false)
+  const [isClearingNotifications, setIsClearingNotifications] = useState(false)
 
   // Auth check
   const { data: meData, mutate: mutateMe } = useSWR("/api/auth/me", fetcher)
@@ -1360,6 +1493,33 @@ export default function TweetService() {
   const { data: notificationSettingsData, mutate: mutateNotificationSettings } = useSWR(
     authed && page === "settings" && settingsTab === "notifications"
       ? "/api/settings/notifications"
+      : null,
+    fetcher
+  )
+  const { data: notificationsData, mutate: mutateNotifications } = useSWR(
+    authed && page === "notifications" ? "/api/notifications" : null,
+    fetcher
+  )
+  const { data: unreadNotificationsData, mutate: mutateUnreadNotifications } = useSWR(
+    authed ? "/api/notifications/unread" : null,
+    fetcher,
+    { refreshInterval: 15000 }
+  )
+  const { data: searchAccountsData, mutate: mutateSearchAccounts } = useSWR(
+    authed && page === "search" && searchFilter === "accounts" && searchQuery.trim()
+      ? `/api/users/search?q=${encodeURIComponent(searchQuery)}&full=1`
+      : null,
+    fetcher
+  )
+  const { data: searchTagsData } = useSWR(
+    authed && page === "search" && searchFilter === "tags" && searchQuery.trim() && !activeTag
+      ? `/api/search/tags?q=${encodeURIComponent(searchQuery)}`
+      : null,
+    fetcher
+  )
+  const { data: tagPostsData } = useSWR(
+    authed && page === "search" && searchFilter === "tags" && activeTag
+      ? `/api/posts?tag=${encodeURIComponent(normalizeTag(activeTag))}`
       : null,
     fetcher
   )
@@ -1420,34 +1580,114 @@ export default function TweetService() {
     setHomeHeaderHidden(false)
   }, [page])
 
-  const syncSharedPostParam = useCallback((postId: string | null) => {
+  const currentUser: User | null = meData?.user || null
+  const buildPostPath = useCallback((postId: string) => `/post/${encodeURIComponent(postId)}`, [])
+  const buildUserPath = useCallback((username: string) => `/u/${encodeURIComponent(username)}`, [])
+  const buildTagPath = useCallback((tag: string) => `/tag/${encodeURIComponent(normalizeTag(tag))}`, [])
+
+  const replacePath = useCallback((path: string) => {
     if (typeof window === "undefined") return
-
-    const url = new URL(window.location.href)
-    if (postId) {
-      url.searchParams.set("post", postId)
-    } else {
-      url.searchParams.delete("post")
-    }
-
-    const next = `${url.pathname}${url.search}${url.hash}`
-    window.history.replaceState({}, "", next)
+    if (window.location.pathname === path) return
+    window.history.replaceState({}, "", path)
   }, [])
 
-  const openComments = useCallback((post: Post) => {
+  const pushPath = useCallback((path: string) => {
+    if (typeof window === "undefined") return
+    if (window.location.pathname === path) return
+    window.history.pushState({}, "", path)
+  }, [])
+
+  const clearViewingProfile = useCallback(() => {
+    setViewingProfile(null)
+    setViewingProfileUsername(null)
+  }, [])
+
+  const getBasePath = useCallback((options?: { excludeOverlayProfile?: boolean }) => {
+    if (!options?.excludeOverlayProfile && viewingProfileUsername) {
+      return buildUserPath(viewingProfileUsername)
+    }
+
+    if (page === "profile" && currentUser?.username) {
+      return buildUserPath(currentUser.username)
+    }
+
+    if (page === "settings") {
+      return "/settings"
+    }
+
+    if (page === "notifications") {
+      return "/notifications"
+    }
+
+    if (page === "search" && searchFilter === "tags" && activeTag) {
+      return buildTagPath(activeTag)
+    }
+
+    return "/"
+  }, [activeTag, buildTagPath, buildUserPath, currentUser?.username, page, searchFilter, viewingProfileUsername])
+
+  const openComments = useCallback((post: Post, historyMode: "push" | "replace" | "none" = "push") => {
     setCommentsTarget(post)
-    syncSharedPostParam(post.id)
-  }, [syncSharedPostParam])
 
-  const closeComments = useCallback(() => {
+    if (historyMode === "push") {
+      pushPath(buildPostPath(post.id))
+    } else if (historyMode === "replace") {
+      replacePath(buildPostPath(post.id))
+    }
+  }, [buildPostPath, pushPath, replacePath])
+
+  const closeComments = useCallback((historyMode: "replace" | "none" = "replace") => {
     setCommentsTarget(null)
-    syncSharedPostParam(null)
-  }, [syncSharedPostParam])
 
-  const currentUser: User | null = meData?.user || null
+    if (historyMode === "replace") {
+      replacePath(getBasePath())
+    }
+  }, [getBasePath, replacePath])
+
+  const openPostById = useCallback(async (postId: string, historyMode: "push" | "replace" | "none" = "push") => {
+    const data = await fetcher(`/api/posts/${postId}`)
+    if (data?.post) {
+      openComments(data.post as Post, historyMode)
+    }
+  }, [openComments])
+
+  const openProfileRoute = useCallback(async (
+    userId: string,
+    username?: string,
+    historyMode: "push" | "replace" | "none" = "push",
+  ) => {
+    let resolvedUsername = username
+
+    if (!resolvedUsername) {
+      const data = await fetcher(`/api/users/${userId}`)
+      resolvedUsername = data?.user?.username
+    }
+
+    if (!resolvedUsername) return
+
+    if (currentUser?.id === userId || currentUser?.username === resolvedUsername) {
+      setPage("profile")
+      clearViewingProfile()
+    } else {
+      setViewingProfile(userId)
+      setViewingProfileUsername(resolvedUsername)
+    }
+
+    if (historyMode === "push") {
+      pushPath(buildUserPath(resolvedUsername))
+    } else if (historyMode === "replace") {
+      replacePath(buildUserPath(resolvedUsername))
+    }
+  }, [buildUserPath, clearViewingProfile, currentUser?.id, currentUser?.username, pushPath, replacePath])
+
   const mentionUsers = useMemo<User[]>(() => mentionData?.users || [], [mentionData])
   const notificationMode = notificationSettingsData?.mode || "all"
   const notificationAccounts: User[] = notificationSettingsData?.accounts || []
+  const notifications: AppNotification[] = notificationsData?.notifications || []
+  const unreadNotificationsCount = Number(unreadNotificationsData?.unread_count ?? notificationsData?.unread_count ?? 0)
+  const searchAccounts: User[] = searchAccountsData?.users || []
+  const searchTags: SearchTag[] = searchTagsData?.tags || []
+  const tagPosts: Post[] = tagPostsData?.posts || []
   const trimmedPollOptions = pollOptions
     .map((option) => option.trim())
     .filter((option) => option.length > 0)
@@ -1481,9 +1721,28 @@ export default function TweetService() {
   }, [])
 
   const handleDraftChange = useCallback((value: string, caretPosition?: number | null) => {
-    setDraft(value)
-    syncMentionState(value, caretPosition)
+    const consumed = consumeCompletedHashtags(value)
+    const nextDraft = consumed.text
+
+    if (consumed.tags.length > 0) {
+      setDraftTags((current) => Array.from(new Set([...current, ...consumed.tags])).slice(0, 12))
+    }
+
+    setDraft(nextDraft)
+    syncMentionState(nextDraft, typeof caretPosition === "number" ? Math.min(caretPosition, nextDraft.length) : caretPosition)
+
+    if (nextDraft !== value) {
+      requestAnimationFrame(() => {
+        if (!composeTextareaRef.current) return
+        const nextCaret = typeof caretPosition === "number" ? Math.min(caretPosition, nextDraft.length) : nextDraft.length
+        composeTextareaRef.current.setSelectionRange(nextCaret, nextCaret)
+      })
+    }
   }, [syncMentionState])
+
+  const handleRemoveDraftTag = useCallback((tag: string) => {
+    setDraftTags((current) => current.filter((item) => item !== tag))
+  }, [])
 
   const handleMentionSelect = useCallback((user: User) => {
     if (!mentionRange) return
@@ -1537,29 +1796,131 @@ export default function TweetService() {
   }, [page])
 
   useEffect(() => {
-    if (authed !== true || commentsTarget || typeof window === "undefined") return
+    if (searchFilter !== "tags" && activeTag) {
+      setActiveTag(null)
+    }
+  }, [activeTag, searchFilter])
 
-    const postId = new URL(window.location.href).searchParams.get("post")
-    if (!postId) return
+  useEffect(() => {
+    if (page !== "notifications" || authed !== true) return
 
-    let cancelled = false
-    fetcher(`/api/posts/${postId}`)
-      .then((data) => {
-        if (!cancelled && data?.post) {
-          setCommentsTarget(data.post as Post)
-        }
+    const readAt = new Date().toISOString()
+    mutateUnreadNotifications({ unread_count: 0 }, false)
+    mutateNotifications(
+      (prev: { notifications: AppNotification[]; unread_count: number } | undefined) =>
+        prev ? {
+          ...prev,
+          unread_count: 0,
+          notifications: prev.notifications.map((notification) => ({
+            ...notification,
+            read_at: notification.read_at || readAt,
+          })),
+        } : prev,
+      false
+    )
+
+    fetch("/api/notifications/read", { method: "POST" })
+      .then(() => {
+        void mutateUnreadNotifications()
+        void mutateNotifications()
       })
       .catch((error) => {
-        console.error("Failed to open shared post:", error)
-        if (!cancelled) {
-          syncSharedPostParam(null)
-        }
+        console.error("Failed to mark notifications as read:", error)
       })
+  }, [authed, mutateNotifications, mutateUnreadNotifications, page])
 
+  const applyPathState = useCallback(async (pathname: string) => {
+    const segments = pathname.split("/").filter(Boolean)
+
+    if (pathname === "/settings") {
+      setPage("settings")
+      setCommentsTarget(null)
+      clearViewingProfile()
+      return
+    }
+
+    if (pathname === "/notifications") {
+      setPage("notifications")
+      setCommentsTarget(null)
+      clearViewingProfile()
+      return
+    }
+
+    if (segments[0] === "tag" && segments[1]) {
+      const displayTag = toDisplayTag(decodeURIComponent(segments[1]))
+      if (displayTag) {
+        setPage("search")
+        setSearchFilter("tags")
+        setSearchQuery(normalizeTag(displayTag))
+        setActiveTag(displayTag)
+        setCommentsTarget(null)
+        clearViewingProfile()
+        return
+      }
+    }
+
+    if (segments[0] === "u" && segments[1]) {
+      const username = decodeURIComponent(segments[1])
+      setCommentsTarget(null)
+
+      if (currentUser?.username === username) {
+        setPage("profile")
+        clearViewingProfile()
+        return
+      }
+
+      const data = await fetcher(`/api/users/by-username/${encodeURIComponent(username)}`)
+      if (data?.user?.id) {
+        setPage("home")
+        setViewingProfile(String(data.user.id))
+        setViewingProfileUsername(String(data.user.username))
+        return
+      }
+    }
+
+    if (segments[0] === "post" && segments[1]) {
+      clearViewingProfile()
+      setPage("home")
+      await openPostById(decodeURIComponent(segments[1]), "none")
+      return
+    }
+
+    setCommentsTarget(null)
+    clearViewingProfile()
+    setPage("home")
+  }, [clearViewingProfile, currentUser?.username, openPostById])
+
+  useEffect(() => {
+    if (authed !== true || typeof window === "undefined") return
+
+    let cancelled = false
+
+    const syncFromPath = async () => {
+      try {
+        await applyPathState(window.location.pathname)
+      } catch (error) {
+        console.error("Failed to sync route state:", error)
+        if (!cancelled) {
+          replacePath("/")
+          clearViewingProfile()
+          setCommentsTarget(null)
+          setPage("home")
+        }
+      }
+    }
+
+    void syncFromPath()
+
+    const handlePopState = () => {
+      void syncFromPath()
+    }
+
+    window.addEventListener("popstate", handlePopState)
     return () => {
       cancelled = true
+      window.removeEventListener("popstate", handlePopState)
     }
-  }, [authed, commentsTarget, syncSharedPostParam])
+  }, [applyPathState, authed, clearViewingProfile, replacePath])
   const getPostCacheKeys = useCallback(() => {
     const keys = [
       "/api/posts?tab=for-you",
@@ -1568,11 +1929,12 @@ export default function TweetService() {
       currentUser ? "/api/posts/bookmarked" : null,
       currentUser ? `/api/posts?userId=${currentUser.id}` : null,
       viewingProfile ? `/api/posts?userId=${viewingProfile}` : null,
-      searchQuery.trim() ? `/api/posts?search=${encodeURIComponent(searchQuery)}` : null,
+      searchQuery.trim() && searchFilter === "posts" ? `/api/posts?search=${encodeURIComponent(searchQuery)}` : null,
+      activeTag && searchFilter === "tags" ? `/api/posts?tag=${encodeURIComponent(normalizeTag(activeTag))}` : null,
     ]
 
     return keys.filter((key): key is string => Boolean(key))
-  }, [currentUser, searchQuery, viewingProfile])
+  }, [activeTag, currentUser, searchFilter, searchQuery, viewingProfile])
 
   const revalidatePostCollections = useCallback(() => {
     getPostCacheKeys().forEach((key) => {
@@ -1638,7 +2000,9 @@ export default function TweetService() {
     fetcher
   )
   const { data: searchData } = useSWR(
-    authed && searchQuery.trim() ? `/api/posts?search=${encodeURIComponent(searchQuery)}` : null,
+    authed && page === "search" && searchFilter === "posts" && searchQuery.trim()
+      ? `/api/posts?search=${encodeURIComponent(searchQuery)}`
+      : null,
     fetcher
   )
 
@@ -1733,13 +2097,26 @@ export default function TweetService() {
     revalidatePostCollections()
   }, [patchPostCollections, revalidatePostCollections])
 
-  const buildPostUrl = useCallback((postId: string) => {
-    if (typeof window === "undefined") return `/?post=${postId}`
+  const handleCommentDeleted = useCallback((postId: string) => {
+    patchPostCollections((posts) =>
+      posts.map((post) =>
+        post.id === postId
+          ? { ...post, comments_count: Math.max(0, Number(post.comments_count) - 1) }
+          : post
+      )
+    )
+    setCommentsTarget((current) =>
+      current?.id === postId
+        ? { ...current, comments_count: Math.max(0, Number(current.comments_count) - 1) }
+        : current
+    )
+    revalidatePostCollections()
+  }, [patchPostCollections, revalidatePostCollections])
 
-    const url = new URL(window.location.href)
-    url.searchParams.set("post", postId)
-    return `${url.origin}${url.pathname}?${url.searchParams.toString()}`
-  }, [])
+  const buildPostUrl = useCallback((postId: string) => {
+    if (typeof window === "undefined") return buildPostPath(postId)
+    return `${window.location.origin}${buildPostPath(postId)}`
+  }, [buildPostPath])
 
   const handleSharePost = useCallback(async (post: Post) => {
     const url = buildPostUrl(post.id)
@@ -1825,7 +2202,7 @@ export default function TweetService() {
       mutateMe(previousMe, false)
       if (deletedCommentsTarget) {
         setCommentsTarget(deletedCommentsTarget)
-        syncSharedPostParam(deletedCommentsTarget.id)
+        replacePath(buildPostPath(deletedCommentsTarget.id))
       }
       if (deletedQuoteTarget) setQuoteTarget(deletedQuoteTarget)
       return
@@ -1843,7 +2220,8 @@ export default function TweetService() {
     patchPostCollections,
     quoteTarget,
     revalidatePostCollections,
-    syncSharedPostParam,
+    buildPostPath,
+    replacePath,
     t,
   ])
 
@@ -1963,7 +2341,11 @@ export default function TweetService() {
   ])
 
   const handlePost = async () => {
-    if ((!draft.trim() && !imageFile && trimmedPollOptions.length < 2) || incompletePoll || posting) return
+    const finalized = consumeCompletedHashtags(draft.endsWith(" ") ? draft : `${draft} `)
+    const finalDraft = finalized.text.trim()
+    const finalTags = Array.from(new Set([...draftTags, ...finalized.tags])).slice(0, 12)
+
+    if ((!finalDraft && !imageFile && trimmedPollOptions.length < 2) || incompletePoll || posting) return
     setPosting(true)
 
     let imageUrl = null
@@ -1984,7 +2366,8 @@ export default function TweetService() {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        content: draft,
+        content: finalDraft,
+        tags: finalTags,
         imageUrl,
         pollOptions: trimmedPollOptions.length >= 2 ? trimmedPollOptions : undefined,
       }),
@@ -1996,6 +2379,7 @@ export default function TweetService() {
     const data = await res.json()
 
     setDraft("")
+    setDraftTags([])
     setImageFile(null)
     setImagePreview(null)
     setShowPollBuilder(false)
@@ -2003,7 +2387,7 @@ export default function TweetService() {
     setMentionQuery("")
     setMentionRange(null)
     setPosting(false)
-    setPage("home")
+    navigateToPage("home", "replace")
     insertPostIntoCollections(data.post)
     revalidatePostCollections()
   }
@@ -2018,7 +2402,7 @@ export default function TweetService() {
     const data = await res.json()
     insertPostIntoCollections(data.post)
     revalidatePostCollections()
-    setPage("home")
+    navigateToPage("home", "replace")
   }
 
   const handleFileSelect = (e: ChangeEvent<HTMLInputElement>) => {
@@ -2066,8 +2450,8 @@ export default function TweetService() {
     if (!res.ok) return
     setPage("home")
     setQuoteTarget(null)
-    closeComments()
-    setViewingProfile(null)
+    setCommentsTarget(null)
+    clearViewingProfile()
     setEditingProfile(false)
     setSearchQuery("")
     setDraft("")
@@ -2079,7 +2463,127 @@ export default function TweetService() {
     setMentionRange(null)
     setAuthed(false)
     mutateMe({ user: null }, false)
+    replacePath("/")
   }
+
+  const handleSearchFollow = useCallback(async (userId: string) => {
+    if (!currentUser) return
+
+    const previous = searchAccountsData
+    mutateSearchAccounts(
+      (prev: { users: User[] } | undefined) =>
+        prev ? {
+          ...prev,
+          users: prev.users.map((user) =>
+            user.id === userId
+              ? { ...user, is_following: !user.is_following }
+              : user
+          ),
+        } : prev,
+      false
+    )
+
+    const res = await fetch(`/api/users/${userId}/follow`, { method: "POST" })
+    if (!res.ok) {
+      mutateSearchAccounts(previous, false)
+      return
+    }
+
+    void mutateSearchAccounts()
+  }, [currentUser, mutateSearchAccounts, searchAccountsData])
+
+  const navigateToPage = useCallback((
+    nextPage: "home" | "search" | "compose" | "likes" | "profile" | "notifications" | "settings",
+    historyMode: "push" | "replace" = "push",
+  ) => {
+    setPage(nextPage)
+
+    const navigate = historyMode === "replace" ? replacePath : pushPath
+
+    if (nextPage === "profile" && currentUser?.username) {
+      clearViewingProfile()
+      navigate(buildUserPath(currentUser.username))
+      return
+    }
+
+    if (nextPage === "settings") {
+      clearViewingProfile()
+      navigate("/settings")
+      return
+    }
+
+    if (nextPage === "notifications") {
+      clearViewingProfile()
+      navigate("/notifications")
+      return
+    }
+
+    if (nextPage !== "profile") {
+      clearViewingProfile()
+    }
+    navigate("/")
+  }, [buildUserPath, clearViewingProfile, currentUser?.username, pushPath, replacePath])
+
+  const handleOpenProfile = useCallback((userId: string, username?: string) => {
+    void openProfileRoute(userId, username, "push")
+  }, [openProfileRoute])
+
+  const handleCloseViewingProfile = useCallback(() => {
+    clearViewingProfile()
+    replacePath(getBasePath({ excludeOverlayProfile: true }))
+  }, [clearViewingProfile, getBasePath, replacePath])
+
+  const handleOpenTag = useCallback((tag: string) => {
+    const displayTag = toDisplayTag(tag)
+    if (!displayTag) return
+
+    setActiveTag(displayTag)
+    setSearchFilter("tags")
+    setSearchQuery(normalizeTag(displayTag))
+    clearViewingProfile()
+    setPage("search")
+    setCommentsTarget(null)
+    pushPath(buildTagPath(displayTag))
+  }, [buildTagPath, clearViewingProfile, pushPath])
+
+  const handleNotificationOpen = useCallback(() => {
+    navigateToPage("notifications")
+  }, [navigateToPage])
+
+  const handleClearNotifications = useCallback(async () => {
+    if (isClearingNotifications) return
+
+    const previousNotifications = notificationsData
+    const previousUnread = unreadNotificationsData
+
+    setIsClearingNotifications(true)
+    void mutateNotifications({ notifications: [], unread_count: 0 }, false)
+    void mutateUnreadNotifications({ unread_count: 0 }, false)
+
+    try {
+      const res = await fetch("/api/notifications", { method: "DELETE" })
+      if (!res.ok) {
+        throw new Error("Failed to clear notifications")
+      }
+
+      await Promise.all([mutateNotifications(), mutateUnreadNotifications()])
+    } catch (error) {
+      console.error("Failed to clear notifications:", error)
+      void mutateNotifications(previousNotifications, false)
+      void mutateUnreadNotifications(previousUnread, false)
+    } finally {
+      setIsClearingNotifications(false)
+    }
+  }, [isClearingNotifications, mutateNotifications, mutateUnreadNotifications, notificationsData, unreadNotificationsData])
+
+  const handleNotificationClick = useCallback((notification: AppNotification) => {
+    if (notification.post_id) {
+      void openPostById(notification.post_id, "push")
+      return
+    }
+
+    void openProfileRoute(notification.actor.id, notification.actor.username, "push")
+  }, [openPostById, openProfileRoute])
 
   const handleNotificationModeChange = useCallback(async (mode: "off" | "all" | "selected") => {
     await mutateNotificationSettings(
@@ -2214,7 +2718,7 @@ export default function TweetService() {
     setPage("home")
     setQuoteTarget(null)
     closeComments()
-    setViewingProfile(null)
+    clearViewingProfile()
     setEditingProfile(false)
     setSearchQuery("")
     setDraft("")
@@ -2226,6 +2730,7 @@ export default function TweetService() {
     setMentionRange(null)
     setAuthed(false)
     mutateMe({ user: null }, false)
+    replacePath("/")
   }
 
   if (authed === null) {
@@ -2245,7 +2750,9 @@ export default function TweetService() {
   }
 
   const MAX = 280
-  const remaining = MAX - draft.length
+  const pendingCompose = consumeCompletedHashtags(draft.endsWith(" ") ? draft : `${draft} `)
+  const pendingComposeText = pendingCompose.text.trim()
+  const remaining = MAX - pendingComposeText.length
   const overLimit = remaining < 0
   const nearLimit = remaining <= 20
 
@@ -2365,13 +2872,14 @@ export default function TweetService() {
                       onBookmark={handleBookmark}
                       onQuoteRepost={setQuoteTarget}
                       onOpenComments={openComments}
-                      onOpenProfile={setViewingProfile}
+                      onOpenProfile={handleOpenProfile}
                       onDelete={handleDeletePost}
                       onShare={handleSharePost}
                       onReport={handleReportPost}
                       onVotePoll={handleVotePoll}
                       isPollVotePending={Boolean(pendingPollVotes[post.id])}
                       currentUserId={currentUser?.id}
+                      truncateContent
                       labels={postLabels}
                     />
                   ))
@@ -2404,7 +2912,13 @@ export default function TweetService() {
                   <input
                     placeholder={t("searchPlaceholder")}
                     value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
+                    onChange={(e) => {
+                      setSearchQuery(e.target.value)
+                      if (activeTag) {
+                        setActiveTag(null)
+                        replacePath("/")
+                      }
+                    }}
                     autoFocus
                     style={{
                       flex: 1, background: "transparent", border: "none", outline: "none",
@@ -2412,7 +2926,11 @@ export default function TweetService() {
                     }}
                   />
                   {searchQuery && (
-                    <button onClick={() => setSearchQuery("")} style={{
+                    <button onClick={() => {
+                      setSearchQuery("")
+                      setActiveTag(null)
+                      replacePath("/")
+                    }} style={{
                       background: "transparent", border: "none", cursor: "pointer",
                       color: "var(--ui-muted)", fontSize: "20px", lineHeight: 1,
                     }}>
@@ -2420,13 +2938,50 @@ export default function TweetService() {
                     </button>
                   )}
                 </div>
+                <div style={{ display: "flex", gap: "8px", marginBottom: "20px", flexWrap: "wrap" }}>
+                  {([
+                    ["posts", t("searchPosts")],
+                    ["tags", t("searchTags")],
+                    ["accounts", t("searchAccounts")],
+                  ] as const).map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => {
+                        setSearchFilter(key)
+                        if (key !== "tags") {
+                          setActiveTag(null)
+                          replacePath("/")
+                        }
+                      }}
+                      style={{
+                        flex: isRussian ? "0 0 auto" : 1,
+                        minWidth: isRussian ? "unset" : 0,
+                        padding: isRussian ? "10px 11px" : "10px 12px",
+                        borderRadius: "999px",
+                        border: "1px solid var(--ui-border-strongest)",
+                        background: searchFilter === key ? "var(--ui-surface-2)" : "transparent",
+                        color: searchFilter === key ? "var(--ui-text)" : "var(--ui-muted)",
+                        fontFamily: "var(--font-sans)",
+                        fontSize: "13px",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
                 {searchQuery.trim().length === 0 ? (
                   <div>
                     <div style={{ fontSize: "18px", fontWeight: 800, letterSpacing: "-0.5px", marginBottom: "12px" }}>{t("trending")}</div>
                     {trending.map((t) => (
                       <div
                         key={t.tag}
-                        onClick={() => setSearchQuery(t.tag.slice(1))}
+                        onClick={() => {
+                          handleOpenTag(t.tag)
+                        }}
                         style={{
                           display: "flex", justifyContent: "space-between", alignItems: "center",
                           padding: "12px 0", borderBottom: "1px solid var(--ui-border)",
@@ -2438,6 +2993,157 @@ export default function TweetService() {
                       </div>
                     ))}
                   </div>
+                ) : searchFilter === "accounts" ? (
+                  searchAccounts.length === 0 ? (
+                    <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
+                      {t("noResultsFor", { query: searchQuery })}
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                      {searchAccounts.map((user) => (
+                        <div
+                          key={user.id}
+                          onClick={() => handleOpenProfile(user.id, user.username)}
+                          style={{
+                            width: "100%",
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: "12px",
+                            padding: "14px 0",
+                            border: "none",
+                            borderBottom: "1px solid var(--ui-border)",
+                            background: "transparent",
+                            cursor: "pointer",
+                            textAlign: "left",
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
+                            <UserAvatar
+                              src={user.avatar_url}
+                              initials={user.avatar_initials}
+                              color={user.avatar_color}
+                              size={42}
+                              alt={user.display_name}
+                            />
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ fontSize: "15px", fontWeight: 700 }}>{user.display_name}</div>
+                              <div style={{ fontSize: "12px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)" }}>
+                                @{user.username}
+                              </div>
+                            </div>
+                          </div>
+                          {currentUser?.id !== user.id && (
+                            <button
+                              type="button"
+                              onClick={(event) => {
+                                event.stopPropagation()
+                                void handleSearchFollow(user.id)
+                              }}
+                              style={{
+                                padding: "8px 14px",
+                                borderRadius: "999px",
+                                border: user.is_following ? "1px solid var(--ui-border-strongest)" : "none",
+                                background: user.is_following ? "transparent" : "var(--ui-primary)",
+                                color: "var(--ui-text)",
+                                fontFamily: "var(--font-sans)",
+                                fontSize: "12px",
+                                fontWeight: 700,
+                                cursor: "pointer",
+                                whiteSpace: "nowrap",
+                              }}
+                            >
+                              {user.is_following ? t("following") : t("follow")}
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )
+                ) : searchFilter === "tags" ? (
+                  activeTag ? (
+                    <div>
+                      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", marginBottom: "14px", flexWrap: "wrap" }}>
+                        <TagPill tag={activeTag} />
+                        <button
+                          type="button"
+                          onClick={() => setActiveTag(null)}
+                          style={{
+                            border: "none",
+                            background: "transparent",
+                            color: "var(--ui-primary)",
+                            fontFamily: "var(--font-sans)",
+                            fontSize: "13px",
+                            fontWeight: 700,
+                            cursor: "pointer",
+                            padding: 0,
+                            whiteSpace: "nowrap",
+                          }}
+                        >
+                          {t("allTags")}
+                        </button>
+                      </div>
+                      {tagPosts.length === 0 ? (
+                        <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
+                          {t("noResultsFor", { query: activeTag })}
+                        </div>
+                      ) : (
+                        <div>
+                          {tagPosts.map((post) => (
+                            <PostCard
+                              key={post.id}
+                              post={post}
+                              onLike={handleLike}
+                              onRepost={handleRepost}
+                              onBookmark={handleBookmark}
+                              onQuoteRepost={setQuoteTarget}
+                              onOpenComments={openComments}
+                              onOpenProfile={handleOpenProfile}
+                              onDelete={handleDeletePost}
+                              onShare={handleSharePost}
+                              onReport={handleReportPost}
+                              onVotePoll={handleVotePoll}
+                              isPollVotePending={Boolean(pendingPollVotes[post.id])}
+                              currentUserId={currentUser?.id}
+                              truncateContent
+                              labels={postLabels}
+                            />
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ) : searchTags.length === 0 ? (
+                    <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
+                      {t("noResultsFor", { query: searchQuery })}
+                    </div>
+                  ) : (
+                    <div>
+                      {searchTags.map((tag) => (
+                        <button
+                          key={tag.tag}
+                          type="button"
+                          onClick={() => handleOpenTag(tag.tag)}
+                          style={{
+                            width: "100%",
+                            display: "flex",
+                            justifyContent: "space-between",
+                            alignItems: "center",
+                            padding: "12px 0",
+                            border: "none",
+                            borderBottom: "1px solid var(--ui-border)",
+                            background: "transparent",
+                            cursor: "pointer",
+                            textAlign: "left",
+                          }}
+                        >
+                          <span style={{ fontSize: "15px", fontWeight: 700 }}>{tag.tag}</span>
+                          <span style={{ fontSize: "12px", fontFamily: "var(--font-mono)", color: "var(--ui-muted)" }}>
+                            {tag.count}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )
                 ) : searchPosts.length === 0 ? (
                   <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
                     {t("noResultsFor", { query: searchQuery })}
@@ -2453,13 +3159,14 @@ export default function TweetService() {
                         onBookmark={handleBookmark}
                         onQuoteRepost={setQuoteTarget}
                         onOpenComments={openComments}
-                        onOpenProfile={setViewingProfile}
+                        onOpenProfile={handleOpenProfile}
                         onDelete={handleDeletePost}
                         onShare={handleSharePost}
                         onReport={handleReportPost}
                         onVotePoll={handleVotePoll}
                         isPollVotePending={Boolean(pendingPollVotes[post.id])}
                         currentUserId={currentUser?.id}
+                        truncateContent
                         labels={postLabels}
                       />
                     ))}
@@ -2516,6 +3223,69 @@ export default function TweetService() {
                         boxSizing: "border-box",
                       }}
                     />
+                    <AnimatePresence initial={false}>
+                      {draftTags.length > 0 && (
+                        <motion.div
+                          initial={{ opacity: 0, y: -6 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          exit={{ opacity: 0, y: -4 }}
+                          transition={{ duration: 0.18, ease: "easeOut" }}
+                          style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "8px" }}
+                        >
+                          {draftTags.map((tag, index) => (
+                            <motion.button
+                              key={tag}
+                              type="button"
+                              layout
+                              initial={{ opacity: 0, y: -8, scale: 0.9 }}
+                              animate={{ opacity: 1, y: 0, scale: 1 }}
+                              exit={{ opacity: 0, y: -6, scale: 0.92 }}
+                              transition={{
+                                duration: 0.2,
+                                delay: index * 0.02,
+                                ease: [0.22, 1, 0.36, 1],
+                                layout: { duration: 0.18 },
+                              }}
+                              onClick={() => handleRemoveDraftTag(tag)}
+                              style={{
+                                border: "none",
+                                padding: "1px",
+                                borderRadius: "999px",
+                                background: "linear-gradient(135deg, rgba(29,155,240,0.95), rgba(82,188,255,0.55), rgba(29,155,240,0.9))",
+                                backgroundSize: "180% 180%",
+                                animation: "tagGradientShift 6s ease infinite",
+                                cursor: "pointer",
+                                boxShadow: "0 10px 28px rgba(29, 155, 240, 0.14)",
+                              }}
+                              title={tag}
+                            >
+                              <span
+                                style={{
+                                  display: "inline-flex",
+                                  alignItems: "center",
+                                  gap: "8px",
+                                  minHeight: "32px",
+                                  padding: "0 12px",
+                                  borderRadius: "999px",
+                                  background: "var(--ui-panel)",
+                                  color: "var(--ui-primary)",
+                                  fontFamily: "var(--font-sans)",
+                                  fontSize: "13px",
+                                  fontWeight: 700,
+                                  letterSpacing: "-0.2px",
+                                  whiteSpace: "nowrap",
+                                }}
+                              >
+                                <span>{tag}</span>
+                                <span style={{ fontSize: "14px", color: "var(--ui-muted)" }}>
+                                  <XIcon size={12} />
+                                </span>
+                              </span>
+                            </motion.button>
+                          ))}
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
                     {imagePreview && (
                       <div style={{ position: "relative", marginTop: "8px" }}>
                         <img src={imagePreview} alt={t("preview")} style={{ width: "100%", borderRadius: "14px", maxHeight: "200px", objectFit: "cover" }} />
@@ -2703,12 +3473,12 @@ export default function TweetService() {
                     </span>
                     <button
                       onClick={handlePost}
-                      disabled={(!draft.trim() && !imageFile && trimmedPollOptions.length < 2) || overLimit || incompletePoll || posting}
+                      disabled={(!pendingComposeText && !imageFile && trimmedPollOptions.length < 2) || overLimit || incompletePoll || posting}
                       style={{
                         padding: "9px 22px", borderRadius: "100px", border: "none", cursor: "pointer",
                         fontFamily: "var(--font-sans)", fontWeight: 700, fontSize: "14px",
                         background: "var(--ui-primary)", color: "#fff",
-                        opacity: (draft.trim() || imageFile || trimmedPollOptions.length >= 2) && !overLimit && !incompletePoll && !posting ? 1 : 0.4,
+                        opacity: (pendingComposeText || imageFile || trimmedPollOptions.length >= 2) && !overLimit && !incompletePoll && !posting ? 1 : 0.4,
                       }}
                     >
                       {posting ? "..." : t("post")}
@@ -2747,16 +3517,150 @@ export default function TweetService() {
                       onBookmark={handleBookmark}
                       onQuoteRepost={setQuoteTarget}
                       onOpenComments={openComments}
-                      onOpenProfile={setViewingProfile}
+                      onOpenProfile={handleOpenProfile}
                       onDelete={handleDeletePost}
                       onShare={handleSharePost}
                       onReport={handleReportPost}
                       onVotePoll={handleVotePoll}
                       isPollVotePending={Boolean(pendingPollVotes[post.id])}
                       currentUserId={currentUser?.id}
+                      truncateContent
                       labels={postLabels}
                     />
                   ))
+                )}
+              </div>
+            </>
+          )}
+
+          {/* ── NOTIFICATIONS ── */}
+          {page === "notifications" && currentUser && (
+            <>
+              <div style={{
+                position: "sticky", top: 0, zIndex: 100,
+                background: "var(--ui-bg-glass)", backdropFilter: "blur(18px)",
+                borderBottom: "1px solid var(--ui-border)",
+                padding: "0 20px",
+              }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "12px", padding: "14px 0" }}>
+                  <button
+                    onClick={() => navigateToPage("profile", "replace")}
+                    style={{
+                      width: 32, height: 32, borderRadius: "50%", border: "none",
+                      background: "var(--ui-surface)", color: "var(--ui-text)",
+                      cursor: "pointer", display: "flex", alignItems: "center", justifyContent: "center",
+                    }}
+                  >
+                    <BackIcon size={18} />
+                  </button>
+                  <div style={{ flex: 1, fontSize: "17px", fontWeight: 800, letterSpacing: "-0.5px", textAlign: "center" }}>
+                    {t("notifications")}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleClearNotifications}
+                    disabled={notifications.length === 0 || isClearingNotifications}
+                    style={{
+                      minWidth: "78px",
+                      height: "32px",
+                      padding: "0 12px",
+                      borderRadius: "999px",
+                      border: "1px solid var(--ui-border-strongest)",
+                      background: "transparent",
+                      color: notifications.length === 0 || isClearingNotifications ? "var(--ui-muted-2)" : "var(--ui-text)",
+                      cursor: notifications.length === 0 || isClearingNotifications ? "default" : "pointer",
+                      fontFamily: "var(--font-sans)",
+                      fontSize: "12px",
+                      fontWeight: 700,
+                      opacity: notifications.length === 0 || isClearingNotifications ? 0.6 : 1,
+                    }}
+                  >
+                    {isClearingNotifications ? t("clearing") : t("clearAll")}
+                  </button>
+                </div>
+              </div>
+              <div>
+                {notifications.length === 0 ? (
+                  <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
+                    {t("notificationsEmpty")}
+                  </div>
+                ) : (
+                  notifications.map((notification) => {
+                    const actionText = notification.type === "follow"
+                      ? t("followedYou")
+                      : notification.type === "like"
+                        ? t("likedYourPost")
+                        : notification.type === "comment"
+                          ? t("commentedOnYourPost")
+                          : t("mentionedYou")
+                    const preview = notification.comment_preview || notification.post_preview || ""
+
+                    return (
+                      <button
+                        key={notification.id}
+                        type="button"
+                        onClick={() => handleNotificationClick(notification)}
+                        style={{
+                          width: "100%",
+                          display: "flex",
+                          alignItems: "flex-start",
+                          gap: "12px",
+                          padding: "16px 20px",
+                          border: "none",
+                          borderBottom: "1px solid var(--ui-border)",
+                          background: notification.read_at ? "transparent" : "var(--ui-surface-1)",
+                          cursor: "pointer",
+                          textAlign: "left",
+                        }}
+                      >
+                        <div style={{ position: "relative", flexShrink: 0 }}>
+                          <UserAvatar
+                            src={notification.actor.avatar_url}
+                            initials={notification.actor.avatar_initials}
+                            color={notification.actor.avatar_color}
+                            size={42}
+                            alt={notification.actor.display_name}
+                          />
+                          {!notification.read_at && (
+                            <span
+                              style={{
+                                position: "absolute",
+                                top: "-2px",
+                                right: "-2px",
+                                width: "10px",
+                                height: "10px",
+                                borderRadius: "50%",
+                                background: "var(--ui-primary)",
+                                boxShadow: "0 0 0 2px var(--ui-bg)",
+                              }}
+                            />
+                          )}
+                        </div>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ fontSize: "14px", lineHeight: 1.5, marginBottom: "4px" }}>
+                            <strong>{notification.actor.display_name}</strong>{" "}
+                            <span style={{ color: "var(--ui-muted)", fontFamily: "var(--font-mono)" }}>
+                              @{notification.actor.username}
+                            </span>{" "}
+                            <span>{actionText}</span>
+                          </div>
+                          {preview && (
+                            <div style={{ fontSize: "13px", lineHeight: 1.5, color: "var(--ui-muted)", whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
+                              {preview.length > 90 ? `${preview.slice(0, 90).trimEnd()}...` : preview}
+                            </div>
+                          )}
+                          <div style={{ marginTop: "6px", fontSize: "11px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)" }}>
+                            {new Date(notification.created_at).toLocaleString(dateLocale, {
+                              day: "numeric",
+                              month: "short",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </div>
+                        </div>
+                      </button>
+                    )
+                  })
                 )}
               </div>
             </>
@@ -2787,27 +3691,50 @@ export default function TweetService() {
                       alt={currentUser.display_name}
                       style={{ border: "3px solid var(--ui-bg)" }}
                     />
-                    <div style={{ display: "flex", gap: "8px" }}>
+                    <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", justifyContent: "flex-end", overflow: "visible" }}>
+                      <div style={{ position: "relative", overflow: "visible" }}>
+                        <button
+                          onClick={handleNotificationOpen}
+                          style={{
+                            width: 36, height: 36, borderRadius: "50%",
+                            border: "1px solid var(--ui-border-strongest)",
+                            background: "transparent", color: "var(--ui-text)",
+                            display: "flex", alignItems: "center", justifyContent: "center",
+                            cursor: "pointer",
+                            position: "relative",
+                          }}
+                          aria-label={t("notifications")}
+                          title={t("notifications")}
+                        >
+                          <BellIcon size={18} />
+                        </button>
+                        <NotificationBadge count={unreadNotificationsCount} variant="button" />
+                      </div>
                       <button
                         onClick={() => setEditingProfile(true)}
                         style={{
-                          padding: "7px 16px", borderRadius: "100px",
+                          padding: isRussian ? "7px 12px" : "7px 16px", borderRadius: "100px",
                           border: "1px solid var(--ui-border-strongest)",
                           background: "transparent", color: "var(--ui-text)",
                           fontFamily: "var(--font-sans)", fontSize: "13px", fontWeight: 700,
                           cursor: "pointer",
+                          whiteSpace: "nowrap",
+                          maxWidth: isRussian ? "132px" : undefined,
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
                         }}
                       >
                         {t("editProfile")}
                       </button>
                       <button
-                        onClick={() => setPage("settings")}
+                        onClick={() => navigateToPage("settings")}
                         style={{
-                          padding: "7px 16px", borderRadius: "100px",
+                          padding: isRussian ? "7px 12px" : "7px 16px", borderRadius: "100px",
                           border: "1px solid var(--ui-border-strongest)",
                           background: "transparent", color: "var(--ui-text)",
                           fontFamily: "var(--font-sans)", fontSize: "13px", fontWeight: 700,
                           cursor: "pointer",
+                          whiteSpace: "nowrap",
                         }}
                       >
                         {t("settings")}
@@ -2815,11 +3742,12 @@ export default function TweetService() {
                       <button
                         onClick={handleLogout}
                         style={{
-                          padding: "7px 16px", borderRadius: "100px",
+                          padding: isRussian ? "7px 12px" : "7px 16px", borderRadius: "100px",
                           border: "1px solid var(--ui-border-strongest)",
                           background: "transparent", color: "var(--ui-danger)",
                           fontFamily: "var(--font-sans)", fontSize: "13px", fontWeight: 700,
                           cursor: "pointer",
+                          whiteSpace: "nowrap",
                         }}
                       >
                         {t("logout")}
@@ -2879,13 +3807,14 @@ export default function TweetService() {
                         onBookmark={handleBookmark}
                         onQuoteRepost={setQuoteTarget}
                         onOpenComments={openComments}
-                        onOpenProfile={setViewingProfile}
+                        onOpenProfile={handleOpenProfile}
                         onDelete={handleDeletePost}
                         onShare={handleSharePost}
                         onReport={handleReportPost}
                         onVotePoll={handleVotePoll}
                         isPollVotePending={Boolean(pendingPollVotes[post.id])}
                         currentUserId={currentUser?.id}
+                        truncateContent
                         labels={postLabels}
                       />
                     ))
@@ -2906,7 +3835,7 @@ export default function TweetService() {
               }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "12px", padding: "14px 0" }}>
                   <button
-                    onClick={() => setPage("profile")}
+                    onClick={() => navigateToPage("profile", "replace")}
                     style={{
                       width: 32, height: 32, borderRadius: "50%", border: "none",
                       background: "var(--ui-surface)", color: "var(--ui-text)",
@@ -2932,7 +3861,7 @@ export default function TweetService() {
                       key={key}
                       onClick={() => setSettingsTab(key as typeof settingsTab)}
                       style={{
-                        padding: "9px 14px",
+                        padding: isRussian ? "9px 12px" : "9px 14px",
                         borderRadius: "999px",
                         border: "1px solid var(--ui-border)",
                         background: settingsTab === key ? "var(--ui-panel-strong)" : "transparent",
@@ -2942,6 +3871,7 @@ export default function TweetService() {
                         fontWeight: 700,
                         cursor: "pointer",
                         whiteSpace: "nowrap",
+                        flex: "0 0 auto",
                       }}
                     >
                       {label}
@@ -3355,47 +4285,67 @@ export default function TweetService() {
           display: "flex", alignItems: "stretch", zIndex: 200,
           paddingBottom: "env(safe-area-inset-bottom)",
         }}>
-          {([
-            { key: "home" as const, Icon: NavHomeIcon },
-            { key: "search" as const, Icon: NavSearchIcon },
-            { key: "compose" as const, Icon: NavComposeIcon },
-            { key: "likes" as const, Icon: NavHeartIcon },
-            { key: "profile" as const, Icon: NavProfileIcon },
-          ]).map(({ key, Icon }) => (
-            <button
-              key={key}
-              onClick={() => setPage(key)}
-              style={{
-                flex: 1, display: "flex", flexDirection: "column",
-                alignItems: "center", justifyContent: "center", gap: "3px",
-                border: "none", background: "transparent", cursor: "pointer",
-                color: page === key && key !== "compose" ? "var(--ui-text)" : "var(--ui-muted)",
-                position: "relative",
-                minHeight: "44px",
-              }}
-            >
-              {page === key && key !== "compose" && (
-                <div style={{
-                  position: "absolute", top: 0, left: "50%", transform: "translateX(-50%)",
-                  width: "28px", height: "2px", borderRadius: "0 0 3px 3px",
-                  background: "var(--ui-primary)",
-                }} />
-              )}
-              {key === "compose" ? (
-                <div style={{
-                  width: 44, height: 44, borderRadius: "14px",
-                  background: "var(--ui-primary)",
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                  boxShadow: "0 4px 14px var(--ui-primary-shadow)",
-                  color: "#fff",
-                }}>
-                  <Icon />
-                </div>
-              ) : (
-                <Icon active={page === key} />
-              )}
-            </button>
-          ))}
+          {(() => {
+            const isProfileActive = page === "profile" || page === "notifications" || page === "settings"
+            return ([
+              { key: "home" as const, Icon: NavHomeIcon },
+              { key: "search" as const, Icon: NavSearchIcon },
+              { key: "compose" as const, Icon: NavComposeIcon },
+              { key: "likes" as const, Icon: NavHeartIcon },
+              { key: "profile" as const, Icon: NavProfileIcon },
+            ]).map(({ key, Icon }) => {
+              const active = key === "profile" ? isProfileActive : page === key
+
+              return (
+                <button
+                  key={key}
+                  onClick={() => navigateToPage(key)}
+                  style={{
+                    flex: 1, display: "flex", flexDirection: "column",
+                    alignItems: "center", justifyContent: "center", gap: "3px",
+                    border: "none", background: "transparent", cursor: "pointer",
+                    color: active && key !== "compose" ? "var(--ui-text)" : "var(--ui-muted)",
+                    position: "relative",
+                    minHeight: "44px",
+                  }}
+                >
+                  {active && key !== "compose" && (
+                    <div style={{
+                      position: "absolute", top: 0, left: "50%", transform: "translateX(-50%)",
+                      width: "28px", height: "2px", borderRadius: "0 0 3px 3px",
+                      background: "var(--ui-primary)",
+                    }} />
+                  )}
+                  {key === "compose" ? (
+                    <div style={{
+                      width: 44, height: 44, borderRadius: "14px",
+                      background: "var(--ui-primary)",
+                      display: "flex", alignItems: "center", justifyContent: "center",
+                      boxShadow: "0 4px 14px var(--ui-primary-shadow)",
+                      color: "#fff",
+                    }}>
+                      <Icon />
+                    </div>
+                  ) : (
+                    <div
+                      style={{
+                        position: "relative",
+                        width: 28,
+                        height: 28,
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        overflow: "visible",
+                      }}
+                    >
+                      <Icon active={active} />
+                      {key === "profile" && <NotificationBadge count={unreadNotificationsCount} variant="nav" />}
+                    </div>
+                  )}
+                </button>
+              )
+            })
+          })()}
         </nav>
       </div>
 
@@ -3413,6 +4363,8 @@ export default function TweetService() {
           post={commentsTarget}
           onClose={closeComments}
           onCommentCreated={handleCommentCreated}
+          onCommentDeleted={handleCommentDeleted}
+          onOpenTag={handleOpenTag}
           onShare={handleSharePost}
           onReport={handleReportPost}
           onDelete={handleDeletePost}
@@ -3427,7 +4379,7 @@ export default function TweetService() {
         <UserProfileModal
           userId={viewingProfile}
           currentUserId={currentUser.id}
-          onClose={() => setViewingProfile(null)}
+          onClose={handleCloseViewingProfile}
           onLike={handleLike}
           onRepost={handleRepost}
           onBookmark={handleBookmark}
@@ -3450,6 +4402,9 @@ export default function TweetService() {
           onSave={(user) => {
             const mergedUser = { ...currentUser, ...user }
             mutateMe({ user: mergedUser }, false)
+            if (page === "profile") {
+              replacePath(buildUserPath(mergedUser.username))
+            }
             patchPostCollections((posts) =>
               posts.map((post) =>
                 post.user_id === mergedUser.id

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { sql } from '@/lib/db'
+import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
+import { createNotification, deleteFollowNotification } from '@/lib/notifications'
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -13,17 +14,38 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       return NextResponse.json({ error: 'Cannot follow yourself' }, { status: 400 })
     }
 
-    const existing = await sql`
-      SELECT id FROM follows WHERE follower_id = ${session.userId} AND following_id = ${targetUserId}
-    `
+    const rows = await withDbRetry((db) => db`
+      WITH deleted AS (
+        DELETE FROM follows
+        WHERE follower_id = ${session.userId}
+          AND following_id = ${targetUserId}
+        RETURNING 1
+      ),
+      inserted AS (
+        INSERT INTO follows (follower_id, following_id)
+        SELECT ${session.userId}, ${targetUserId}
+        WHERE NOT EXISTS (SELECT 1 FROM deleted)
+        RETURNING 1
+      )
+      SELECT EXISTS (SELECT 1 FROM inserted) as following
+    `)
 
-    if (existing.length > 0) {
-      await sql`DELETE FROM follows WHERE follower_id = ${session.userId} AND following_id = ${targetUserId}`
-      return NextResponse.json({ following: false })
-    } else {
-      await sql`INSERT INTO follows (follower_id, following_id) VALUES (${session.userId}, ${targetUserId})`
-      return NextResponse.json({ following: true })
-    }
+    const following = Boolean(rows[0]?.following)
+
+    await withDbRetry((db) =>
+      following
+        ? createNotification(db, {
+            recipientUserId: targetUserId,
+            actorUserId: session.userId,
+            type: 'follow',
+          })
+        : deleteFollowNotification(db, {
+            recipientUserId: targetUserId,
+            actorUserId: session.userId,
+          })
+    )
+
+    return NextResponse.json({ following })
   } catch (error) {
     console.error('Follow error:', error)
     return NextResponse.json({ error: 'Failed to toggle follow' }, { status: 500 })

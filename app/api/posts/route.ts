@@ -3,6 +3,8 @@ import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
 import { toBool, toInt } from '@/lib/normalize'
 import { attachPollsToPosts, loadPollsByPostId } from '@/lib/post-polls'
+import { createMentionNotifications } from '@/lib/notifications'
+import { attachTagsToPosts, insertPostTags, loadTagsByPostIds, normalizePostTags } from '@/lib/post-tags'
 
 export async function GET(request: NextRequest) {
   try {
@@ -12,13 +14,24 @@ export async function GET(request: NextRequest) {
     const tab = searchParams.get('tab') || 'for-you'
     const profileUserId = searchParams.get('userId')
     const search = searchParams.get('search')
+    const tag = (searchParams.get('tag') || '').trim().replace(/^#/, '').toLowerCase()
 
     const posts = await withDbRetry((db) => {
       let whereClause = db``
-      if (search) {
+      if (tag) {
+        whereClause = db`
+          WHERE p.is_repost = false
+            AND EXISTS (
+              SELECT 1
+              FROM post_tags pt
+              WHERE pt.post_id = p.id
+                AND pt.tag = ${tag}
+            )
+        `
+      } else if (search) {
         const q = `%${search}%`
         whereClause = db`
-          WHERE (p.content ILIKE ${q} OR u.display_name ILIKE ${q} OR u.username ILIKE ${q})
+          WHERE p.content ILIKE ${q}
             AND p.is_repost = false
         `
       } else if (profileUserId) {
@@ -116,11 +129,13 @@ export async function GET(request: NextRequest) {
       } : null,
     }))
 
-    const pollsByPostId = await withDbRetry((db) =>
-      loadPollsByPostId(db, normalized.map((post) => String(post.id)), userId)
-    )
+    const postIds = normalized.map((post) => String(post.id))
+    const [pollsByPostId, tagsByPostId] = await Promise.all([
+      withDbRetry((db) => loadPollsByPostId(db, postIds, userId)),
+      withDbRetry((db) => loadTagsByPostIds(db, postIds)),
+    ])
 
-    return NextResponse.json({ posts: attachPollsToPosts(normalized, pollsByPostId) })
+    return NextResponse.json({ posts: attachTagsToPosts(attachPollsToPosts(normalized, pollsByPostId), tagsByPostId) })
   } catch (error) {
     console.error('Posts fetch error:', error)
     return NextResponse.json({ error: 'Failed to fetch posts' }, { status: 500 })
@@ -134,12 +149,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const { content, imageUrl, quotedPostId, pollOptions } = await request.json()
+    const { content, imageUrl, quotedPostId, pollOptions, tags } = await request.json()
     const normalizedPollOptions = Array.isArray(pollOptions)
       ? pollOptions
           .map((option) => (typeof option === 'string' ? option.trim() : ''))
           .filter((option) => option.length > 0)
       : []
+    const normalizedTags = normalizePostTags(tags)
 
     if (!content && !imageUrl && normalizedPollOptions.length === 0) {
       return NextResponse.json({ error: 'Content, image, or poll is required' }, { status: 400 })
@@ -204,9 +220,24 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    if (typeof content === 'string' && content.trim().length > 0) {
+      await withDbRetry((db) =>
+        createMentionNotifications(db, {
+          actorUserId: session.userId,
+          content,
+          postId: insertedPost.id as string,
+        })
+      )
+    }
+
+    if (normalizedTags.length > 0) {
+      await withDbRetry((db) => insertPostTags(db, insertedPost.id as string, normalizedTags))
+    }
+
     return NextResponse.json({
       post: {
         ...insertedPost,
+        tags: normalizedTags.map((tag) => `#${tag}`),
         likes_count: 0,
         comments_count: 0,
         reposts_count: 0,

@@ -3,6 +3,7 @@ import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
 import { toBool, toInt } from '@/lib/normalize'
 import { attachPollsToPosts, loadPollsByPostId } from '@/lib/post-polls'
+import { attachTagsToPosts, loadTagsByPostIds } from '@/lib/post-tags'
 
 export async function GET() {
   try {
@@ -50,11 +51,13 @@ export async function GET() {
       } : null,
     }))
 
-    const pollsByPostId = await withDbRetry((db) =>
-      loadPollsByPostId(db, normalized.map((post) => String(post.id)), session.userId)
-    )
+    const postIds = normalized.map((post) => String(post.id))
+    const [pollsByPostId, tagsByPostId] = await Promise.all([
+      withDbRetry((db) => loadPollsByPostId(db, postIds, session.userId)),
+      withDbRetry((db) => loadTagsByPostIds(db, postIds)),
+    ])
 
-    return NextResponse.json({ posts: attachPollsToPosts(normalized, pollsByPostId) })
+    return NextResponse.json({ posts: attachTagsToPosts(attachPollsToPosts(normalized, pollsByPostId), tagsByPostId) })
   } catch (error) {
     console.error('Bookmarked posts error:', error)
     return NextResponse.json({ error: 'Failed to fetch bookmarked posts' }, { status: 500 })

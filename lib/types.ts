@@ -17,6 +17,30 @@ export interface User {
   enabled?: boolean
 }
 
+export interface SearchTag {
+  tag: string
+  count: number
+}
+
+export interface AppNotification {
+  id: string
+  type: "follow" | "like" | "comment" | "mention"
+  post_id?: string | null
+  comment_id?: string | null
+  created_at: string
+  read_at?: string | null
+  post_preview?: string | null
+  comment_preview?: string | null
+  actor: {
+    id: string
+    username: string
+    display_name: string
+    avatar_url?: string | null
+    avatar_color: string
+    avatar_initials: string
+  }
+}
+
 export interface PollOption {
   id: string
   label: string
@@ -35,6 +59,7 @@ export interface PostPoll {
 export interface Post {
   id: string
   content: string
+  tags?: string[]
   image_url: string | null
   quoted_post_id: string | null
   is_repost: boolean

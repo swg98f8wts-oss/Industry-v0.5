@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
+import { createNotification, deleteLikeNotification } from '@/lib/notifications'
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -21,11 +22,37 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         WHERE NOT EXISTS (SELECT 1 FROM deleted)
         ON CONFLICT (user_id, post_id) DO NOTHING
         RETURNING 1
+      ),
+      post_owner AS (
+        SELECT user_id
+        FROM posts
+        WHERE id = ${postId}
       )
-      SELECT EXISTS (SELECT 1 FROM inserted) as liked
+      SELECT EXISTS (SELECT 1 FROM inserted) as liked,
+             (SELECT user_id FROM post_owner) as post_owner_id
     `)
 
-    return NextResponse.json({ liked: Boolean(rows[0]?.liked) })
+    const liked = Boolean(rows[0]?.liked)
+    const postOwnerId = rows[0]?.post_owner_id as string | null
+
+    if (postOwnerId) {
+      await withDbRetry((db) =>
+        liked
+          ? createNotification(db, {
+              recipientUserId: postOwnerId,
+              actorUserId: session.userId,
+              type: 'like',
+              postId,
+            })
+          : deleteLikeNotification(db, {
+              recipientUserId: postOwnerId,
+              actorUserId: session.userId,
+              postId,
+            })
+      )
+    }
+
+    return NextResponse.json({ liked })
   } catch (error) {
     console.error('Like error:', error)
     return NextResponse.json({ error: 'Failed to toggle like' }, { status: 500 })

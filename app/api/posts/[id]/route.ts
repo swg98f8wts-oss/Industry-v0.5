@@ -3,6 +3,7 @@ import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
 import { toBool, toInt } from '@/lib/normalize'
 import { attachPollsToPosts, loadPollsByPostId } from '@/lib/post-polls'
+import { attachTagsToPosts, loadTagsByPostIds } from '@/lib/post-tags'
 
 function normalizePost(post: Record<string, unknown>) {
   return {
@@ -102,11 +103,12 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       return NextResponse.json({ error: 'Post not found' }, { status: 404 })
     }
 
-    const pollsByPostId = await withDbRetry((db) =>
-      loadPollsByPostId(db, [postId], session?.userId || null)
-    )
+    const [pollsByPostId, tagsByPostId] = await Promise.all([
+      withDbRetry((db) => loadPollsByPostId(db, [postId], session?.userId || null)),
+      withDbRetry((db) => loadTagsByPostIds(db, [postId])),
+    ])
 
-    return NextResponse.json({ post: attachPollsToPosts([post], pollsByPostId)[0] })
+    return NextResponse.json({ post: attachTagsToPosts(attachPollsToPosts([post], pollsByPostId), tagsByPostId)[0] })
   } catch (error) {
     console.error('Post fetch error:', error)
     return NextResponse.json({ error: 'Failed to fetch post' }, { status: 500 })
