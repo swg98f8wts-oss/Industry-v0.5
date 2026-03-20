@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import type { ChangeEvent, KeyboardEvent, UIEvent } from "react"
 import useSWR, { mutate, useSWRConfig } from "swr"
+import useSWRInfinite from "swr/infinite"
 import { AnimatePresence, motion } from "motion/react"
 import PostCard, { type PostLabels } from "@/components/post-card"
 import UserAvatar from "@/components/user-avatar"
@@ -17,8 +18,12 @@ import {
 } from "@/components/icons"
 import type { Post, User, Comment, SearchTag, AppNotification } from "@/lib/types"
 import { getTranslator, type Locale, type Translator } from "@/lib/i18n"
+import { trackPostEvent } from "@/lib/events/track"
 import { consumeCompletedHashtags, extractHashtags, normalizeTag, toDisplayTag } from "@/lib/tags"
 import { signIn } from "next-auth/react"
+
+const FOR_YOU_FEED_KEY = "/api/posts?tab=for-you"
+const FOLLOWING_FEED_KEY = "/api/posts?tab=following"
 
 const fetcher = async (url: string) => {
   const res = await fetch(url)
@@ -32,6 +37,44 @@ const fetcher = async (url: string) => {
   }
 
   return data
+}
+
+type PostsResponse = {
+  posts: Post[]
+  nextCursor?: string | null
+}
+
+function dedupePostsById(posts: Post[]) {
+  const seen = new Set<string>()
+
+  return posts.filter((post) => {
+    if (seen.has(post.id)) {
+      return false
+    }
+
+    seen.add(post.id)
+    return true
+  })
+}
+
+function buildForYouFeedKey(cursor?: string | null) {
+  return cursor ? `${FOR_YOU_FEED_KEY}&cursor=${encodeURIComponent(cursor)}` : FOR_YOU_FEED_KEY
+}
+
+function getForYouCacheKeys(pages: PostsResponse[] | undefined) {
+  if (!pages || pages.length === 0) {
+    return [FOR_YOU_FEED_KEY]
+  }
+
+  const keys: string[] = []
+  let cursor: string | null = null
+
+  for (let index = 0; index < pages.length; index += 1) {
+    keys.push(buildForYouFeedKey(cursor))
+    cursor = pages[index]?.nextCursor ?? null
+  }
+
+  return keys
 }
 const DEFAULT_PRIVACY = {
   privateAccount: false,
@@ -1039,7 +1082,7 @@ function UserProfileModal({
                 onBookmark={onBookmark}
                 onQuoteRepost={onQuoteRepost}
                 onOpenComments={onOpenComments}
-                onOpenProfile={() => {}}
+                onOpenProfile={(_userId?: string, _username?: string, _sourcePostId?: string) => {}}
                 onDelete={onDeletePost}
                 onShare={onSharePost}
                 onReport={onReportPost}
@@ -1626,7 +1669,15 @@ export default function TweetService() {
     return "/"
   }, [activeTag, buildTagPath, buildUserPath, currentUser?.username, page, searchFilter, viewingProfileUsername])
 
-  const openComments = useCallback((post: Post, historyMode: "push" | "replace" | "none" = "push") => {
+  const openComments = useCallback((
+    post: Post,
+    historyMode: "push" | "replace" | "none" = "push",
+    options?: { trackEvent?: boolean },
+  ) => {
+    if (options?.trackEvent !== false) {
+      trackPostEvent({ postId: post.id, eventType: "open_comments" }, { minIntervalMs: 3_000 })
+    }
+
     setCommentsTarget(post)
 
     if (historyMode === "push") {
@@ -1644,10 +1695,14 @@ export default function TweetService() {
     }
   }, [getBasePath, replacePath])
 
-  const openPostById = useCallback(async (postId: string, historyMode: "push" | "replace" | "none" = "push") => {
+  const openPostById = useCallback(async (
+    postId: string,
+    historyMode: "push" | "replace" | "none" = "push",
+    options?: { trackEvent?: boolean },
+  ) => {
     const data = await fetcher(`/api/posts/${postId}`)
     if (data?.post) {
-      openComments(data.post as Post, historyMode)
+      openComments(data.post as Post, historyMode, options)
     }
   }, [openComments])
 
@@ -1768,7 +1823,8 @@ export default function TweetService() {
 
   const handleFeedScroll = (e: UIEvent<HTMLDivElement>) => {
     if (page !== "home") return
-    const current = e.currentTarget.scrollTop
+    const { clientHeight, scrollHeight, scrollTop } = e.currentTarget
+    const current = scrollTop
     const last = lastScrollTopRef.current
     const delta = current - last
 
@@ -1778,6 +1834,15 @@ export default function TweetService() {
       setHomeHeaderHidden(true)
     } else if (delta < -8) {
       setHomeHeaderHidden(false)
+    }
+
+    if (
+      activeTab === "for-you" &&
+      hasForYouMore &&
+      !isForYouLoadingMore &&
+      scrollHeight - (scrollTop + clientHeight) < 480
+    ) {
+      void setForYouSize(forYouSize + 1)
     }
 
     lastScrollTopRef.current = current
@@ -1881,7 +1946,7 @@ export default function TweetService() {
     if (segments[0] === "post" && segments[1]) {
       clearViewingProfile()
       setPage("home")
-      await openPostById(decodeURIComponent(segments[1]), "none")
+      await openPostById(decodeURIComponent(segments[1]), "none", { trackEvent: false })
       return
     }
 
@@ -1921,10 +1986,51 @@ export default function TweetService() {
       window.removeEventListener("popstate", handlePopState)
     }
   }, [applyPathState, authed, clearViewingProfile, replacePath])
+
+  const getForYouFeedPageKey = useCallback((pageIndex: number, previousPageData: PostsResponse | null) => {
+    if (!authed) return null
+    if (previousPageData && !previousPageData.nextCursor) return null
+
+    return pageIndex === 0
+      ? FOR_YOU_FEED_KEY
+      : buildForYouFeedKey(previousPageData?.nextCursor ?? null)
+  }, [authed])
+
+  const {
+    data: forYouData,
+    size: forYouSize,
+    setSize: setForYouSize,
+    isValidating: isForYouValidating,
+  } = useSWRInfinite<PostsResponse>(
+    getForYouFeedPageKey,
+    fetcher,
+    {
+      refreshInterval: activeTab === "for-you" ? 10000 : 0,
+      revalidateFirstPage: true,
+      revalidateAll: false,
+    }
+  )
+  const { data: followingData } = useSWR<PostsResponse>(
+    authed && activeTab === "following" ? FOLLOWING_FEED_KEY : null,
+    fetcher,
+    { refreshInterval: 10000 }
+  )
+
+  const forYouFeedPages = useMemo(() => forYouData ?? [], [forYouData])
+  const forYouCacheKeys = useMemo(() => getForYouCacheKeys(forYouFeedPages), [forYouFeedPages])
+  const lastForYouPage = forYouFeedPages.at(-1)
+  const hasForYouMore = Boolean(lastForYouPage?.nextCursor)
+  const isForYouLoadingInitial = authed === true && !forYouData && isForYouValidating
+  const isForYouLoadingMore =
+    hasForYouMore &&
+    isForYouValidating &&
+    forYouFeedPages.length > 0 &&
+    typeof forYouFeedPages[forYouSize - 1] === "undefined"
+
   const getPostCacheKeys = useCallback(() => {
     const keys = [
-      "/api/posts?tab=for-you",
-      "/api/posts?tab=following",
+      ...forYouCacheKeys,
+      FOLLOWING_FEED_KEY,
       "/api/posts/liked",
       currentUser ? "/api/posts/bookmarked" : null,
       currentUser ? `/api/posts?userId=${currentUser.id}` : null,
@@ -1934,7 +2040,7 @@ export default function TweetService() {
     ]
 
     return keys.filter((key): key is string => Boolean(key))
-  }, [activeTag, currentUser, searchFilter, searchQuery, viewingProfile])
+  }, [activeTag, currentUser, forYouCacheKeys, searchFilter, searchQuery, viewingProfile])
 
   const revalidatePostCollections = useCallback(() => {
     getPostCacheKeys().forEach((key) => {
@@ -1948,7 +2054,7 @@ export default function TweetService() {
     getPostCacheKeys().forEach((key) => {
       mutate(
         key,
-        (prev: { posts: Post[] } | undefined) =>
+        (prev: PostsResponse | undefined) =>
           prev ? { ...prev, posts: updater(prev.posts, key) } : prev,
         false
       )
@@ -1959,34 +2065,28 @@ export default function TweetService() {
     const prepend = (posts: Post[]) => [post, ...posts.filter((existing) => existing.id !== post.id)]
 
     mutate(
-      "/api/posts?tab=for-you",
-      (prev: { posts: Post[] } | undefined) =>
-        prev ? { ...prev, posts: prepend(prev.posts) } : { posts: [post] },
+      FOR_YOU_FEED_KEY,
+      (prev: PostsResponse | undefined) =>
+        prev ? { ...prev, posts: prepend(prev.posts) } : { posts: [post], nextCursor: null },
       false
     )
 
     if (currentUser) {
       mutate(
-        `/api/posts?tab=following`,
-        (prev: { posts: Post[] } | undefined) =>
+        FOLLOWING_FEED_KEY,
+        (prev: PostsResponse | undefined) =>
           prev ? { ...prev, posts: prepend(prev.posts) } : { posts: [post] },
         false
       )
       mutate(
         `/api/posts?userId=${currentUser.id}`,
-        (prev: { posts: Post[] } | undefined) =>
+        (prev: PostsResponse | undefined) =>
           prev ? { ...prev, posts: prepend(prev.posts) } : { posts: [post] },
         false
       )
     }
   }, [currentUser])
 
-  // Posts data
-  const { data: feedData } = useSWR(
-    authed ? `/api/posts?tab=${activeTab}` : null,
-    fetcher,
-    { refreshInterval: 10000 }
-  )
   const { data: likedData } = useSWR(
     authed && page === "likes" ? "/api/posts/liked" : null,
     fetcher
@@ -2006,11 +2106,20 @@ export default function TweetService() {
     fetcher
   )
 
-  const feedPosts: Post[] = feedData?.posts || []
+  const forYouPosts = useMemo(
+    () => dedupePostsById(forYouFeedPages.flatMap((feedPage) => feedPage.posts)),
+    [forYouFeedPages]
+  )
+  const followingPosts: Post[] = followingData?.posts || []
+  const feedPosts: Post[] = activeTab === "for-you" ? forYouPosts : followingPosts
   const likedPosts: Post[] = likedData?.posts || []
   const bookmarkedPosts: Post[] = bookmarkedData?.posts || []
   const myPosts: Post[] = myPostsData?.posts || []
   const searchPosts: Post[] = searchData?.posts || []
+  const isFeedLoading =
+    activeTab === "for-you"
+      ? isForYouLoadingInitial
+      : authed === true && activeTab === "following" && !followingData
 
   // Optimistic toggle helper: flips boolean field + adjusts count, then fires the real request
   const optimisticToggle = useCallback((
@@ -2022,7 +2131,7 @@ export default function TweetService() {
     const keys = getPostCacheKeys()
     const previousEntries = keys.map((key) => [
       key,
-      cache.get(key) as { posts: Post[] } | undefined,
+      cache.get(key) as PostsResponse | undefined,
     ] as const)
 
     patchPostCollections((posts, key) =>
@@ -2170,7 +2279,7 @@ export default function TweetService() {
     const keys = getPostCacheKeys()
     const previousEntries = keys.map((key) => [
       key,
-      cache.get(key) as { posts: Post[] } | undefined,
+      cache.get(key) as PostsResponse | undefined,
     ] as const)
     const previousMe = cache.get("/api/auth/me") as { user: User | null } | undefined
     const deletedCommentsTarget = commentsTarget?.id === postId ? commentsTarget : null
@@ -2273,7 +2382,7 @@ export default function TweetService() {
     const keys = getPostCacheKeys()
     const previousEntries = keys.map((key) => [
       key,
-      cache.get(key) as { posts: Post[] } | undefined,
+      cache.get(key) as PostsResponse | undefined,
     ] as const)
     const previousCommentsTarget = commentsTarget
 
@@ -2524,7 +2633,10 @@ export default function TweetService() {
     navigate("/")
   }, [buildUserPath, clearViewingProfile, currentUser?.username, pushPath, replacePath])
 
-  const handleOpenProfile = useCallback((userId: string, username?: string) => {
+  const handleOpenProfile = useCallback((userId: string, username?: string, sourcePostId?: string) => {
+    if (sourcePostId) {
+      trackPostEvent({ postId: sourcePostId, eventType: "open_profile" }, { minIntervalMs: 3_000 })
+    }
     void openProfileRoute(userId, username, "push")
   }, [openProfileRoute])
 
@@ -2858,31 +2970,42 @@ export default function TweetService() {
                 </div>
               </div>
               <div>
-                {feedPosts.length === 0 ? (
+                {isFeedLoading && feedPosts.length === 0 ? (
+                  <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
+                    {t("loading")}
+                  </div>
+                ) : feedPosts.length === 0 ? (
                   <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
                     {t("noPostsFeed")}
                   </div>
                 ) : (
-                  feedPosts.map((post) => (
-                    <PostCard
-                      key={post.id}
-                      post={post}
-                      onLike={handleLike}
-                      onRepost={handleRepost}
-                      onBookmark={handleBookmark}
-                      onQuoteRepost={setQuoteTarget}
-                      onOpenComments={openComments}
-                      onOpenProfile={handleOpenProfile}
-                      onDelete={handleDeletePost}
-                      onShare={handleSharePost}
-                      onReport={handleReportPost}
-                      onVotePoll={handleVotePoll}
-                      isPollVotePending={Boolean(pendingPollVotes[post.id])}
-                      currentUserId={currentUser?.id}
-                      truncateContent
-                      labels={postLabels}
-                    />
-                  ))
+                  <>
+                    {feedPosts.map((post) => (
+                      <PostCard
+                        key={post.id}
+                        post={post}
+                        onLike={handleLike}
+                        onRepost={handleRepost}
+                        onBookmark={handleBookmark}
+                        onQuoteRepost={setQuoteTarget}
+                        onOpenComments={openComments}
+                        onOpenProfile={handleOpenProfile}
+                        onDelete={handleDeletePost}
+                        onShare={handleSharePost}
+                        onReport={handleReportPost}
+                        onVotePoll={handleVotePoll}
+                        isPollVotePending={Boolean(pendingPollVotes[post.id])}
+                        currentUserId={currentUser?.id}
+                        truncateContent
+                        labels={postLabels}
+                      />
+                    ))}
+                    {activeTab === "for-you" && isForYouLoadingMore && (
+                      <div style={{ padding: "18px 20px 30px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "14px" }}>
+                        {t("loading")}
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             </>

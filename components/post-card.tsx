@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useRef, useEffect } from "react"
+import { trackPostEvent, usePostVisibilityTracking } from "@/lib/events/track"
 import { HeartIcon, RepostIcon, ReplyIcon, BookmarkIcon, QuoteIcon, MoreIcon } from "./icons"
 import UserAvatar from "./user-avatar"
 import PostActionsMenu from "./post-actions-menu"
@@ -176,7 +177,7 @@ export default function PostCard({
   onBookmark: (id: string) => void
   onQuoteRepost: (post: Post) => void
   onOpenComments: (post: Post) => void
-  onOpenProfile: (userId: string, username?: string) => void
+  onOpenProfile: (userId: string, username?: string, sourcePostId?: string) => void
   onDelete?: (id: string) => void
   onShare: (post: Post) => void
   onReport?: (postId: string) => void
@@ -189,18 +190,28 @@ export default function PostCard({
 }) {
   const [showRepostMenu, setShowRepostMenu] = useState(false)
   const [showActionsMenu, setShowActionsMenu] = useState(false)
+  const cardRef = useRef<HTMLDivElement>(null)
   const canDelete = !!onDelete && !!currentUserId && currentUserId === post.user_id
   const shouldTruncate = Boolean(truncateContent && post.content.length > MAX_PREVIEW_CHARS)
   const contentPreview = shouldTruncate ? post.content.slice(0, MAX_PREVIEW_CHARS).trimEnd() : post.content
+  const trackingEnabled = Boolean(currentUserId)
+
+  usePostVisibilityTracking(post.id, cardRef, trackingEnabled)
 
   return (
     <div
+      ref={cardRef}
       style={{
         borderBottom: "1px solid var(--ui-border)",
         cursor: "pointer",
         animation: isNew ? "popIn 0.5s cubic-bezier(0.34,1.56,0.64,1)" : undefined,
       }}
-      onClick={() => onOpenComments(post)}
+      onClick={() => {
+        if (trackingEnabled) {
+          trackPostEvent({ postId: post.id, eventType: "open_post" }, { minIntervalMs: 3_000 })
+        }
+        onOpenComments(post)
+      }}
     >
       {post.reposted && post.user_id !== "self" && (
         <div
@@ -217,7 +228,7 @@ export default function PostCard({
       )}
       <div style={{ display: "flex", gap: "12px", padding: "14px 20px 0" }}>
         <div
-          onClick={(e) => { e.stopPropagation(); onOpenProfile(post.user_id, post.username) }}
+          onClick={(e) => { e.stopPropagation(); onOpenProfile(post.user_id, post.username, post.id) }}
         >
           <UserAvatar
             src={post.avatar_url}
@@ -231,7 +242,7 @@ export default function PostCard({
         <div style={{ flex: 1, minWidth: 0, paddingBottom: "14px" }}>
           <div style={{ display: "flex", alignItems: "baseline", gap: "6px", flexWrap: "wrap", marginBottom: "4px" }}>
             <span
-              onClick={(e) => { e.stopPropagation(); onOpenProfile(post.user_id, post.username) }}
+              onClick={(e) => { e.stopPropagation(); onOpenProfile(post.user_id, post.username, post.id) }}
               style={{ fontWeight: 700, fontSize: "15px", letterSpacing: "-0.3px", cursor: "pointer" }}
             >
               {post.display_name}

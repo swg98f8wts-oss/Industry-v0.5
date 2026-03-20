@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
+import { decodeForYouCursor } from '@/lib/feed/cursor'
+import { loadForYouFallbackPage } from '@/lib/feed/fallback'
 import { toBool, toInt } from '@/lib/normalize'
 import { attachPollsToPosts, loadPollsByPostId } from '@/lib/post-polls'
 import { createMentionNotifications } from '@/lib/notifications'
@@ -12,9 +14,38 @@ export async function GET(request: NextRequest) {
     const userId = session?.userId || null
     const { searchParams } = new URL(request.url)
     const tab = searchParams.get('tab') || 'for-you'
+    const cursorParam = searchParams.get('cursor')
     const profileUserId = searchParams.get('userId')
     const search = searchParams.get('search')
     const tag = (searchParams.get('tag') || '').trim().replace(/^#/, '').toLowerCase()
+    const decodedCursor = decodeForYouCursor(cursorParam)
+    const requestedLimit = Number(searchParams.get('limit') ?? '')
+    const pageSize =
+      Number.isFinite(requestedLimit) && requestedLimit > 0
+        ? Math.min(Math.floor(requestedLimit), 20)
+        : 15
+
+    if (cursorParam && !decodedCursor) {
+      return NextResponse.json({ error: 'Invalid cursor' }, { status: 400 })
+    }
+
+    if (!tag && !search && !profileUserId && tab === 'for-you') {
+      const page = await withDbRetry((db) => loadForYouFallbackPage(db, {
+        userId,
+        cursor: decodedCursor,
+        pageSize,
+      }), { attempts: 1 })
+      const postIds = page.posts.map((post) => post.id)
+      const [pollsByPostId, tagsByPostId] = await Promise.all([
+        withDbRetry((db) => loadPollsByPostId(db, postIds, userId), { attempts: 1 }),
+        withDbRetry((db) => loadTagsByPostIds(db, postIds), { attempts: 1 }),
+      ])
+
+      return NextResponse.json({
+        ...page,
+        posts: attachTagsToPosts(attachPollsToPosts(page.posts, pollsByPostId), tagsByPostId),
+      })
+    }
 
     const posts = await withDbRetry((db) => {
       let whereClause = db``

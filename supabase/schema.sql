@@ -76,11 +76,25 @@ create table if not exists follows (
   check (follower_id <> following_id)
 );
 
+create table if not exists post_events (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references users(id) on delete cascade,
+  post_id uuid not null references posts(id) on delete cascade,
+  event_type text not null,
+  value double precision,
+  created_at timestamptz not null default now()
+);
+
 create index if not exists posts_user_id_idx on posts(user_id);
 create index if not exists posts_created_at_idx on posts(created_at desc);
+create index if not exists posts_user_id_created_at_idx on posts(user_id, created_at desc);
 create index if not exists comments_post_id_idx on comments(post_id);
 create index if not exists likes_post_id_idx on likes(post_id);
 create index if not exists bookmarks_post_id_idx on bookmarks(post_id);
 create index if not exists reposts_post_id_idx on reposts(post_id);
 create index if not exists follows_follower_id_idx on follows(follower_id);
 create index if not exists oauth_accounts_user_id_idx on oauth_accounts(user_id);
+create index if not exists post_events_user_id_post_id_idx on post_events(user_id, post_id);
+create index if not exists post_events_post_id_idx on post_events(post_id);
+create index if not exists post_events_event_type_idx on post_events(event_type);
+create index if not exists post_events_created_at_idx on post_events(created_at desc);
