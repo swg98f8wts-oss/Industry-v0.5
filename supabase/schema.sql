@@ -98,3 +98,4 @@ create index if not exists post_events_user_id_post_id_idx on post_events(user_i
 create index if not exists post_events_post_id_idx on post_events(post_id);
 create index if not exists post_events_event_type_idx on post_events(event_type);
 create index if not exists post_events_created_at_idx on post_events(created_at desc);
+create index if not exists post_events_user_id_created_at_idx on post_events(user_id, created_at desc);

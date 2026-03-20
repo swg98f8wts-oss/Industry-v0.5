@@ -9,6 +9,16 @@ export interface ViewerAuthorSignals {
   bookmarks: number
 }
 
+export interface ViewerImplicitAuthorSignals {
+  impressions: number
+  view2s: number
+  view5s: number
+  openComments: number
+  openProfile: number
+  openPost: number
+  hidePost: number
+}
+
 export interface FeedCandidateMetrics {
   id: string
   userId: string
@@ -25,13 +35,16 @@ export interface FeedCandidate extends FeedCandidateMetrics {
   bucketSources: CandidateBucket[]
   isFollowedAuthor: boolean
   viewerAuthorSignals: ViewerAuthorSignals
+  viewerImplicitAuthorSignals: ViewerImplicitAuthorSignals
 }
 
 export interface FeedScoreBreakdown {
   followedBoost: number
   affinityBoost: number
+  implicitAffinityBoost: number
   engagementScore: number
   freshnessScore: number
+  weakSignalPenalty: number
 }
 
 export interface RankedFeedCandidate extends FeedCandidate {

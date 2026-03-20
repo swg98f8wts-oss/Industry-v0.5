@@ -1,4 +1,9 @@
-import type { FeedCandidate, RankedFeedCandidate, ViewerAuthorSignals } from '@/lib/feed/types'
+import type {
+  FeedCandidate,
+  RankedFeedCandidate,
+  ViewerAuthorSignals,
+  ViewerImplicitAuthorSignals,
+} from '@/lib/feed/types'
 
 export const FOR_YOU_RANKING_WEIGHTS = {
   followBoost: 6,
@@ -11,6 +16,15 @@ export const FOR_YOU_RANKING_WEIGHTS = {
   affinityRepost: 4,
   affinityBookmark: 5,
   affinityCap: 12,
+  implicitView2s: 0.35,
+  implicitView5s: 1.15,
+  implicitOpenPost: 1.4,
+  implicitOpenComments: 2.6,
+  implicitOpenProfile: 2.25,
+  implicitAffinityCap: 6,
+  weakSignalImpressionFloor: 4,
+  weakSignalPenalty: 0.4,
+  weakSignalPenaltyCap: 1.25,
   freshnessMax: 12,
   freshnessDecayHours: 6,
 } as const
@@ -42,6 +56,40 @@ export function computeAffinityBoost(signals: ViewerAuthorSignals) {
   return roundScore(Math.min(FOR_YOU_RANKING_WEIGHTS.affinityCap, rawScore))
 }
 
+export function computeImplicitAffinityBoost(signals: ViewerImplicitAuthorSignals) {
+  const rawScore =
+    dampenCount(signals.view2s) * FOR_YOU_RANKING_WEIGHTS.implicitView2s +
+    dampenCount(signals.view5s) * FOR_YOU_RANKING_WEIGHTS.implicitView5s +
+    dampenCount(signals.openPost) * FOR_YOU_RANKING_WEIGHTS.implicitOpenPost +
+    dampenCount(signals.openComments) * FOR_YOU_RANKING_WEIGHTS.implicitOpenComments +
+    dampenCount(signals.openProfile) * FOR_YOU_RANKING_WEIGHTS.implicitOpenProfile
+
+  return roundScore(Math.min(FOR_YOU_RANKING_WEIGHTS.implicitAffinityCap, rawScore))
+}
+
+export function computeWeakSignalPenalty(signals: ViewerImplicitAuthorSignals) {
+  const positiveSignals =
+    signals.view2s +
+    signals.view5s +
+    signals.openComments +
+    signals.openProfile +
+    signals.openPost
+
+  if (
+    signals.impressions < FOR_YOU_RANKING_WEIGHTS.weakSignalImpressionFloor ||
+    positiveSignals > 0
+  ) {
+    return 0
+  }
+
+  const excessImpressions =
+    signals.impressions - FOR_YOU_RANKING_WEIGHTS.weakSignalImpressionFloor + 1
+  const rawPenalty =
+    dampenCount(excessImpressions) * FOR_YOU_RANKING_WEIGHTS.weakSignalPenalty
+
+  return roundScore(Math.min(FOR_YOU_RANKING_WEIGHTS.weakSignalPenaltyCap, rawPenalty))
+}
+
 export function computeFreshnessScore(createdAt: string, snapshotAt: string) {
   const ageMs = Math.max(0, new Date(snapshotAt).getTime() - new Date(createdAt).getTime())
   const ageHours = ageMs / (1000 * 60 * 60)
@@ -53,13 +101,20 @@ export function computeFreshnessScore(createdAt: string, snapshotAt: string) {
 export function rankFeedCandidate(candidate: FeedCandidate, snapshotAt: string): RankedFeedCandidate {
   const followedBoost = candidate.isFollowedAuthor ? FOR_YOU_RANKING_WEIGHTS.followBoost : 0
   const affinityBoost = computeAffinityBoost(candidate.viewerAuthorSignals)
+  const implicitAffinityBoost = computeImplicitAffinityBoost(candidate.viewerImplicitAuthorSignals)
   const engagementScore = computeEngagementScore(candidate)
   const freshnessScore = computeFreshnessScore(candidate.createdAt, snapshotAt)
-  // TODO(phase-3): blend in implicit behavior signals from post_events:
-  // - boost repeated view_2s / view_5s
-  // - boost open_comments when it signals genuine interest
-  // - downrank hide_post events
-  const total = roundScore(followedBoost + affinityBoost + engagementScore + freshnessScore)
+  const weakSignalPenalty = computeWeakSignalPenalty(candidate.viewerImplicitAuthorSignals)
+  // TODO(phase-4): add hide_post as an explicit negative signal once the UI starts producing it.
+  // TODO(phase-4): add broader user-interest profiling across post types/topics without making it a ranking dependency.
+  const total = roundScore(
+    followedBoost +
+      affinityBoost +
+      implicitAffinityBoost +
+      engagementScore +
+      freshnessScore -
+      weakSignalPenalty,
+  )
 
   return {
     ...candidate,
@@ -67,8 +122,10 @@ export function rankFeedCandidate(candidate: FeedCandidate, snapshotAt: string):
     scoreBreakdown: {
       followedBoost,
       affinityBoost,
+      implicitAffinityBoost,
       engagementScore,
       freshnessScore,
+      weakSignalPenalty,
     },
   }
 }

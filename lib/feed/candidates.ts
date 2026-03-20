@@ -149,6 +149,15 @@ function mergeBucketCandidates(
         reposts: 0,
         bookmarks: 0,
       },
+      viewerImplicitAuthorSignals: {
+        impressions: 0,
+        view2s: 0,
+        view5s: 0,
+        openComments: 0,
+        openProfile: 0,
+        openPost: 0,
+        hidePost: 0,
+      },
     })
   }
 }

@@ -2,6 +2,10 @@ import postgres from 'postgres'
 import { toInt } from '@/lib/normalize'
 import { encodeForYouCursor } from '@/lib/feed/cursor'
 import { diversifyRankedCandidates } from '@/lib/feed/diversify'
+import {
+  createEmptyViewerImplicitAuthorSignals,
+  loadViewerImplicitAuthorSignals,
+} from '@/lib/feed/implicit-signals'
 import { compareRankedFeedCandidates, rankFeedCandidate } from '@/lib/feed/ranking'
 import type {
   FeedCandidate,
@@ -9,6 +13,7 @@ import type {
   ForYouCursor,
   ForYouFeedMetricsPage,
   RankedFeedCandidate,
+  ViewerImplicitAuthorSignals,
 } from '@/lib/feed/types'
 
 type Db = ReturnType<typeof postgres>
@@ -36,6 +41,7 @@ function subtractDays(timestamp: string, days: number) {
 function toFallbackCandidate(
   row: FallbackRow,
   followedAuthorIds: Set<string>,
+  viewerImplicitSignalsByAuthor: Map<string, ViewerImplicitAuthorSignals>,
 ): FeedCandidate {
   return {
     id: row.id,
@@ -55,6 +61,8 @@ function toFallbackCandidate(
       reposts: 0,
       bookmarks: 0,
     },
+    viewerImplicitAuthorSignals:
+      viewerImplicitSignalsByAuthor.get(row.user_id) ?? createEmptyViewerImplicitAuthorSignals(),
   }
 }
 
@@ -80,38 +88,57 @@ export async function loadForYouFallbackPage(
 ): Promise<ForYouFeedMetricsPage> {
   const snapshotAt = cursor?.snapshotAt ?? new Date().toISOString()
   const recentStart = subtractDays(snapshotAt, FALLBACK_LOOKBACK_DAYS)
-
-  const followedRows = userId
-    ? await db<{ following_id: string }[]>`
-        SELECT following_id
-        FROM follows
-        WHERE follower_id = ${userId}
-      `
-    : []
+  const poolLimit = Math.max(pageSize * 3, 45)
+  const [followedRows, rows] = await Promise.all([
+    userId
+      ? db<{ following_id: string }[]>`
+          SELECT following_id
+          FROM follows
+          WHERE follower_id = ${userId}
+        `
+      : Promise.resolve([] as { following_id: string }[]),
+    db<FallbackRow[]>`
+      SELECT p.id,
+             p.user_id,
+             p.created_at,
+             p.is_repost,
+             p.original_post_id,
+             (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) as likes_count,
+             (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id) as comments_count,
+             (SELECT COUNT(*) FROM reposts r WHERE r.post_id = p.id) as reposts_count,
+             0 as bookmarks_count
+      FROM posts p
+      WHERE p.created_at >= ${recentStart}
+        AND p.created_at <= ${snapshotAt}
+        ${userId ? db`AND p.user_id <> ${userId}` : db``}
+      ORDER BY p.created_at DESC, p.id DESC
+      LIMIT ${poolLimit}
+    `,
+  ])
 
   const followedAuthorIds = new Set(followedRows.map((row) => row.following_id))
-  const poolLimit = Math.max(pageSize * 3, 45)
+  const candidateAuthorIds = [...new Set(rows.map((row) => row.user_id))]
+  let viewerImplicitSignalsByAuthor = new Map<string, ViewerImplicitAuthorSignals>()
 
-  const rows = await db<FallbackRow[]>`
-    SELECT p.id,
-           p.user_id,
-           p.created_at,
-           p.is_repost,
-           p.original_post_id,
-           (SELECT COUNT(*) FROM likes l WHERE l.post_id = p.id) as likes_count,
-           (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id) as comments_count,
-           (SELECT COUNT(*) FROM reposts r WHERE r.post_id = p.id) as reposts_count,
-           0 as bookmarks_count
-    FROM posts p
-    WHERE p.created_at >= ${recentStart}
-      AND p.created_at <= ${snapshotAt}
-      ${userId ? db`AND p.user_id <> ${userId}` : db``}
-    ORDER BY p.created_at DESC, p.id DESC
-    LIMIT ${poolLimit}
-  `
+  if (userId && candidateAuthorIds.length > 0) {
+    try {
+      viewerImplicitSignalsByAuthor = await loadViewerImplicitAuthorSignals(db, {
+        userId,
+        authorIds: candidateAuthorIds,
+        snapshotAt,
+      })
+    } catch (error) {
+      console.error('For You implicit signals load error:', error)
+    }
+  }
 
   const ranked = rows
-    .map((row) => rankFeedCandidate(toFallbackCandidate(row, followedAuthorIds), snapshotAt))
+    .map((row) =>
+      rankFeedCandidate(
+        toFallbackCandidate(row, followedAuthorIds, viewerImplicitSignalsByAuthor),
+        snapshotAt,
+      ),
+    )
     .sort(compareRankedFeedCandidates)
 
   const diversified = diversifyRankedCandidates(ranked)
