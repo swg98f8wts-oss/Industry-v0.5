@@ -1,16 +1,22 @@
 "use client"
 
 import { useEffect, useRef } from "react"
-import { TrashIcon } from "./icons"
+import { FlagIcon, TrashIcon } from "./icons"
 
 export default function CommentActionsMenu({
+  canDelete,
   onDelete,
+  onReport,
   onClose,
-  label,
+  deleteLabel,
+  reportLabel,
 }: {
-  onDelete: () => void
+  canDelete: boolean
+  onDelete?: () => void
+  onReport?: () => void
   onClose: () => void
-  label: string
+  deleteLabel: string
+  reportLabel: string
 }) {
   const ref = useRef<HTMLDivElement>(null)
 
@@ -42,32 +48,61 @@ export default function CommentActionsMenu({
         animation: "menuIn 0.15s ease",
       }}
     >
-      <button
-        type="button"
-        style={{
-          display: "flex",
-          alignItems: "center",
-          gap: "10px",
-          width: "100%",
-          padding: "13px 16px",
-          border: "none",
-          background: "transparent",
-          cursor: "pointer",
-          color: "var(--ui-danger)",
-          fontFamily: "var(--font-sans)",
-          fontSize: "14px",
-          fontWeight: 600,
-          textAlign: "left",
-        }}
-        onClick={(event) => {
-          event.stopPropagation()
-          onDelete()
-          onClose()
-        }}
-      >
-        <TrashIcon size={16} />
-        <span>{label}</span>
-      </button>
+      {canDelete ? (
+        <button
+          type="button"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "10px",
+            width: "100%",
+            padding: "13px 16px",
+            border: "none",
+            background: "transparent",
+            cursor: "pointer",
+            color: "var(--ui-danger)",
+            fontFamily: "var(--font-sans)",
+            fontSize: "14px",
+            fontWeight: 600,
+            textAlign: "left",
+          }}
+          onClick={(event) => {
+            event.stopPropagation()
+            onDelete?.()
+            onClose()
+          }}
+        >
+          <TrashIcon size={16} />
+          <span>{deleteLabel}</span>
+        </button>
+      ) : (
+        <button
+          type="button"
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: "10px",
+            width: "100%",
+            padding: "13px 16px",
+            border: "none",
+            background: "transparent",
+            cursor: "pointer",
+            color: "var(--ui-text)",
+            fontFamily: "var(--font-sans)",
+            fontSize: "14px",
+            fontWeight: 600,
+            textAlign: "left",
+          }}
+          onClick={(event) => {
+            event.stopPropagation()
+            onReport?.()
+            onClose()
+          }}
+        >
+          <FlagIcon size={16} />
+          <span>{reportLabel}</span>
+        </button>
+      )}
     </div>
   )
 }

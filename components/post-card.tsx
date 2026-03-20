@@ -240,21 +240,25 @@ export default function PostCard({
           />
         </div>
         <div style={{ flex: 1, minWidth: 0, paddingBottom: "14px" }}>
-          <div style={{ display: "flex", alignItems: "baseline", gap: "6px", flexWrap: "wrap", marginBottom: "4px" }}>
-            <span
-              onClick={(e) => { e.stopPropagation(); onOpenProfile(post.user_id, post.username, post.id) }}
-              style={{ fontWeight: 700, fontSize: "15px", letterSpacing: "-0.3px", cursor: "pointer" }}
-            >
-              {post.display_name}
-            </span>
-            <span style={{ color: "var(--ui-muted)", fontSize: "13px", fontFamily: "var(--font-mono)" }}>
-              @{post.username}
-            </span>
-            <span style={{ color: "var(--ui-muted-25)", fontSize: "12px", fontFamily: "var(--font-mono)", marginLeft: "auto" }}>
-              {timeAgo(post.created_at, labels)}
-            </span>
+          <div style={{ position: "relative", paddingRight: (canDelete || onReport) ? "38px" : 0, marginBottom: "4px" }}>
+            <div style={{ display: "flex", alignItems: "flex-start", gap: "8px" }}>
+              <div style={{ display: "flex", alignItems: "baseline", gap: "6px", flexWrap: "wrap", minWidth: 0, flex: 1 }}>
+                <span
+                  onClick={(e) => { e.stopPropagation(); onOpenProfile(post.user_id, post.username, post.id) }}
+                  style={{ fontWeight: 700, fontSize: "15px", letterSpacing: "-0.3px", cursor: "pointer" }}
+                >
+                  {post.display_name}
+                </span>
+                <span style={{ color: "var(--ui-muted)", fontSize: "13px", fontFamily: "var(--font-mono)", overflowWrap: "anywhere" }}>
+                  @{post.username}
+                </span>
+              </div>
+              <span style={{ color: "var(--ui-muted-25)", fontSize: "12px", fontFamily: "var(--font-mono)", flexShrink: 0 }}>
+                {timeAgo(post.created_at, labels)}
+              </span>
+            </div>
             {(canDelete || onReport) && (
-              <div style={{ position: "relative", marginLeft: "4px" }}>
+              <div style={{ position: "absolute", top: "-4px", right: 0 }}>
                 <button
                   onClick={(e) => {
                     e.stopPropagation()

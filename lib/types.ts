@@ -101,4 +101,6 @@ export interface Comment {
   avatar_url?: string | null
   avatar_color: string
   avatar_initials: string
+  likes_count: number
+  liked: boolean
 }

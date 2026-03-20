@@ -1,0 +1,47 @@
+import { NextRequest, NextResponse } from 'next/server'
+import { withDbRetry } from '@/lib/db'
+import { getSession } from '@/lib/auth'
+
+export async function POST(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  try {
+    const session = await getSession()
+    if (!session?.userId) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+
+    const { id: commentId } = await params
+
+    const rows = await withDbRetry((db) => db`
+      WITH target_comment AS (
+        SELECT id
+        FROM comments
+        WHERE id = ${commentId}
+      ),
+      deleted AS (
+        DELETE FROM comment_likes
+        WHERE user_id = ${session.userId}
+          AND comment_id IN (SELECT id FROM target_comment)
+        RETURNING 1
+      ),
+      inserted AS (
+        INSERT INTO comment_likes (user_id, comment_id)
+        SELECT ${session.userId}, id
+        FROM target_comment
+        WHERE NOT EXISTS (SELECT 1 FROM deleted)
+        ON CONFLICT (user_id, comment_id) DO NOTHING
+        RETURNING 1
+      )
+      SELECT EXISTS(SELECT 1 FROM target_comment) as exists,
+             EXISTS(SELECT 1 FROM inserted) as liked
+    `)
+
+    if (!rows[0]?.exists) {
+      return NextResponse.json({ error: 'Comment not found' }, { status: 404 })
+    }
+
+    return NextResponse.json({ liked: Boolean(rows[0]?.liked) })
+  } catch (error) {
+    console.error('Comment like error:', error)
+    return NextResponse.json({ error: 'Failed to toggle comment like' }, { status: 500 })
+  }
+}

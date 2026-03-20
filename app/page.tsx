@@ -10,10 +10,12 @@ import UserAvatar from "@/components/user-avatar"
 import PostActionsMenu from "@/components/post-actions-menu"
 import PostPollCard from "@/components/post-poll"
 import CommentActionsMenu from "@/components/comment-actions-menu"
+import ImageCropModal from "@/components/image-crop-modal"
 import TagPill from "@/components/tag-pill"
 import {
   NavHomeIcon, NavSearchIcon, NavComposeIcon, NavHeartIcon, NavProfileIcon,
   ImageIcon, XIcon, BackIcon, NavSearchIcon as SearchIcon,
+  HeartIcon,
   MoreIcon, BellIcon,
 } from "@/components/icons"
 import type { Post, User, Comment, SearchTag, AppNotification } from "@/lib/types"
@@ -65,6 +67,10 @@ const DEFAULT_PRIVACY = {
   privateAccount: false,
   showActivityStatus: true,
   allowMessages: true,
+}
+
+function formatCompactCount(value: number) {
+  return value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value)
 }
 
 function ProfileBanner({ url }: { url?: string | null }) {
@@ -522,6 +528,50 @@ function CommentsModal({
     onCommentDeleted(post.id)
   }
 
+  const handleToggleCommentLike = async (commentId: string) => {
+    const previous = comments
+
+    await mutate(
+      `/api/posts/${post.id}/comments`,
+      (prev: { comments: Comment[] } | undefined) => ({
+        comments: (prev?.comments || []).map((comment) =>
+          comment.id === commentId
+            ? {
+                ...comment,
+                liked: !comment.liked,
+                likes_count: Math.max(0, Number(comment.likes_count) + (comment.liked ? -1 : 1)),
+              }
+            : comment,
+        ),
+      }),
+      false,
+    )
+
+    const res = await fetch(`/api/comments/${commentId}/like`, { method: "POST" })
+    if (res.ok) return
+
+    await mutate(
+      `/api/posts/${post.id}/comments`,
+      { comments: previous },
+      false,
+    )
+  }
+
+  const handleReportComment = async (commentId: string) => {
+    if (typeof window !== "undefined" && !window.confirm(t("reportCommentConfirm"))) return
+
+    const res = await fetch(`/api/comments/${commentId}/report`, { method: "POST" })
+    if (!res.ok) {
+      console.error(`Report comment failed with status ${res.status}`)
+      return
+    }
+
+    setActiveCommentMenuId(null)
+    if (typeof window !== "undefined") {
+      window.alert(t("commentReportSent"))
+    }
+  }
+
   return (
     <div
       style={{
@@ -578,16 +628,20 @@ function CommentsModal({
                 size={44}
                 alt={post.display_name}
               />
-              <div style={{ flex: 1 }}>
-                <div style={{ display: "flex", alignItems: "baseline", gap: "6px", marginBottom: "4px" }}>
-                  <span style={{ fontWeight: 700, fontSize: "15px" }}>{post.display_name}</span>
-                  <span style={{ color: "var(--ui-muted)", fontSize: "13px", fontFamily: "var(--font-mono)" }}>
-                    @{post.username}
-                  </span>
-                  <div style={{ marginLeft: "auto", position: "relative" }}>
-                    <button
-                      onClick={(event) => {
-                        event.stopPropagation()
+                <div style={{ flex: 1 }}>
+                  <div style={{ position: "relative", paddingRight: "38px", marginBottom: "4px" }}>
+                    <div style={{ display: "flex", alignItems: "flex-start", gap: "8px" }}>
+                      <div style={{ display: "flex", alignItems: "baseline", gap: "6px", flexWrap: "wrap", minWidth: 0, flex: 1 }}>
+                        <span style={{ fontWeight: 700, fontSize: "15px" }}>{post.display_name}</span>
+                        <span style={{ color: "var(--ui-muted)", fontSize: "13px", fontFamily: "var(--font-mono)", overflowWrap: "anywhere" }}>
+                          @{post.username}
+                        </span>
+                      </div>
+                    </div>
+                    <div style={{ position: "absolute", top: "-4px", right: 0 }}>
+                      <button
+                        onClick={(event) => {
+                          event.stopPropagation()
                         setShowActionsMenu((value) => !value)
                       }}
                       style={{
@@ -682,16 +736,20 @@ function CommentsModal({
                   alt={c.display_name}
                 />
                 <div style={{ flex: 1 }}>
-                  <div style={{ display: "flex", alignItems: "baseline", gap: "6px", marginBottom: "2px" }}>
-                    <span style={{ fontWeight: 700, fontSize: "14px" }}>{c.display_name}</span>
-                    <span style={{ color: "var(--ui-muted)", fontSize: "12px", fontFamily: "var(--font-mono)" }}>
-                      @{c.username}
-                    </span>
-                    <span style={{ color: "var(--ui-muted-2)", fontSize: "11px", fontFamily: "var(--font-mono)", marginLeft: "auto" }}>
-                      {new Date(c.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                    </span>
-                    {currentUserId === c.user_id && (
-                      <div style={{ position: "relative", marginLeft: "4px" }}>
+                  <div style={{ position: "relative", paddingRight: "36px", marginBottom: "2px", minHeight: "28px" }}>
+                    <div style={{ display: "flex", alignItems: "flex-start", gap: "8px" }}>
+                      <div style={{ display: "flex", alignItems: "baseline", gap: "6px", flexWrap: "wrap", minWidth: 0, flex: 1 }}>
+                        <span style={{ fontWeight: 700, fontSize: "14px" }}>{c.display_name}</span>
+                        <span style={{ color: "var(--ui-muted)", fontSize: "12px", fontFamily: "var(--font-mono)", overflowWrap: "anywhere" }}>
+                          @{c.username}
+                        </span>
+                      </div>
+                      <span style={{ color: "var(--ui-muted-2)", fontSize: "11px", fontFamily: "var(--font-mono)", flexShrink: 0 }}>
+                        {new Date(c.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                      </span>
+                    </div>
+                    <div style={{ position: "absolute", top: "-2px", right: 0 }}>
+                      <div style={{ position: "relative" }}>
                         <button
                           type="button"
                           onClick={() => {
@@ -716,15 +774,41 @@ function CommentsModal({
                         </button>
                         {activeCommentMenuId === c.id && (
                           <CommentActionsMenu
-                            label={t("deleteCommentAction")}
+                            canDelete={currentUserId === c.user_id}
+                            deleteLabel={t("deleteCommentAction")}
+                            reportLabel={t("reportCommentAction")}
                             onDelete={() => void handleDeleteComment(c.id)}
+                            onReport={() => void handleReportComment(c.id)}
                             onClose={() => setActiveCommentMenuId(null)}
                           />
                         )}
                       </div>
-                    )}
+                    </div>
                   </div>
                   <div style={{ fontSize: "14px", lineHeight: 1.5 }}>{c.content}</div>
+                  <div style={{ display: "flex", gap: "8px", marginTop: "8px" }}>
+                    <button
+                      type="button"
+                      onClick={() => void handleToggleCommentLike(c.id)}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "5px",
+                        padding: "4px 10px",
+                        borderRadius: "999px",
+                        border: "none",
+                        background: "transparent",
+                        cursor: "pointer",
+                        fontFamily: "var(--font-mono)",
+                        fontSize: "12px",
+                        fontWeight: 500,
+                        color: c.liked ? "var(--ui-danger)" : "var(--ui-muted)",
+                      }}
+                    >
+                      <HeartIcon filled={c.liked} size={16} />
+                      {formatCompactCount(Number(c.likes_count))}
+                    </button>
+                  </div>
                 </div>
               </div>
             ))
@@ -783,7 +867,7 @@ function QuoteComposeModal({
   t: Translator
 }) {
   const [text, setText] = useState("")
-  const MAX = 280
+  const MAX = 1000
   const rem = MAX - text.length
   const over = rem < 0
 
@@ -1109,8 +1193,21 @@ function EditProfileModal({
   const [saving, setSaving] = useState(false)
   const [avatarUploading, setAvatarUploading] = useState(false)
   const [bannerUploading, setBannerUploading] = useState(false)
+  const [pendingCrop, setPendingCrop] = useState<{
+    scope: "avatars" | "banners"
+    file: File
+    objectUrl: string
+  } | null>(null)
 
-  const uploadImage = async (file: File, scope: "avatars" | "banners") => {
+  useEffect(() => {
+    return () => {
+      if (pendingCrop?.objectUrl) {
+        URL.revokeObjectURL(pendingCrop.objectUrl)
+      }
+    }
+  }, [pendingCrop])
+
+  const uploadImage = useCallback(async (file: File, scope: "avatars" | "banners") => {
     const formData = new FormData()
     formData.append("file", file)
     formData.append("scope", scope)
@@ -1124,9 +1221,9 @@ function EditProfileModal({
       throw new Error(data?.error || t("somethingWrong"))
     }
     return data.url as string
-  }
+  }, [t])
 
-  const handleImageUpload = async (
+  const handleImageSelect = (
     event: ChangeEvent<HTMLInputElement>,
     scope: "avatars" | "banners",
   ) => {
@@ -1135,25 +1232,41 @@ function EditProfileModal({
     if (!file) return
 
     setError("")
+    setPendingCrop({
+      scope,
+      file,
+      objectUrl: URL.createObjectURL(file),
+    })
+  }
+
+  const handleCropClose = useCallback(() => {
+    setPendingCrop(null)
+  }, [])
+
+  const handleCropApply = useCallback(async (file: File) => {
+    if (!pendingCrop) return
+
+    setError("")
 
     try {
-      if (scope === "avatars") {
+      if (pendingCrop.scope === "avatars") {
         setAvatarUploading(true)
-        setAvatarUrl(await uploadImage(file, scope))
+        setAvatarUrl(await uploadImage(file, pendingCrop.scope))
       } else {
         setBannerUploading(true)
-        setBannerUrl(await uploadImage(file, scope))
+        setBannerUrl(await uploadImage(file, pendingCrop.scope))
       }
+      setPendingCrop(null)
     } catch (uploadError) {
       setError(uploadError instanceof Error ? uploadError.message : t("somethingWrong"))
     } finally {
-      if (scope === "avatars") {
+      if (pendingCrop.scope === "avatars") {
         setAvatarUploading(false)
       } else {
         setBannerUploading(false)
       }
     }
-  }
+  }, [pendingCrop, t, uploadImage])
 
   const handleSave = async () => {
     if (!displayName.trim() || !username.trim()) {
@@ -1188,39 +1301,40 @@ function EditProfileModal({
   }
 
   return (
-    <div
-      style={{
-        position: "fixed", inset: 0, zIndex: 500,
-        background: "var(--ui-overlay)", backdropFilter: "blur(6px)",
-        display: "flex", alignItems: "flex-end",
-      }}
-      onClick={onClose}
-    >
+    <>
       <div
         style={{
-          width: "100%", maxWidth: "600px", margin: "0 auto",
-          background: "var(--ui-panel)",
-          borderRadius: "24px 24px 0 0",
-          border: "1px solid var(--ui-border-strong)",
-          borderBottom: "none",
-          padding: "20px 18px",
-          paddingBottom: "max(20px, env(safe-area-inset-bottom))",
-          animation: "slideUp 0.25s cubic-bezier(0.34,1.2,0.64,1)",
+          position: "fixed", inset: 0, zIndex: 500,
+          background: "var(--ui-overlay)", backdropFilter: "blur(6px)",
+          display: "flex", alignItems: "flex-end",
         }}
-        onClick={(e) => e.stopPropagation()}
+        onClick={onClose}
       >
+        <div
+          style={{
+            width: "100%", maxWidth: "600px", margin: "0 auto",
+            background: "var(--ui-panel)",
+            borderRadius: "24px 24px 0 0",
+            border: "1px solid var(--ui-border-strong)",
+            borderBottom: "none",
+            padding: "20px 18px",
+            paddingBottom: "max(20px, env(safe-area-inset-bottom))",
+            animation: "slideUp 0.25s cubic-bezier(0.34,1.2,0.64,1)",
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
         <input
           ref={bannerInputRef}
           type="file"
           accept="image/jpeg,image/png,image/gif,image/webp"
-          onChange={(event) => void handleImageUpload(event, "banners")}
+          onChange={(event) => handleImageSelect(event, "banners")}
           style={{ display: "none" }}
         />
         <input
           ref={avatarInputRef}
           type="file"
           accept="image/jpeg,image/png,image/gif,image/webp"
-          onChange={(event) => void handleImageUpload(event, "avatars")}
+          onChange={(event) => handleImageSelect(event, "avatars")}
           style={{ display: "none" }}
         />
         <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "20px" }}>
@@ -1394,8 +1508,26 @@ function EditProfileModal({
             {error}
           </div>
         )}
+        </div>
       </div>
-    </div>
+      {pendingCrop && (
+        <ImageCropModal
+          mode={pendingCrop.scope === "avatars" ? "avatar" : "banner"}
+          src={pendingCrop.objectUrl}
+          labels={{
+            adjustPhoto: t("adjustPhoto"),
+            adjustBanner: t("adjustBanner"),
+            zoom: t("zoom"),
+            loading: t("loading"),
+            cancel: t("cancel"),
+            usePhoto: t("usePhoto"),
+            useBanner: t("useBanner"),
+          }}
+          onClose={handleCropClose}
+          onApply={handleCropApply}
+        />
+      )}
+    </>
   )
 }
 
@@ -2880,7 +3012,7 @@ export default function TweetService() {
     return <AuthScreen onAuth={() => { setAuthed(true); mutateMe() }} t={t} />
   }
 
-  const MAX = 280
+  const MAX = 1000
   const pendingCompose = consumeCompletedHashtags(draft.endsWith(" ") ? draft : `${draft} `)
   const pendingComposeText = pendingCompose.text.trim()
   const remaining = MAX - pendingComposeText.length
