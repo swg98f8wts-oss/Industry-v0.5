@@ -3,6 +3,7 @@ import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
 import { decodeForYouCursor } from '@/lib/feed/cursor'
 import { loadForYouFallbackPage } from '@/lib/feed/fallback'
+import { hydrateFeedPosts } from '@/lib/feed/hydrate'
 import { toBool, toInt } from '@/lib/normalize'
 import { attachPollsToPosts, loadPollsByPostId } from '@/lib/post-polls'
 import { createMentionNotifications } from '@/lib/notifications'
@@ -34,16 +35,20 @@ export async function GET(request: NextRequest) {
         userId,
         cursor: decodedCursor,
         pageSize,
-      }), { attempts: 1 })
-      const postIds = page.posts.map((post) => post.id)
+      }))
+      const posts = await withDbRetry((db) => hydrateFeedPosts(db, {
+        userId,
+        metrics: page.metrics,
+      }))
+      const postIds = posts.map((post) => post.id)
       const [pollsByPostId, tagsByPostId] = await Promise.all([
-        withDbRetry((db) => loadPollsByPostId(db, postIds, userId), { attempts: 1 }),
-        withDbRetry((db) => loadTagsByPostIds(db, postIds), { attempts: 1 }),
+        withDbRetry((db) => loadPollsByPostId(db, postIds, userId)),
+        withDbRetry((db) => loadTagsByPostIds(db, postIds)),
       ])
 
       return NextResponse.json({
-        ...page,
-        posts: attachTagsToPosts(attachPollsToPosts(page.posts, pollsByPostId), tagsByPostId),
+        nextCursor: page.nextCursor,
+        posts: attachTagsToPosts(attachPollsToPosts(posts, pollsByPostId), tagsByPostId),
       })
     }
 

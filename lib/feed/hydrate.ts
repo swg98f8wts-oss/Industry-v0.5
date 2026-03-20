@@ -1,7 +1,5 @@
 import postgres from 'postgres'
 import { toBool } from '@/lib/normalize'
-import { attachPollsToPosts, loadPollsByPostId } from '@/lib/post-polls'
-import { attachTagsToPosts, loadTagsByPostIds } from '@/lib/post-tags'
 import type { FeedPostHydrationMetrics } from '@/lib/feed/types'
 import type { Post } from '@/lib/types'
 
@@ -164,9 +162,5 @@ export async function hydrateFeedPosts(
 
     return [normalizeBasePost(row, postMetrics)]
   })
-
-  const pollsByPostId = await loadPollsByPostId(db, postIds, userId)
-  const tagsByPostId = await loadTagsByPostIds(db, postIds)
-
-  return attachTagsToPosts(attachPollsToPosts(basePosts, pollsByPostId), tagsByPostId)
+  return basePosts
 }

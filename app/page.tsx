@@ -61,21 +61,6 @@ function buildForYouFeedKey(cursor?: string | null) {
   return cursor ? `${FOR_YOU_FEED_KEY}&cursor=${encodeURIComponent(cursor)}` : FOR_YOU_FEED_KEY
 }
 
-function getForYouCacheKeys(pages: PostsResponse[] | undefined) {
-  if (!pages || pages.length === 0) {
-    return [FOR_YOU_FEED_KEY]
-  }
-
-  const keys: string[] = []
-  let cursor: string | null = null
-
-  for (let index = 0; index < pages.length; index += 1) {
-    keys.push(buildForYouFeedKey(cursor))
-    cursor = pages[index]?.nextCursor ?? null
-  }
-
-  return keys
-}
 const DEFAULT_PRIVACY = {
   privateAccount: false,
   showActivityStatus: true,
@@ -2000,6 +1985,7 @@ export default function TweetService() {
     data: forYouData,
     size: forYouSize,
     setSize: setForYouSize,
+    mutate: mutateForYouFeed,
     isValidating: isForYouValidating,
   } = useSWRInfinite<PostsResponse>(
     getForYouFeedPageKey,
@@ -2017,7 +2003,6 @@ export default function TweetService() {
   )
 
   const forYouFeedPages = useMemo(() => forYouData ?? [], [forYouData])
-  const forYouCacheKeys = useMemo(() => getForYouCacheKeys(forYouFeedPages), [forYouFeedPages])
   const lastForYouPage = forYouFeedPages.at(-1)
   const hasForYouMore = Boolean(lastForYouPage?.nextCursor)
   const isForYouLoadingInitial = authed === true && !forYouData && isForYouValidating
@@ -2029,7 +2014,6 @@ export default function TweetService() {
 
   const getPostCacheKeys = useCallback(() => {
     const keys = [
-      ...forYouCacheKeys,
       FOLLOWING_FEED_KEY,
       "/api/posts/liked",
       currentUser ? "/api/posts/bookmarked" : null,
@@ -2040,17 +2024,34 @@ export default function TweetService() {
     ]
 
     return keys.filter((key): key is string => Boolean(key))
-  }, [activeTag, currentUser, forYouCacheKeys, searchFilter, searchQuery, viewingProfile])
+  }, [activeTag, currentUser, searchFilter, searchQuery, viewingProfile])
 
   const revalidatePostCollections = useCallback(() => {
+    void mutateForYouFeed()
     getPostCacheKeys().forEach((key) => {
       void mutate(key)
     })
-  }, [getPostCacheKeys])
+  }, [getPostCacheKeys, mutateForYouFeed])
+
+  const patchForYouFeedPages = useCallback((
+    updater: (posts: Post[]) => Post[],
+  ) => {
+    mutateForYouFeed(
+      (prev: PostsResponse[] | undefined) =>
+        prev
+          ? prev.map((feedPage) => ({
+              ...feedPage,
+              posts: updater(feedPage.posts),
+            }))
+          : prev,
+      false,
+    )
+  }, [mutateForYouFeed])
 
   const patchPostCollections = useCallback((
     updater: (posts: Post[], key: string) => Post[],
   ) => {
+    patchForYouFeedPages((posts) => updater(posts, FOR_YOU_FEED_KEY))
     getPostCacheKeys().forEach((key) => {
       mutate(
         key,
@@ -2059,16 +2060,24 @@ export default function TweetService() {
         false
       )
     })
-  }, [getPostCacheKeys])
+  }, [getPostCacheKeys, patchForYouFeedPages])
 
   const insertPostIntoCollections = useCallback((post: Post) => {
     const prepend = (posts: Post[]) => [post, ...posts.filter((existing) => existing.id !== post.id)]
 
-    mutate(
-      FOR_YOU_FEED_KEY,
-      (prev: PostsResponse | undefined) =>
-        prev ? { ...prev, posts: prepend(prev.posts) } : { posts: [post], nextCursor: null },
-      false
+    mutateForYouFeed(
+      (prev: PostsResponse[] | undefined) => {
+        if (!prev || prev.length === 0) {
+          return [{ posts: [post], nextCursor: null }]
+        }
+
+        return prev.map((feedPage, index) =>
+          index === 0
+            ? { ...feedPage, posts: prepend(feedPage.posts) }
+            : feedPage
+        )
+      },
+      false,
     )
 
     if (currentUser) {
@@ -2085,7 +2094,7 @@ export default function TweetService() {
         false
       )
     }
-  }, [currentUser])
+  }, [currentUser, mutateForYouFeed])
 
   const { data: likedData } = useSWR(
     authed && page === "likes" ? "/api/posts/liked" : null,
@@ -2128,6 +2137,7 @@ export default function TweetService() {
     countField: "likes_count" | "reposts_count" | null,
     endpoint: string,
   ) => {
+    const previousForYouPages = forYouFeedPages
     const keys = getPostCacheKeys()
     const previousEntries = keys.map((key) => [
       key,
@@ -2155,6 +2165,7 @@ export default function TweetService() {
       .then(async (res) => {
         if (res.ok) return
 
+        mutateForYouFeed(previousForYouPages, false)
         previousEntries.forEach(([key, value]) => {
           mutate(key, value, false)
         })
@@ -2176,7 +2187,7 @@ export default function TweetService() {
       .finally(() => {
         revalidatePostCollections()
       })
-  }, [cache, getPostCacheKeys, patchPostCollections, revalidatePostCollections])
+  }, [cache, forYouFeedPages, getPostCacheKeys, mutateForYouFeed, patchPostCollections, revalidatePostCollections])
 
   const handleLike = useCallback((postId: string) => {
     optimisticToggle(postId, "liked", "likes_count", `/api/posts/${postId}/like`)
@@ -2276,6 +2287,7 @@ export default function TweetService() {
     if (!currentUser) return
     if (typeof window !== "undefined" && !window.confirm(t("deletePostConfirm"))) return
 
+    const previousForYouPages = forYouFeedPages
     const keys = getPostCacheKeys()
     const previousEntries = keys.map((key) => [
       key,
@@ -2305,6 +2317,7 @@ export default function TweetService() {
 
     const res = await fetch(`/api/posts/${postId}`, { method: "DELETE" })
     if (!res.ok) {
+      mutateForYouFeed(previousForYouPages, false)
       previousEntries.forEach(([key, value]) => {
         mutate(key, value, false)
       })
@@ -2324,8 +2337,10 @@ export default function TweetService() {
     closeComments,
     commentsTarget,
     currentUser,
+    forYouFeedPages,
     getPostCacheKeys,
     mutateMe,
+    mutateForYouFeed,
     patchPostCollections,
     quoteTarget,
     revalidatePostCollections,
@@ -2379,6 +2394,7 @@ export default function TweetService() {
   const handleVotePoll = useCallback(async (postId: string, optionId: string) => {
     if (pendingPollVotes[postId]) return
 
+    const previousForYouPages = forYouFeedPages
     const keys = getPostCacheKeys()
     const previousEntries = keys.map((key) => [
       key,
@@ -2409,6 +2425,7 @@ export default function TweetService() {
 
     const data = await res.json().catch(() => null)
     if (!res.ok || !data?.poll) {
+      mutateForYouFeed(previousForYouPages, false)
       previousEntries.forEach(([key, value]) => {
         mutate(key, value, false)
       })
@@ -2444,7 +2461,9 @@ export default function TweetService() {
     applyOptimisticPollVote,
     cache,
     commentsTarget,
+    forYouFeedPages,
     getPostCacheKeys,
+    mutateForYouFeed,
     patchPostCollections,
     pendingPollVotes,
   ])

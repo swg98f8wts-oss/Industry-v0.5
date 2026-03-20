@@ -54,6 +54,11 @@ export interface FeedPostHydrationMetrics {
   bookmarksCount: number
 }
 
+export interface ForYouFeedMetricsPage {
+  metrics: FeedPostHydrationMetrics[]
+  nextCursor: string | null
+}
+
 export interface ForYouFeedPage {
   posts: Post[]
   nextCursor: string | null
