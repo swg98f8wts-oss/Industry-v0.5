@@ -1,6 +1,13 @@
 import type { Post } from '@/lib/types'
 
-export type CandidateBucket = 'followed' | 'high_quality' | 'personalized' | 'exploration'
+export type CandidateBucket =
+  | 'followed'
+  | 'social_near'
+  | 'interest'
+  | 'second_degree'
+  | 'high_quality'
+  | 'personalized'
+  | 'exploration'
 
 export interface ViewerAuthorSignals {
   likes: number
@@ -17,6 +24,11 @@ export interface ViewerImplicitAuthorSignals {
   openProfile: number
   openPost: number
   hidePost: number
+}
+
+export interface ViewerSecondDegreeSignals {
+  likedByFollowed: number
+  repostedByFollowed: number
 }
 
 export interface FeedCandidateMetrics {
@@ -36,14 +48,20 @@ export interface FeedCandidate extends FeedCandidateMetrics {
   isFollowedAuthor: boolean
   viewerAuthorSignals: ViewerAuthorSignals
   viewerImplicitAuthorSignals: ViewerImplicitAuthorSignals
+  viewerInterestAuthorScore: number
+  viewerInterestTagScore: number
+  viewerSecondDegreeSignals: ViewerSecondDegreeSignals
 }
 
 export interface FeedScoreBreakdown {
   followedBoost: number
   affinityBoost: number
   implicitAffinityBoost: number
+  interestMatchScore: number
+  secondDegreeSocialScore: number
   engagementScore: number
   freshnessScore: number
+  explorationBonus: number
   weakSignalPenalty: number
 }
 

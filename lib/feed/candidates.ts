@@ -158,6 +158,12 @@ function mergeBucketCandidates(
         openPost: 0,
         hidePost: 0,
       },
+      viewerInterestAuthorScore: 0,
+      viewerInterestTagScore: 0,
+      viewerSecondDegreeSignals: {
+        likedByFollowed: 0,
+        repostedByFollowed: 0,
+      },
     })
   }
 }

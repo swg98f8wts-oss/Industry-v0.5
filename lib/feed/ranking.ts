@@ -3,6 +3,7 @@ import type {
   RankedFeedCandidate,
   ViewerAuthorSignals,
   ViewerImplicitAuthorSignals,
+  ViewerSecondDegreeSignals,
 } from '@/lib/feed/types'
 
 export const FOR_YOU_RANKING_WEIGHTS = {
@@ -22,6 +23,13 @@ export const FOR_YOU_RANKING_WEIGHTS = {
   implicitOpenComments: 2.6,
   implicitOpenProfile: 2.25,
   implicitAffinityCap: 6,
+  interestAuthor: 0.35,
+  interestTag: 1.6,
+  interestMatchCap: 8,
+  secondDegreeLike: 1.15,
+  secondDegreeRepost: 2.2,
+  secondDegreeCap: 5,
+  explorationBonus: 0.75,
   weakSignalImpressionFloor: 4,
   weakSignalPenalty: 0.4,
   weakSignalPenaltyCap: 1.25,
@@ -67,6 +75,22 @@ export function computeImplicitAffinityBoost(signals: ViewerImplicitAuthorSignal
   return roundScore(Math.min(FOR_YOU_RANKING_WEIGHTS.implicitAffinityCap, rawScore))
 }
 
+export function computeInterestMatchScore(candidate: FeedCandidate) {
+  const rawScore =
+    candidate.viewerInterestAuthorScore * FOR_YOU_RANKING_WEIGHTS.interestAuthor +
+    dampenCount(candidate.viewerInterestTagScore) * FOR_YOU_RANKING_WEIGHTS.interestTag
+
+  return roundScore(Math.min(FOR_YOU_RANKING_WEIGHTS.interestMatchCap, rawScore))
+}
+
+export function computeSecondDegreeSocialScore(signals: ViewerSecondDegreeSignals) {
+  const rawScore =
+    dampenCount(signals.likedByFollowed) * FOR_YOU_RANKING_WEIGHTS.secondDegreeLike +
+    dampenCount(signals.repostedByFollowed) * FOR_YOU_RANKING_WEIGHTS.secondDegreeRepost
+
+  return roundScore(Math.min(FOR_YOU_RANKING_WEIGHTS.secondDegreeCap, rawScore))
+}
+
 export function computeWeakSignalPenalty(signals: ViewerImplicitAuthorSignals) {
   const positiveSignals =
     signals.view2s +
@@ -102,18 +126,26 @@ export function rankFeedCandidate(candidate: FeedCandidate, snapshotAt: string):
   const followedBoost = candidate.isFollowedAuthor ? FOR_YOU_RANKING_WEIGHTS.followBoost : 0
   const affinityBoost = computeAffinityBoost(candidate.viewerAuthorSignals)
   const implicitAffinityBoost = computeImplicitAffinityBoost(candidate.viewerImplicitAuthorSignals)
+  const interestMatchScore = computeInterestMatchScore(candidate)
+  const secondDegreeSocialScore = computeSecondDegreeSocialScore(candidate.viewerSecondDegreeSignals)
   const engagementScore = computeEngagementScore(candidate)
   const freshnessScore = computeFreshnessScore(candidate.createdAt, snapshotAt)
+  const explorationBonus = candidate.bucketSources.includes('exploration')
+    ? FOR_YOU_RANKING_WEIGHTS.explorationBonus
+    : 0
   const weakSignalPenalty = computeWeakSignalPenalty(candidate.viewerImplicitAuthorSignals)
   // TODO(phase-4): add hide_post as an explicit negative signal once the UI starts producing it.
-  // TODO(phase-4): add broader user-interest profiling across post types/topics without making it a ranking dependency.
+  // TODO(phase-5): add lightweight post-type affinity once we have enough stable behavioral data to justify it.
   const total = roundScore(
     followedBoost +
       affinityBoost +
       implicitAffinityBoost +
+      interestMatchScore +
+      secondDegreeSocialScore +
       engagementScore +
       freshnessScore -
-      weakSignalPenalty,
+      weakSignalPenalty +
+      explorationBonus
   )
 
   return {
@@ -123,8 +155,11 @@ export function rankFeedCandidate(candidate: FeedCandidate, snapshotAt: string):
       followedBoost,
       affinityBoost,
       implicitAffinityBoost,
+      interestMatchScore,
+      secondDegreeSocialScore,
       engagementScore,
       freshnessScore,
+      explorationBonus,
       weakSignalPenalty,
     },
   }
