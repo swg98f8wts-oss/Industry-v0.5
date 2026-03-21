@@ -73,6 +73,8 @@ function formatCompactCount(value: number) {
   return value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value)
 }
 
+const APP_SHELL_BOTTOM_OFFSET = "calc(96px + env(safe-area-inset-bottom))"
+
 function ProfileBanner({ url }: { url?: string | null }) {
   if (url) {
     return (
@@ -94,6 +96,42 @@ function ProfileBanner({ url }: { url?: string | null }) {
       height: "100px",
       background: "linear-gradient(135deg, var(--ui-primary-tint) 0%, var(--ui-accent-tint) 100%)",
     }} />
+  )
+}
+
+function ProfileStatItem({
+  value,
+  label,
+}: {
+  value: number
+  label: string
+}) {
+  return (
+    <span
+      style={{
+        display: "inline-flex",
+        alignItems: "baseline",
+        gap: "6px",
+        fontFamily: "var(--font-sans)",
+        fontSize: "14px",
+        letterSpacing: "-0.03em",
+        color: "var(--ui-muted)",
+        whiteSpace: "nowrap",
+      }}
+    >
+      <strong
+        style={{
+          color: "var(--ui-text)",
+          fontSize: "18px",
+          fontWeight: 800,
+          lineHeight: 1,
+          letterSpacing: "-0.04em",
+        }}
+      >
+        {value}
+      </strong>
+      <span style={{ fontWeight: 600 }}>{label}</span>
+    </span>
   )
 }
 
@@ -1117,10 +1155,10 @@ function UserProfileModal({
             {user.location && <span>{user.location}</span>}
             <span>{t("joined")} {joined}</span>
           </div>
-          <div style={{ display: "flex", gap: "18px", fontSize: "13px", fontFamily: "var(--font-mono)", color: "var(--ui-muted)" }}>
-            <span><strong style={{ color: "var(--ui-text)", fontFamily: "var(--font-sans)" }}>{Number(user.following_count)}</strong> {t("following")}</span>
-            <span><strong style={{ color: "var(--ui-text)", fontFamily: "var(--font-sans)" }}>{Number(user.followers_count)}</strong> {t("followers")}</span>
-            <span><strong style={{ color: "var(--ui-text)", fontFamily: "var(--font-sans)" }}>{Number(user.posts_count)}</strong> {t("posts")}</span>
+          <div style={{ display: "flex", gap: "18px", flexWrap: "wrap", marginTop: "2px" }}>
+            <ProfileStatItem value={Number(user.following_count)} label={t("following")} />
+            <ProfileStatItem value={Number(user.followers_count)} label={t("followers")} />
+            <ProfileStatItem value={Number(user.posts_count)} label={t("posts")} />
           </div>
         </div>
 
@@ -1535,17 +1573,24 @@ function ToggleSwitch({
   checked,
   onChange,
   ariaLabel,
+  disabled = false,
 }: {
   checked: boolean
   onChange: () => void
   ariaLabel: string
+  disabled?: boolean
 }) {
   return (
     <button
       type="button"
       aria-pressed={checked}
       aria-label={ariaLabel}
-      onClick={onChange}
+      onClick={() => {
+        if (!disabled) {
+          onChange()
+        }
+      }}
+      disabled={disabled}
       style={{
         width: 46,
         height: 26,
@@ -1554,7 +1599,8 @@ function ToggleSwitch({
         background: checked ? "var(--ui-primary)" : "var(--ui-surface)",
         padding: 0,
         position: "relative",
-        cursor: "pointer",
+        cursor: disabled ? "not-allowed" : "pointer",
+        opacity: disabled ? 0.55 : 1,
       }}
     >
       <span
@@ -1641,6 +1687,9 @@ export default function TweetService() {
   const [savingEmail, setSavingEmail] = useState(false)
   const [savingPassword, setSavingPassword] = useState(false)
   const [isClearingNotifications, setIsClearingNotifications] = useState(false)
+  const [savingNotificationMode, setSavingNotificationMode] = useState<null | "off" | "all" | "selected">(null)
+  const [pendingNotificationAccounts, setPendingNotificationAccounts] = useState<Record<string, boolean>>({})
+  const notificationsReadInFlightRef = useRef(false)
 
   // Auth check
   const { data: meData, mutate: mutateMe } = useSWR("/api/auth/me", fetcher)
@@ -1651,19 +1700,19 @@ export default function TweetService() {
     fetcher
   )
   const { data: notificationSettingsData, mutate: mutateNotificationSettings } = useSWR(
-    authed && page === "settings" && settingsTab === "notifications"
-      ? "/api/settings/notifications"
-      : null,
-    fetcher
+    authed ? "/api/settings/notifications" : null,
+    fetcher,
+    { dedupingInterval: 10000 }
   )
   const { data: notificationsData, mutate: mutateNotifications } = useSWR(
     authed && page === "notifications" ? "/api/notifications" : null,
-    fetcher
+    fetcher,
+    { refreshInterval: page === "notifications" ? 5000 : 0 }
   )
   const { data: unreadNotificationsData, mutate: mutateUnreadNotifications } = useSWR(
     authed ? "/api/notifications/unread" : null,
     fetcher,
-    { refreshInterval: 15000 }
+    { refreshInterval: page === "notifications" ? 0 : 5000 }
   )
   const { data: searchAccountsData, mutate: mutateSearchAccounts } = useSWR(
     authed && page === "search" && searchFilter === "accounts" && searchQuery.trim()
@@ -1986,7 +2035,14 @@ export default function TweetService() {
   useEffect(() => {
     if (page !== "notifications" || authed !== true) return
 
+    const hasUnreadNotifications = (notificationsData?.notifications || []).some((notification) => !notification.read_at)
+    const unreadCount = Number(unreadNotificationsData?.unread_count ?? notificationsData?.unread_count ?? 0)
+
+    if (!hasUnreadNotifications && unreadCount === 0) return
+    if (notificationsReadInFlightRef.current) return
+
     const readAt = new Date().toISOString()
+    notificationsReadInFlightRef.current = true
     mutateUnreadNotifications({ unread_count: 0 }, false)
     mutateNotifications(
       (prev: { notifications: AppNotification[]; unread_count: number } | undefined) =>
@@ -2009,7 +2065,18 @@ export default function TweetService() {
       .catch((error) => {
         console.error("Failed to mark notifications as read:", error)
       })
-  }, [authed, mutateNotifications, mutateUnreadNotifications, page])
+      .finally(() => {
+        notificationsReadInFlightRef.current = false
+      })
+  }, [
+    authed,
+    mutateNotifications,
+    mutateUnreadNotifications,
+    notificationsData?.notifications,
+    notificationsData?.unread_count,
+    page,
+    unreadNotificationsData?.unread_count,
+  ])
 
   const applyPathState = useCallback(async (pathname: string) => {
     const segments = pathname.split("/").filter(Boolean)
@@ -2849,66 +2916,91 @@ export default function TweetService() {
   }, [openPostById, openProfileRoute])
 
   const handleNotificationModeChange = useCallback(async (mode: "off" | "all" | "selected") => {
-    await mutateNotificationSettings(
-      async (prev: { mode: string; accounts: User[] } | undefined) => {
-        const optimistic = { mode, accounts: prev?.accounts || [] }
-        const res = await fetch("/api/settings/notifications", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mode }),
-        })
+    if (!notificationSettingsData || savingNotificationMode) return
 
-        if (!res.ok) {
-          throw new Error("Failed to update notification mode")
+    setSavingNotificationMode(mode)
+
+    try {
+      await mutateNotificationSettings(
+        async (prev: { mode: string; accounts: User[] } | undefined) => {
+          const optimistic = { mode, accounts: prev?.accounts || [] }
+          const res = await fetch("/api/settings/notifications", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ mode }),
+          })
+          const data = await res.json().catch(() => null)
+
+          if (!res.ok) {
+            throw new Error("Failed to update notification mode")
+          }
+
+          return {
+            mode: typeof data?.mode === "string" ? data.mode : optimistic.mode,
+            accounts: Array.isArray(data?.accounts) ? data.accounts : optimistic.accounts,
+          }
+        },
+        {
+          optimisticData: (prev: { mode: string; accounts: User[] } | undefined) => ({
+            mode,
+            accounts: prev?.accounts || [],
+          }),
+          rollbackOnError: true,
+          revalidate: false,
         }
-
-        return optimistic
-      },
-      {
-        optimisticData: (prev: { mode: string; accounts: User[] } | undefined) => ({
-          mode,
-          accounts: prev?.accounts || [],
-        }),
-        rollbackOnError: true,
-        revalidate: false,
-      }
-    )
-  }, [mutateNotificationSettings])
+      )
+    } finally {
+      setSavingNotificationMode(null)
+    }
+  }, [mutateNotificationSettings, notificationSettingsData, savingNotificationMode])
 
   const handleNotificationAccountToggle = useCallback(async (targetUserId: string, enabled: boolean) => {
-    await mutateNotificationSettings(
-      async (prev: { mode: string; accounts: User[] } | undefined) => {
-        const accounts = (prev?.accounts || []).map((account) =>
-          account.id === targetUserId ? { ...account, enabled } : account
-        )
+    if (!notificationSettingsData || pendingNotificationAccounts[targetUserId]) return
 
-        const res = await fetch("/api/settings/notifications", {
-          method: "PUT",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ targetUserId, enabled }),
-        })
+    setPendingNotificationAccounts((current) => ({ ...current, [targetUserId]: true }))
 
-        if (!res.ok) {
-          throw new Error("Failed to update notification account")
-        }
-
-        return {
-          mode: prev?.mode || notificationMode,
-          accounts,
-        }
-      },
-      {
-        optimisticData: (prev: { mode: string; accounts: User[] } | undefined) => ({
-          mode: prev?.mode || notificationMode,
-          accounts: (prev?.accounts || []).map((account) =>
+    try {
+      await mutateNotificationSettings(
+        async (prev: { mode: string; accounts: User[] } | undefined) => {
+          const accounts = (prev?.accounts || []).map((account) =>
             account.id === targetUserId ? { ...account, enabled } : account
-          ),
-        }),
-        rollbackOnError: true,
-        revalidate: false,
-      }
-    )
-  }, [mutateNotificationSettings, notificationMode])
+          )
+
+          const res = await fetch("/api/settings/notifications", {
+            method: "PUT",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ targetUserId, enabled }),
+          })
+          const data = await res.json().catch(() => null)
+
+          if (!res.ok) {
+            throw new Error("Failed to update notification account")
+          }
+
+          return {
+            mode: typeof data?.mode === "string" ? data.mode : (prev?.mode || notificationMode),
+            accounts: Array.isArray(data?.accounts) ? data.accounts : accounts,
+          }
+        },
+        {
+          optimisticData: (prev: { mode: string; accounts: User[] } | undefined) => ({
+            mode: prev?.mode || notificationMode,
+            accounts: (prev?.accounts || []).map((account) =>
+              account.id === targetUserId ? { ...account, enabled } : account
+            ),
+          }),
+          rollbackOnError: true,
+          revalidate: false,
+        }
+      )
+    } finally {
+      setPendingNotificationAccounts((current) => {
+        const next = { ...current }
+        delete next[targetUserId]
+        return next
+      })
+    }
+  }, [mutateNotificationSettings, notificationMode, notificationSettingsData, pendingNotificationAccounts])
 
   const handleUpdateEmail = useCallback(async () => {
     if (!emailDraft.trim() || !emailCurrentPassword) return
@@ -2999,7 +3091,7 @@ export default function TweetService() {
   if (authed === null) {
     return (
       <div style={{
-        minHeight: "100vh", background: "var(--ui-bg)", color: "var(--ui-text)",
+        minHeight: "100dvh", background: "var(--ui-bg)", color: "var(--ui-text)",
         display: "flex", alignItems: "center", justifyContent: "center",
         fontFamily: "var(--font-sans)",
       }}>
@@ -3045,7 +3137,7 @@ export default function TweetService() {
       `}</style>
 
       <div style={{
-        minHeight: "100vh", maxWidth: "600px", margin: "0 auto",
+        minHeight: "100dvh", maxWidth: "600px", margin: "0 auto",
         background: "var(--ui-bg)", color: "var(--ui-text)",
         fontFamily: "var(--font-sans)",
       }}>
@@ -3053,9 +3145,12 @@ export default function TweetService() {
           ref={feedScrollRef}
           onScroll={handleFeedScroll}
           style={{
-            height: "100vh",
+            height: "100dvh",
             overflowY: "auto",
-            paddingBottom: "80px",
+            paddingBottom: APP_SHELL_BOTTOM_OFFSET,
+            scrollPaddingTop: "96px",
+            scrollPaddingBottom: APP_SHELL_BOTTOM_OFFSET,
+            overscrollBehaviorY: "contain",
             WebkitOverflowScrolling: "touch",
           }}
         >
@@ -3993,9 +4088,6 @@ export default function TweetService() {
                           fontFamily: "var(--font-sans)", fontSize: "13px", fontWeight: 700,
                           cursor: "pointer",
                           whiteSpace: "nowrap",
-                          maxWidth: isRussian ? "132px" : undefined,
-                          overflow: "hidden",
-                          textOverflow: "ellipsis",
                         }}
                       >
                         {t("editProfile")}
@@ -4037,10 +4129,10 @@ export default function TweetService() {
                     {currentUser.location && <span>{currentUser.location}</span>}
                     <span>{t("joined")} {new Date(currentUser.created_at).toLocaleDateString(language === "ru" ? "ru-RU" : "en-US", { month: "long", year: "numeric" })}</span>
                   </div>
-                  <div style={{ display: "flex", gap: "18px", fontSize: "13px", fontFamily: "var(--font-mono)", color: "var(--ui-muted)" }}>
-                    <span><strong style={{ color: "var(--ui-text)", fontFamily: "var(--font-sans)" }}>{Number(currentUser.following_count || 0)}</strong> {t("following")}</span>
-                    <span><strong style={{ color: "var(--ui-text)", fontFamily: "var(--font-sans)" }}>{Number(currentUser.followers_count || 0)}</strong> {t("followers")}</span>
-                    <span><strong style={{ color: "var(--ui-text)", fontFamily: "var(--font-sans)" }}>{Number(currentUser.posts_count || 0)}</strong> {t("posts")}</span>
+                  <div style={{ display: "flex", gap: "18px", flexWrap: "wrap", marginTop: "2px" }}>
+                    <ProfileStatItem value={Number(currentUser.following_count || 0)} label={t("following")} />
+                    <ProfileStatItem value={Number(currentUser.followers_count || 0)} label={t("followers")} />
+                    <ProfileStatItem value={Number(currentUser.posts_count || 0)} label={t("posts")} />
                   </div>
                 </div>
                 <div style={{ display: "flex", borderBottom: "1px solid var(--ui-border)" }}>
@@ -4235,6 +4327,11 @@ export default function TweetService() {
 
                 {settingsTab === "notifications" && (
                   <>
+                    {!notificationSettingsData && (
+                      <div style={{ fontSize: "13px", color: "var(--ui-muted)" }}>
+                        {t("loading")}
+                      </div>
+                    )}
                     <div style={{
                       border: "1px solid var(--ui-border)",
                       borderRadius: "16px",
@@ -4253,6 +4350,7 @@ export default function TweetService() {
                           <button
                             key={mode}
                             onClick={() => void handleNotificationModeChange(mode)}
+                            disabled={!notificationSettingsData || savingNotificationMode !== null}
                             style={{
                               width: "100%",
                               display: "flex",
@@ -4264,8 +4362,9 @@ export default function TweetService() {
                               border: "1px solid var(--ui-border-stronger)",
                               background: notificationMode === mode ? "var(--ui-surface-2)" : "transparent",
                               color: "var(--ui-text)",
-                              cursor: "pointer",
+                              cursor: !notificationSettingsData || savingNotificationMode !== null ? "not-allowed" : "pointer",
                               textAlign: "left",
+                              opacity: !notificationSettingsData || savingNotificationMode !== null ? 0.6 : 1,
                             }}
                           >
                             <span style={{ fontSize: "14px", fontWeight: 700 }}>{label}</span>
@@ -4325,6 +4424,7 @@ export default function TweetService() {
                                   checked={Boolean(account.enabled)}
                                   onChange={() => void handleNotificationAccountToggle(account.id, !account.enabled)}
                                   ariaLabel={`Toggle notifications for @${account.username}`}
+                                  disabled={!notificationSettingsData || Boolean(pendingNotificationAccounts[account.id]) || savingNotificationMode !== null}
                                 />
                               </div>
                             ))}

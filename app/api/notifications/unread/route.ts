@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
-import { toInt } from '@/lib/normalize'
+import { readUnreadNotificationCount } from '@/lib/notifications'
 
 export async function GET() {
   try {
@@ -10,13 +10,9 @@ export async function GET() {
       return NextResponse.json({ unread_count: 0 })
     }
 
-    const rows = await withDbRetry((db) => db`
-      SELECT COALESCE(unread_notifications_count, 0) as unread_count
-      FROM users
-      WHERE id = ${session.userId}
-    `)
+    const unreadCount = await withDbRetry((db) => readUnreadNotificationCount(db, session.userId, { reconcile: true }))
 
-    return NextResponse.json({ unread_count: toInt(rows[0]?.unread_count) })
+    return NextResponse.json({ unread_count: unreadCount })
   } catch (error) {
     console.error('Unread notifications fetch error:', error)
     return NextResponse.json({ error: 'Failed to fetch unread notifications' }, { status: 500 })

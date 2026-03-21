@@ -5,7 +5,7 @@
 
 @theme inline {
   --font-sans: var(--font-syne), 'Syne Fallback', sans-serif;
-  --font-sans-cyr: var(--font-manrope), 'Manrope', 'Arial', sans-serif;
+  --font-sans-cyr: var(--font-unbounded), 'Unbounded', 'Arial', sans-serif;
   --font-mono: 'DM Mono', 'DM Mono Fallback', monospace;
   --color-background: var(--ui-bg);
   --color-foreground: var(--ui-text);
@@ -70,6 +70,19 @@
 
   html[lang^='ru'] body {
     --font-sans: var(--font-sans-cyr);
+    text-rendering: optimizeLegibility;
+    font-kerning: normal;
+  }
+
+  html[lang^='ru'] button,
+  html[lang^='ru'] [role='button'] {
+    letter-spacing: -0.02em;
+  }
+
+  html[lang^='ru'] input,
+  html[lang^='ru'] textarea,
+  html[lang^='ru'] select {
+    letter-spacing: -0.01em;
   }
 
   html[data-theme='light'] {

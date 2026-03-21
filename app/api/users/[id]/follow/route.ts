@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
 import { createNotification, deleteFollowNotification } from '@/lib/notifications'
@@ -31,19 +31,24 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     `)
 
     const following = Boolean(rows[0]?.following)
-
-    await withDbRetry((db) =>
-      following
-        ? createNotification(db, {
-            recipientUserId: targetUserId,
-            actorUserId: session.userId,
-            type: 'follow',
-          })
-        : deleteFollowNotification(db, {
-            recipientUserId: targetUserId,
-            actorUserId: session.userId,
-          })
-    )
+    after(async () => {
+      try {
+        await withDbRetry((db) =>
+          following
+            ? createNotification(db, {
+                recipientUserId: targetUserId,
+                actorUserId: session.userId,
+                type: 'follow',
+              })
+            : deleteFollowNotification(db, {
+                recipientUserId: targetUserId,
+                actorUserId: session.userId,
+              })
+        )
+      } catch (notificationError) {
+        console.error('Follow notification error:', notificationError)
+      }
+    })
 
     return NextResponse.json({ following })
   } catch (error) {

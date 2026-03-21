@@ -1,8 +1,38 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
+import { toBool } from '@/lib/normalize'
 
 const VALID_MODES = new Set(['off', 'all', 'selected'])
+type Db = Parameters<Parameters<typeof withDbRetry>[0]>[0]
+
+async function readNotificationSettingsPayload(db: Db, userId: string) {
+  const [settingsRows, accountsRows] = await Promise.all([
+    db`
+      SELECT mode
+      FROM notification_settings
+      WHERE user_id = ${userId}
+    `,
+    db`
+      SELECT u.id, u.username, u.display_name, u.avatar_url, u.avatar_color, u.avatar_initials,
+             (nw.target_user_id IS NOT NULL) as enabled
+      FROM follows f
+      JOIN users u ON u.id = f.following_id
+      LEFT JOIN notification_watchlist nw
+        ON nw.user_id = ${userId} AND nw.target_user_id = u.id
+      WHERE f.follower_id = ${userId}
+      ORDER BY u.display_name ASC, u.username ASC
+    `,
+  ])
+
+  return {
+    mode: (settingsRows[0]?.mode as string | undefined) || 'all',
+    accounts: accountsRows.map((account) => ({
+      ...account,
+      enabled: toBool(account.enabled),
+    })),
+  }
+}
 
 export async function GET() {
   try {
@@ -11,28 +41,8 @@ export async function GET() {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const [settingsRows, accounts] = await Promise.all([
-      withDbRetry((db) => db`
-        SELECT mode
-        FROM notification_settings
-        WHERE user_id = ${session.userId}
-      `),
-      withDbRetry((db) => db`
-        SELECT u.id, u.username, u.display_name, u.avatar_url, u.avatar_color, u.avatar_initials,
-               (nw.target_user_id IS NOT NULL) as enabled
-        FROM follows f
-        JOIN users u ON u.id = f.following_id
-        LEFT JOIN notification_watchlist nw
-          ON nw.user_id = ${session.userId} AND nw.target_user_id = u.id
-        WHERE f.follower_id = ${session.userId}
-        ORDER BY u.display_name ASC, u.username ASC
-      `),
-    ])
-
-    return NextResponse.json({
-      mode: (settingsRows[0]?.mode as string | undefined) || 'all',
-      accounts,
-    })
+    const payload = await withDbRetry((db) => readNotificationSettingsPayload(db, session.userId))
+    return NextResponse.json(payload)
   } catch (error) {
     console.error('Notifications settings fetch error:', error)
     return NextResponse.json({ error: 'Failed to fetch notification settings' }, { status: 500 })
@@ -58,7 +68,8 @@ export async function PUT(request: NextRequest) {
         [session.userId, mode],
       ))
 
-      return NextResponse.json({ success: true, mode })
+      const payload = await withDbRetry((db) => readNotificationSettingsPayload(db, session.userId))
+      return NextResponse.json({ success: true, ...payload })
     }
 
     if (typeof targetUserId !== 'string' || typeof enabled !== 'boolean') {
@@ -88,7 +99,8 @@ export async function PUT(request: NextRequest) {
       ))
     }
 
-    return NextResponse.json({ success: true })
+    const payload = await withDbRetry((db) => readNotificationSettingsPayload(db, session.userId))
+    return NextResponse.json({ success: true, ...payload })
   } catch (error) {
     console.error('Notifications settings update error:', error)
     return NextResponse.json({ error: 'Failed to update notification settings' }, { status: 500 })

@@ -12,9 +12,9 @@ const globalForDb = globalThis as typeof globalThis & {
 
 const createClient = () => postgres(connectionString, {
   ssl: 'require',
-  // Keep each route-level client small but capable of handling a few
-  // parallel subqueries/transactions when needed.
-  max: 3,
+  // Session pooler is sensitive to too many concurrent clients from Next routes.
+  // A single connection per short-lived client is enough for our request pattern.
+  max: 1,
   idle_timeout: 5,
   connect_timeout: 5,
   max_lifetime: 60,

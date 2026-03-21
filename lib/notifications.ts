@@ -1,5 +1,5 @@
 import postgres from 'postgres'
-import { toBool } from '@/lib/normalize'
+import { toBool, toInt } from '@/lib/normalize'
 
 type Db = ReturnType<typeof postgres>
 
@@ -17,6 +17,47 @@ async function adjustUnreadCount(db: Db, userId: string, delta: number) {
     SET unread_notifications_count = GREATEST(COALESCE(unread_notifications_count, 0) + ${delta}, 0)
     WHERE id = ${userId}
   `
+}
+
+export async function readUnreadNotificationCount(
+  db: Db,
+  userId: string,
+  options: { reconcile?: boolean } = {},
+) {
+  if (!userId) {
+    return 0
+  }
+
+  const rows = await db`
+    SELECT
+      COALESCE(u.unread_notifications_count, 0) as cached_count,
+      COALESCE((
+        SELECT COUNT(*)::int
+        FROM notifications n
+        WHERE n.recipient_user_id = ${userId}
+          AND n.read_at IS NULL
+      ), 0) as actual_count
+    FROM users u
+    WHERE u.id = ${userId}
+    LIMIT 1
+  `
+
+  if (rows.length === 0) {
+    return 0
+  }
+
+  const cachedCount = toInt(rows[0]?.cached_count)
+  const actualCount = toInt(rows[0]?.actual_count)
+
+  if (options.reconcile && cachedCount !== actualCount) {
+    await db`
+      UPDATE users
+      SET unread_notifications_count = ${actualCount}
+      WHERE id = ${userId}
+    `
+  }
+
+  return actualCount
 }
 
 export function extractMentionUsernames(content: string) {

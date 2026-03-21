@@ -142,8 +142,26 @@
   size-adjust: 103.19%;
 }
 
+@font-face {
+  font-family: 'Unbounded';
+  font-style: normal;
+  font-weight: 300 900;
+  font-display: swap;
+  src: url('./fonts/unbounded-variable.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'Unbounded Fallback';
+  src: local('Arial');
+  ascent-override: 92%;
+  descent-override: 24%;
+  line-gap-override: 0%;
+  size-adjust: 98%;
+}
+
 :root {
   --font-syne: 'Syne', 'Syne Fallback';
   --font-dm-mono: 'DM Mono', 'DM Mono Fallback';
   --font-manrope: 'Manrope', 'Manrope Fallback';
+  --font-unbounded: 'Unbounded', 'Unbounded Fallback';
 }
