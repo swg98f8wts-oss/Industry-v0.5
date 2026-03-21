@@ -17,15 +17,19 @@ type ImplicitAuthorSignalRow = {
   last_interacted_at: string | null
 }
 
-type TagAffinityRow = {
-  tag: string
-  affinity_score: number | string
+type TagSourceRow = {
+  post_id: string
+  base_weight: number
+  created_at: string
 }
 
 const INTEREST_PROFILE_LOOKBACK_DAYS = 30
 const RECENT_INTEREST_BOOST_DAYS = 7
 const INTEREST_PROFILE_TAG_LIMIT = 8
-const INTEREST_PROFILE_DEEP_EVENT_LIMIT = 80
+const INTEREST_PROFILE_TAG_LIKE_LIMIT = 25
+const INTEREST_PROFILE_TAG_COMMENT_LIMIT = 15
+const INTEREST_PROFILE_TAG_REPOST_LIMIT = 15
+const INTEREST_PROFILE_TAG_BOOKMARK_LIMIT = 20
 
 function subtractDays(timestamp: string, days: number) {
   const date = new Date(timestamp)
@@ -72,12 +76,18 @@ async function loadImplicitAuthorSignals(
   db: Db,
   {
     userId,
+    authorIds,
     snapshotAt,
   }: {
     userId: string
+    authorIds: string[]
     snapshotAt: string
   },
 ) {
+  if (authorIds.length === 0) {
+    return []
+  }
+
   const lookbackStart = subtractDays(snapshotAt, INTEREST_PROFILE_LOOKBACK_DAYS)
   const rows = await db<ImplicitAuthorSignalRow[]>`
     SELECT p.user_id as author_id,
@@ -94,7 +104,7 @@ async function loadImplicitAuthorSignals(
     WHERE pe.user_id = ${userId}
       AND pe.created_at >= ${lookbackStart}
       AND pe.created_at <= ${snapshotAt}
-      AND p.user_id <> ${userId}
+      AND p.user_id IN ${db(authorIds)}
       AND pe.event_type IN ${db([
         'impression',
         'view_2s',
@@ -122,7 +132,7 @@ async function loadImplicitAuthorSignals(
   }))
 }
 
-async function loadTagAffinityScores(
+async function loadRecentTagSourceRows(
   db: Db,
   {
     userId,
@@ -133,44 +143,108 @@ async function loadTagAffinityScores(
   },
 ) {
   const lookbackStart = subtractDays(snapshotAt, INTEREST_PROFILE_LOOKBACK_DAYS)
-  const recentBoostStart = subtractDays(snapshotAt, RECENT_INTEREST_BOOST_DAYS)
-  const rows = await db<TagAffinityRow[]>`
-    WITH recent_deep_events AS (
-      SELECT pe.post_id,
-             pe.event_type,
-             pe.created_at
-      FROM post_events pe
-      WHERE pe.user_id = ${userId}
-        AND pe.created_at >= ${lookbackStart}
-        AND pe.created_at <= ${snapshotAt}
-        AND pe.event_type IN ${db(['view_5s', 'open_post', 'open_comments'])}
-      ORDER BY pe.created_at DESC
-      LIMIT ${INTEREST_PROFILE_DEEP_EVENT_LIMIT}
+  return db<TagSourceRow[]>`
+    WITH recent_likes AS (
+      SELECT post_id, created_at
+      FROM likes
+      WHERE user_id = ${userId}
+        AND created_at >= ${lookbackStart}
+        AND created_at <= ${snapshotAt}
+      ORDER BY created_at DESC
+      LIMIT ${INTEREST_PROFILE_TAG_LIKE_LIMIT}
+    ),
+    recent_comments AS (
+      SELECT post_id, created_at
+      FROM comments
+      WHERE user_id = ${userId}
+        AND created_at >= ${lookbackStart}
+        AND created_at <= ${snapshotAt}
+      ORDER BY created_at DESC
+      LIMIT ${INTEREST_PROFILE_TAG_COMMENT_LIMIT}
+    ),
+    recent_reposts AS (
+      SELECT post_id, created_at
+      FROM reposts
+      WHERE user_id = ${userId}
+        AND created_at >= ${lookbackStart}
+        AND created_at <= ${snapshotAt}
+      ORDER BY created_at DESC
+      LIMIT ${INTEREST_PROFILE_TAG_REPOST_LIMIT}
+    ),
+    recent_bookmarks AS (
+      SELECT post_id, created_at
+      FROM bookmarks
+      WHERE user_id = ${userId}
+        AND created_at >= ${lookbackStart}
+        AND created_at <= ${snapshotAt}
+      ORDER BY created_at DESC
+      LIMIT ${INTEREST_PROFILE_TAG_BOOKMARK_LIMIT}
     )
-    SELECT pt.tag,
-           SUM(
-             CASE recent_deep_events.event_type
-               WHEN 'view_5s' THEN 1.8
-               WHEN 'open_post' THEN 2.1
-               WHEN 'open_comments' THEN 3.2
-               ELSE 0
-             END *
-             CASE
-               WHEN recent_deep_events.created_at >= ${recentBoostStart} THEN 1.2
-               ELSE 1
-             END
-           ) as affinity_score
-    FROM recent_deep_events
-    JOIN post_tags pt ON pt.post_id = recent_deep_events.post_id
-    GROUP BY pt.tag
-    ORDER BY affinity_score DESC, pt.tag ASC
-    LIMIT ${INTEREST_PROFILE_TAG_LIMIT}
+    SELECT post_id, 1.8::float8 as base_weight, created_at
+    FROM recent_likes
+
+    UNION ALL
+
+    SELECT post_id, 3.2::float8 as base_weight, created_at
+    FROM recent_comments
+
+    UNION ALL
+
+    SELECT post_id, 2.6::float8 as base_weight, created_at
+    FROM recent_reposts
+
+    UNION ALL
+
+    SELECT post_id, 3.6::float8 as base_weight, created_at
+    FROM recent_bookmarks
+  `
+}
+
+async function loadTagAffinityScores(
+  db: Db,
+  tagSourceRows: TagSourceRow[],
+  snapshotAt: string,
+) {
+  if (tagSourceRows.length === 0) {
+    return [] as Array<{ tag: string; score: number }>
+  }
+
+  const recentBoostStart = subtractDays(snapshotAt, RECENT_INTEREST_BOOST_DAYS)
+  const postIds = [...new Set(tagSourceRows.map((row) => row.post_id))]
+  const tagRows = await db<{ post_id: string; tag: string }[]>`
+    SELECT post_id, tag
+    FROM post_tags
+    WHERE post_id IN ${db(postIds)}
+    ORDER BY tag ASC
   `
 
-  return rows.map((row) => ({
-    tag: row.tag,
-    score: roundScore(toInt(row.affinity_score)),
-  }))
+  const tagsByPostId = new Map<string, string[]>()
+  for (const row of tagRows) {
+    const existing = tagsByPostId.get(row.post_id) ?? []
+    existing.push(row.tag)
+    tagsByPostId.set(row.post_id, existing)
+  }
+
+  const scores = new Map<string, number>()
+  for (const row of tagSourceRows) {
+    const tags = tagsByPostId.get(row.post_id) ?? []
+    const recencyWeight = row.created_at >= recentBoostStart ? 1.2 : 1
+
+    for (const tag of tags) {
+      scores.set(tag, (scores.get(tag) ?? 0) + row.base_weight * recencyWeight)
+    }
+  }
+
+  return [...scores.entries()]
+    .map(([tag, score]) => ({ tag, score: roundScore(score) }))
+    .sort((left, right) => {
+      if (left.score !== right.score) {
+        return right.score - left.score
+      }
+
+      return left.tag.localeCompare(right.tag)
+    })
+    .slice(0, INTEREST_PROFILE_TAG_LIMIT)
 }
 
 export interface ViewerInterestProfile {
@@ -180,27 +254,51 @@ export interface ViewerInterestProfile {
   topTags: string[]
 }
 
-export function createEmptyViewerInterestProfile(): ViewerInterestProfile {
+export interface ViewerAuthorInterestProfile {
+  implicitAuthorSignals: Map<string, ViewerImplicitAuthorSignals>
+  authorInterestScores: Map<string, number>
+}
+
+export interface ViewerTagInterestProfile {
+  tagAffinityScores: Map<string, number>
+  topTags: string[]
+}
+
+export function createEmptyViewerAuthorInterestProfile(): ViewerAuthorInterestProfile {
   return {
     implicitAuthorSignals: new Map<string, ViewerImplicitAuthorSignals>(),
     authorInterestScores: new Map<string, number>(),
+  }
+}
+
+export function createEmptyViewerTagInterestProfile(): ViewerTagInterestProfile {
+  return {
     tagAffinityScores: new Map<string, number>(),
     topTags: [],
   }
 }
 
-export async function loadViewerInterestProfile(
+export function createEmptyViewerInterestProfile(): ViewerInterestProfile {
+  return {
+    ...createEmptyViewerAuthorInterestProfile(),
+    ...createEmptyViewerTagInterestProfile(),
+  }
+}
+
+export async function loadViewerAuthorInterestProfile(
   db: Db,
   {
     userId,
+    authorIds = [],
     snapshotAt,
   }: {
     userId: string | null
+    authorIds?: string[]
     snapshotAt: string
   },
 ) {
   if (!userId) {
-    return createEmptyViewerInterestProfile()
+    return createEmptyViewerAuthorInterestProfile()
   }
 
   let implicitRows: Array<{
@@ -208,18 +306,11 @@ export async function loadViewerInterestProfile(
     signals: ViewerImplicitAuthorSignals
     lastInteractedAt: string | null
   }> = []
-  let tagRows: Array<{ tag: string; score: number }> = []
 
   try {
-    implicitRows = await loadImplicitAuthorSignals(db, { userId, snapshotAt })
+    implicitRows = await loadImplicitAuthorSignals(db, { userId, authorIds, snapshotAt })
   } catch (error) {
     console.error('For You implicit author profile load error:', error)
-  }
-
-  try {
-    tagRows = await loadTagAffinityScores(db, { userId, snapshotAt })
-  } catch (error) {
-    console.error('For You tag affinity load error:', error)
   }
 
   const implicitAuthorSignals = new Map<string, ViewerImplicitAuthorSignals>()
@@ -243,15 +334,80 @@ export async function loadViewerInterestProfile(
     }
   }
 
+  return {
+    implicitAuthorSignals,
+    authorInterestScores,
+  }
+}
+
+export async function loadViewerTagInterestProfile(
+  db: Db,
+  {
+    userId,
+    snapshotAt,
+  }: {
+    userId: string | null
+    snapshotAt: string
+  },
+) {
+  if (!userId) {
+    return createEmptyViewerTagInterestProfile()
+  }
+
+  let tagSourceRows: TagSourceRow[] = []
+  let tagRows: Array<{ tag: string; score: number }> = []
+
+  try {
+    tagSourceRows = await loadRecentTagSourceRows(db, { userId, snapshotAt })
+  } catch (error) {
+    console.error('For You tag source load error:', error)
+  }
+
+  try {
+    tagRows = await loadTagAffinityScores(db, tagSourceRows, snapshotAt)
+  } catch (error) {
+    console.error('For You tag affinity load error:', error)
+  }
+
   const tagAffinityScores = new Map<string, number>()
   for (const row of tagRows) {
     tagAffinityScores.set(row.tag, row.score)
   }
 
   return {
-    implicitAuthorSignals,
-    authorInterestScores,
     tagAffinityScores,
     topTags: tagRows.map((row) => row.tag),
+  }
+}
+
+export async function loadViewerInterestProfile(
+  db: Db,
+  {
+    userId,
+    authorIds = [],
+    snapshotAt,
+  }: {
+    userId: string | null
+    authorIds?: string[]
+    snapshotAt: string
+  },
+) {
+  if (!userId) {
+    return createEmptyViewerInterestProfile()
+  }
+
+  const authorProfile = await loadViewerAuthorInterestProfile(db, {
+    userId,
+    authorIds,
+    snapshotAt,
+  })
+  const tagProfile = await loadViewerTagInterestProfile(db, {
+    userId,
+    snapshotAt,
+  })
+
+  return {
+    ...authorProfile,
+    ...tagProfile,
   }
 }

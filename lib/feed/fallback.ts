@@ -1,11 +1,15 @@
 import postgres from 'postgres'
+import { withDbRetry } from '@/lib/db'
 import { toInt } from '@/lib/normalize'
 import { encodeForYouCursor } from '@/lib/feed/cursor'
 import { diversifyRankedCandidates } from '@/lib/feed/diversify'
 import { createEmptyViewerImplicitAuthorSignals } from '@/lib/feed/implicit-signals'
 import {
+  createEmptyViewerAuthorInterestProfile,
   createEmptyViewerInterestProfile,
-  loadViewerInterestProfile,
+  createEmptyViewerTagInterestProfile,
+  loadViewerAuthorInterestProfile,
+  loadViewerTagInterestProfile,
 } from '@/lib/feed/interest-profile'
 import {
   compareRankedFeedCandidates,
@@ -523,24 +527,46 @@ export async function loadForYouFallbackPage(
   logForYouTiming('recent-pool-and-followed', recentPoolStartedAt)
 
   const followedAuthorIds = new Set(followedRows.map((row) => row.following_id))
+  const candidateAuthorIds = [...new Set(rows.map((row) => row.user_id))]
+  const candidatePostIds = rows.map((row) => row.id)
   let viewerInterestProfile = createEmptyViewerInterestProfile()
   if (userId) {
     const interestProfileStartedAt = Date.now()
-    viewerInterestProfile = await runOptionalFeedQuery(
-      'interest profile',
-      createEmptyViewerInterestProfile(),
-      () => loadViewerInterestProfile(db, {
-        userId,
-        snapshotAt,
-      }),
-      INTEREST_PROFILE_TIMEOUT_MS,
-    )
+    const [authorInterestProfile, tagInterestProfile] = await Promise.all([
+      runOptionalFeedQuery(
+        'author interest profile',
+        createEmptyViewerAuthorInterestProfile(),
+        () => withDbRetry(
+          (freshDb) => loadViewerAuthorInterestProfile(freshDb, {
+            userId,
+            authorIds: candidateAuthorIds,
+            snapshotAt,
+          }),
+          { attempts: 1 },
+        ),
+        INTEREST_PROFILE_TIMEOUT_MS,
+      ),
+      runOptionalFeedQuery(
+        'tag interest profile',
+        createEmptyViewerTagInterestProfile(),
+        () => withDbRetry(
+          (freshDb) => loadViewerTagInterestProfile(freshDb, {
+            userId,
+            snapshotAt,
+          }),
+          { attempts: 1 },
+        ),
+        INTEREST_PROFILE_TIMEOUT_MS,
+      ),
+    ])
+    viewerInterestProfile = {
+      ...authorInterestProfile,
+      ...tagInterestProfile,
+    }
     logForYouTiming('interest-profile', interestProfileStartedAt)
   }
 
   const topInterestTagSet = new Set(viewerInterestProfile.topTags)
-  const candidateAuthorIds = [...new Set(rows.map((row) => row.user_id))]
-  const candidatePostIds = rows.map((row) => row.id)
   const explicitSignalsStartedAt = Date.now()
   const candidateTagsStartedAt = Date.now()
   const secondDegreeStartedAt = Date.now()
@@ -553,29 +579,36 @@ export async function loadForYouFallbackPage(
       ? runOptionalFeedQuery(
           'explicit author signals',
           new Map<string, ReturnType<typeof createEmptyViewerAuthorSignals>>(),
-          () =>
-            loadExplicitAuthorSignalsByRecentPool(db, {
+          () => withDbRetry(
+            (freshDb) => loadExplicitAuthorSignalsByRecentPool(freshDb, {
               userId,
               authorIds: candidateAuthorIds,
             }),
+            { attempts: 1 },
+          ),
         )
       : Promise.resolve(new Map<string, ReturnType<typeof createEmptyViewerAuthorSignals>>()),
     topInterestTagSet.size > 0
       ? runOptionalFeedQuery(
           'candidate tags',
           new Map<string, string[]>(),
-          () => loadCandidateTags(db, candidatePostIds),
+          () => withDbRetry(
+            (freshDb) => loadCandidateTags(freshDb, candidatePostIds),
+            { attempts: 1 },
+          ),
         )
       : Promise.resolve(new Map<string, string[]>()),
     userId && followedAuthorIds.size > 0
       ? runOptionalFeedQuery(
           'second-degree social',
           new Map<string, ViewerSecondDegreeSignals>(),
-          () =>
-            loadSecondDegreeSocialProof(db, {
+          () => withDbRetry(
+            (freshDb) => loadSecondDegreeSocialProof(freshDb, {
               followedUserIds: [...followedAuthorIds],
               postIds: candidatePostIds,
             }),
+            { attempts: 1 },
+          ),
         )
       : Promise.resolve(new Map<string, ViewerSecondDegreeSignals>()),
   ])
