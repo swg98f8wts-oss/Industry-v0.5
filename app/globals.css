@@ -72,6 +72,7 @@
     --font-sans: var(--font-sans-cyr);
     text-rendering: optimizeLegibility;
     font-kerning: normal;
+    font-synthesis: none;
   }
 
   html[lang^='ru'] button,
