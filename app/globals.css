@@ -5,7 +5,8 @@
 
 @theme inline {
   --font-sans: var(--font-syne), 'Syne Fallback', sans-serif;
-  --font-sans-cyr: var(--font-unbounded), 'Unbounded', 'Arial', sans-serif;
+  --font-sans-cyr: var(--font-unbounded-text), 'Unbounded Fallback', 'Arial', sans-serif;
+  --font-sans-cyr-display: var(--font-unbounded-display), 'Unbounded Fallback', 'Arial', sans-serif;
   --font-mono: 'DM Mono', 'DM Mono Fallback', monospace;
   --color-background: var(--ui-bg);
   --color-foreground: var(--ui-text);
@@ -73,6 +74,14 @@
     text-rendering: optimizeLegibility;
     font-kerning: normal;
     font-synthesis: none;
+  }
+
+  html[lang^='ru'] [data-ru-font='display'] {
+    --font-sans: var(--font-sans-cyr-display);
+  }
+
+  html[lang^='ru'] [data-ru-font='text'] {
+    --font-sans: var(--font-sans-cyr);
   }
 
   html[lang^='ru'] button,

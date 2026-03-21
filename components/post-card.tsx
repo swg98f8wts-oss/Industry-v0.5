@@ -201,9 +201,11 @@ export default function PostCard({
   return (
     <div
       ref={cardRef}
+      data-ru-font="text"
       style={{
         borderBottom: "1px solid var(--ui-border)",
         cursor: "pointer",
+        fontFamily: "var(--font-sans)",
         animation: isNew ? "popIn 0.5s cubic-bezier(0.34,1.56,0.64,1)" : undefined,
       }}
       onClick={() => {

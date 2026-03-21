@@ -143,7 +143,7 @@
 }
 
 @font-face {
-  font-family: 'Unbounded';
+  font-family: 'Unbounded Display';
   font-style: normal;
   font-weight: 400;
   font-display: swap;
@@ -151,7 +151,7 @@
 }
 
 @font-face {
-  font-family: 'Unbounded';
+  font-family: 'Unbounded Display';
   font-style: normal;
   font-weight: 500;
   font-display: swap;
@@ -159,7 +159,7 @@
 }
 
 @font-face {
-  font-family: 'Unbounded';
+  font-family: 'Unbounded Display';
   font-style: normal;
   font-weight: 600;
   font-display: swap;
@@ -167,7 +167,7 @@
 }
 
 @font-face {
-  font-family: 'Unbounded';
+  font-family: 'Unbounded Display';
   font-style: normal;
   font-weight: 700;
   font-display: swap;
@@ -175,7 +175,7 @@
 }
 
 @font-face {
-  font-family: 'Unbounded';
+  font-family: 'Unbounded Display';
   font-style: normal;
   font-weight: 800;
   font-display: swap;
@@ -183,11 +183,59 @@
 }
 
 @font-face {
-  font-family: 'Unbounded';
+  font-family: 'Unbounded Display';
   font-style: normal;
   font-weight: 900;
   font-display: swap;
   src: url('./fonts/Unbounded-ExtraBold.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'Unbounded Text';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('./fonts/Unbounded-Regular.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'Unbounded Text';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('./fonts/Unbounded-Regular.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'Unbounded Text';
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url('./fonts/Unbounded-Medium.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'Unbounded Text';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('./fonts/Unbounded-Medium.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'Unbounded Text';
+  font-style: normal;
+  font-weight: 800;
+  font-display: swap;
+  src: url('./fonts/Unbounded-SemiBold.ttf') format('truetype');
+}
+
+@font-face {
+  font-family: 'Unbounded Text';
+  font-style: normal;
+  font-weight: 900;
+  font-display: swap;
+  src: url('./fonts/Unbounded-Bold.ttf') format('truetype');
 }
 
 @font-face {
@@ -203,5 +251,7 @@
   --font-syne: 'Syne', 'Syne Fallback';
   --font-dm-mono: 'DM Mono', 'DM Mono Fallback';
   --font-manrope: 'Manrope', 'Manrope Fallback';
-  --font-unbounded: 'Unbounded', 'Unbounded Fallback';
+  --font-unbounded: 'Unbounded Text', 'Unbounded Fallback';
+  --font-unbounded-text: 'Unbounded Text', 'Unbounded Fallback';
+  --font-unbounded-display: 'Unbounded Display', 'Unbounded Fallback';
 }

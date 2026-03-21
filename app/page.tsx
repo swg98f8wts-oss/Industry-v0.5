@@ -1157,7 +1157,12 @@ function UserProfileModal({
               </button>
             )}
           </div>
-          <div style={{ fontSize: "19px", fontWeight: 800, letterSpacing: "-0.4px" }}>{user.display_name}</div>
+          <div
+            data-ru-font="display"
+            style={{ fontFamily: "var(--font-sans)", fontSize: "19px", fontWeight: 800, letterSpacing: "-0.4px" }}
+          >
+            {user.display_name}
+          </div>
           <div style={{ fontSize: "13px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)", margin: "2px 0 8px" }}>
             @{user.username}
           </div>
@@ -3283,10 +3288,15 @@ export default function TweetService() {
                 padding: "0 20px",
               }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "12px", padding: "14px 0" }}>
-                  <div style={{ flex: 1, fontSize: "17px", fontWeight: 800, letterSpacing: "-0.5px", textAlign: "center" }}>{t("search")}</div>
+                  <div
+                    data-ru-font="display"
+                    style={{ flex: 1, fontFamily: "var(--font-sans)", fontSize: "17px", fontWeight: 800, letterSpacing: "-0.5px", textAlign: "center" }}
+                  >
+                    {t("search")}
+                  </div>
                 </div>
               </div>
-              <div style={{ padding: "16px 20px" }}>
+              <div data-ru-font="display" style={{ padding: "16px 20px", fontFamily: "var(--font-sans)" }}>
                 <div style={{
                   display: "flex", alignItems: "center", gap: "10px",
                   background: "var(--ui-surface)", borderRadius: "100px",
@@ -3571,7 +3581,12 @@ export default function TweetService() {
                 padding: "0 20px",
               }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "12px", padding: "14px 0" }}>
-                  <div style={{ flex: 1, fontSize: "17px", fontWeight: 800, letterSpacing: "-0.5px", textAlign: "center" }}>{t("newPost")}</div>
+                  <div
+                    data-ru-font="display"
+                    style={{ flex: 1, fontFamily: "var(--font-sans)", fontSize: "17px", fontWeight: 800, letterSpacing: "-0.5px", textAlign: "center" }}
+                  >
+                    {t("newPost")}
+                  </div>
                 </div>
               </div>
               <div style={{ padding: "20px" }}>
@@ -3884,7 +3899,12 @@ export default function TweetService() {
                 padding: "0 20px",
               }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "12px", padding: "14px 0" }}>
-                  <div style={{ flex: 1, fontSize: "17px", fontWeight: 800, letterSpacing: "-0.5px", textAlign: "center" }}>{t("likes")}</div>
+                  <div
+                    data-ru-font="display"
+                    style={{ flex: 1, fontFamily: "var(--font-sans)", fontSize: "17px", fontWeight: 800, letterSpacing: "-0.5px", textAlign: "center" }}
+                  >
+                    {t("likes")}
+                  </div>
                 </div>
               </div>
               <div>
@@ -4061,7 +4081,12 @@ export default function TweetService() {
                 padding: "0 20px",
               }}>
                 <div style={{ display: "flex", alignItems: "center", gap: "12px", padding: "14px 0" }}>
-                  <div style={{ flex: 1, fontSize: "17px", fontWeight: 800, letterSpacing: "-0.5px", textAlign: "center" }}>{t("profile")}</div>
+                  <div
+                    data-ru-font="display"
+                    style={{ flex: 1, fontFamily: "var(--font-sans)", fontSize: "17px", fontWeight: 800, letterSpacing: "-0.5px", textAlign: "center" }}
+                  >
+                    {t("profile")}
+                  </div>
                 </div>
               </div>
               <div>
@@ -4136,7 +4161,12 @@ export default function TweetService() {
                       </button>
                     </div>
                   </div>
-                  <div style={{ fontSize: "19px", fontWeight: 800, letterSpacing: "-0.4px" }}>{currentUser.display_name}</div>
+                  <div
+                    data-ru-font="display"
+                    style={{ fontFamily: "var(--font-sans)", fontSize: "19px", fontWeight: 800, letterSpacing: "-0.4px" }}
+                  >
+                    {currentUser.display_name}
+                  </div>
                   <div style={{ fontSize: "13px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)", margin: "2px 0 8px" }}>
                     @{currentUser.username}
                   </div>
