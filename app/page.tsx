@@ -111,26 +111,37 @@ function ProfileStatItem({
       style={{
         display: "inline-flex",
         alignItems: "baseline",
-        gap: "6px",
+        gap: "5px",
         fontFamily: "var(--font-sans)",
-        fontSize: "14px",
-        letterSpacing: "-0.03em",
+        fontSize: "15px",
+        lineHeight: 1.05,
+        letterSpacing: "-0.035em",
         color: "var(--ui-muted)",
         whiteSpace: "nowrap",
       }}
     >
       <strong
         style={{
+          fontFamily: "inherit",
           color: "var(--ui-text)",
-          fontSize: "18px",
-          fontWeight: 800,
-          lineHeight: 1,
-          letterSpacing: "-0.04em",
+          fontSize: "16px",
+          fontWeight: 760,
+          lineHeight: 1.05,
+          letterSpacing: "-0.035em",
         }}
       >
         {value}
       </strong>
-      <span style={{ fontWeight: 600 }}>{label}</span>
+      <span
+        style={{
+          fontFamily: "inherit",
+          fontSize: "15px",
+          fontWeight: 650,
+          letterSpacing: "-0.03em",
+        }}
+      >
+        {label}
+      </span>
     </span>
   )
 }
@@ -2775,6 +2786,11 @@ export default function TweetService() {
   const handleLogout = async () => {
     const res = await fetch("/api/auth/logout", { method: "POST" })
     if (!res.ok) return
+    await mutate(
+      (key) => typeof key === "string" && key.startsWith("/api/"),
+      undefined,
+      { revalidate: false },
+    )
     setPage("home")
     setQuoteTarget(null)
     setCommentsTarget(null)

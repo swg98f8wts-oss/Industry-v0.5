@@ -3,11 +3,13 @@ import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
 import { toInt } from '@/lib/normalize'
 
+const NO_STORE_HEADERS = { 'Cache-Control': 'no-store, max-age=0, must-revalidate' }
+
 export async function GET() {
   try {
     const session = await getSession()
     if (!session) {
-      return NextResponse.json({ user: null })
+      return NextResponse.json({ user: null }, { headers: NO_STORE_HEADERS })
     }
 
     const rows = await withDbRetry((db) => db`
@@ -20,7 +22,7 @@ export async function GET() {
     `)
 
     if (rows.length === 0) {
-      return NextResponse.json({ user: null })
+      return NextResponse.json({ user: null }, { headers: NO_STORE_HEADERS })
     }
 
     const user = rows[0]
@@ -31,9 +33,9 @@ export async function GET() {
         followers_count: toInt(user.followers_count),
         posts_count: toInt(user.posts_count),
       },
-    })
+    }, { headers: NO_STORE_HEADERS })
   } catch (error) {
     console.error('Auth me error:', error)
-    return NextResponse.json({ error: 'Failed to get user' }, { status: 500 })
+    return NextResponse.json({ error: 'Failed to get user' }, { status: 500, headers: NO_STORE_HEADERS })
   }
 }

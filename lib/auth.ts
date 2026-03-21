@@ -5,6 +5,32 @@ import { getAuthSecret } from './auth-secret'
 
 const SESSION_COOKIE = 'session_token'
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30
+const AUTH_COOKIE_NAMES = [
+  'authjs.session-token',
+  '__Secure-authjs.session-token',
+  'next-auth.session-token',
+  '__Secure-next-auth.session-token',
+  'authjs.csrf-token',
+  '__Secure-authjs.csrf-token',
+  'next-auth.csrf-token',
+  '__Secure-next-auth.csrf-token',
+  'authjs.callback-url',
+  '__Secure-authjs.callback-url',
+  'next-auth.callback-url',
+  '__Secure-next-auth.callback-url',
+  'authjs.pkce.code_verifier',
+  '__Secure-authjs.pkce.code_verifier',
+  'next-auth.pkce.code_verifier',
+  '__Secure-next-auth.pkce.code_verifier',
+  'authjs.state',
+  '__Secure-authjs.state',
+  'next-auth.state',
+  '__Secure-next-auth.state',
+  'authjs.nonce',
+  '__Secure-authjs.nonce',
+  'next-auth.nonce',
+  '__Secure-next-auth.nonce',
+]
 
 function signSessionPayload(payload: string, secret: string) {
   return crypto.createHmac('sha256', secret).update(payload).digest('base64url')
@@ -85,16 +111,17 @@ export async function setSession(userId: string) {
 
 export async function clearSession() {
   const cookieStore = await cookies()
-  cookieStore.delete(SESSION_COOKIE)
-  const authCookies = [
-    'authjs.session-token',
-    '__Secure-authjs.session-token',
-    'next-auth.session-token',
-    '__Secure-next-auth.session-token',
-    'authjs.csrf-token',
-    '__Secure-authjs.csrf-token',
-    'next-auth.csrf-token',
-    '__Secure-next-auth.csrf-token',
-  ]
-  authCookies.forEach((name) => cookieStore.delete(name))
+
+  const expireCookie = (name: string) => {
+    cookieStore.set(name, '', {
+      expires: new Date(0),
+      maxAge: 0,
+      path: '/',
+      sameSite: 'lax',
+      secure: name.startsWith('__Secure-') || process.env.NODE_ENV === 'production',
+    })
+  }
+
+  expireCookie(SESSION_COOKIE)
+  AUTH_COOKIE_NAMES.forEach(expireCookie)
 }
