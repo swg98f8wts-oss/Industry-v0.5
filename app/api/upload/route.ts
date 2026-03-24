@@ -1,6 +1,8 @@
-import { put } from '@vercel/blob'
 import { NextRequest, NextResponse } from 'next/server'
 import { getSession } from '@/lib/auth'
+import { type StorageScope, uploadUserScopedFile } from '@/lib/server/storage'
+
+const STORAGE_SCOPES: StorageScope[] = ['posts', 'avatars', 'banners']
 
 export async function POST(request: NextRequest) {
   try {
@@ -10,8 +12,8 @@ export async function POST(request: NextRequest) {
     const formData = await request.formData()
     const file = formData.get('file') as File
     const scope = formData.get('scope')
-    const safeScope = typeof scope === 'string' && ['posts', 'avatars', 'banners'].includes(scope)
-      ? scope
+    const safeScope: StorageScope = typeof scope === 'string' && STORAGE_SCOPES.includes(scope as StorageScope)
+      ? (scope as StorageScope)
       : 'posts'
 
     if (!file) {
@@ -29,11 +31,13 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'File too large. Max 5MB.' }, { status: 400 })
     }
 
-    const blob = await put(`${safeScope}/${session.userId}/${Date.now()}-${file.name}`, file, {
-      access: 'public',
+    const uploadedFile = await uploadUserScopedFile({
+      scope: safeScope,
+      userId: session.userId,
+      file,
     })
 
-    return NextResponse.json({ url: blob.url })
+    return NextResponse.json({ url: uploadedFile.url })
   } catch (error) {
     console.error('Upload error:', error)
     return NextResponse.json({ error: 'Upload failed' }, { status: 500 })

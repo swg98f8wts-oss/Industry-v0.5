@@ -27,6 +27,19 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         SELECT user_id
         FROM posts
         WHERE id = ${postId}
+      ),
+      updated_post AS (
+        UPDATE posts
+        SET likes_count = GREATEST(
+          COALESCE(likes_count, 0) + CASE
+            WHEN EXISTS (SELECT 1 FROM inserted) THEN 1
+            WHEN EXISTS (SELECT 1 FROM deleted) THEN -1
+            ELSE 0
+          END,
+          0
+        )
+        WHERE id = ${postId}
+        RETURNING 1
       )
       SELECT EXISTS (SELECT 1 FROM inserted) as liked,
              (SELECT user_id FROM post_owner) as post_owner_id

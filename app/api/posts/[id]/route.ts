@@ -19,6 +19,7 @@ async function getPostById(postId: string, userId: string | null) {
     return db`
       WITH target_post AS (
         SELECT p.id, p.content, p.image_url, p.quoted_post_id, p.is_repost, p.original_post_id, p.created_at,
+               p.likes_count, p.comments_count, p.reposts_count, p.bookmarks_count,
                u.id as user_id, u.username, u.display_name, u.avatar_url, u.avatar_color, u.avatar_initials,
                qp.id as quoted_id, qp.content as quoted_content, qp.image_url as quoted_image_url,
                qu.username as quoted_username, qu.display_name as quoted_display_name,
@@ -29,36 +30,12 @@ async function getPostById(postId: string, userId: string | null) {
         LEFT JOIN users qu ON qu.id = qp.user_id
         WHERE p.id = ${postId}
         LIMIT 1
-      ),
-      like_counts AS (
-        SELECT post_id, COUNT(*) as likes_count
-        FROM likes
-        WHERE post_id IN (SELECT id FROM target_post)
-        GROUP BY post_id
-      ),
-      comment_counts AS (
-        SELECT post_id, COUNT(*) as comments_count
-        FROM comments
-        WHERE post_id IN (SELECT id FROM target_post)
-        GROUP BY post_id
-      ),
-      repost_counts AS (
-        SELECT post_id, COUNT(*) as reposts_count
-        FROM reposts
-        WHERE post_id IN (SELECT id FROM target_post)
-        GROUP BY post_id
       )
       SELECT tp.*,
-             COALESCE(lc.likes_count, 0) as likes_count,
-             COALESCE(cc.comments_count, 0) as comments_count,
-             COALESCE(rc.reposts_count, 0) as reposts_count,
              ${userId ? db`(my_likes.post_id IS NOT NULL)` : db`false`} as liked,
              ${userId ? db`(my_reposts.post_id IS NOT NULL)` : db`false`} as reposted,
              ${userId ? db`(my_bookmarks.post_id IS NOT NULL)` : db`false`} as bookmarked
       FROM target_post tp
-      LEFT JOIN like_counts lc ON lc.post_id = tp.id
-      LEFT JOIN comment_counts cc ON cc.post_id = tp.id
-      LEFT JOIN repost_counts rc ON rc.post_id = tp.id
       ${userFlagJoins}
       LIMIT 1
     `

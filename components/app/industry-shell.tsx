@@ -547,8 +547,9 @@ function CommentsModal({
     setSubmitting(false)
     await mutate(
       `/api/posts/${post.id}/comments`,
-      (prev: { comments: Comment[] } | undefined) => ({
+      (prev: { comments: Comment[]; nextCursor?: string | null } | undefined) => ({
         comments: [...(prev?.comments || []), data.comment],
+        nextCursor: prev?.nextCursor ?? null,
       }),
       false
     )
@@ -563,8 +564,9 @@ function CommentsModal({
 
     await mutate(
       `/api/posts/${post.id}/comments`,
-      (prev: { comments: Comment[] } | undefined) => ({
+      (prev: { comments: Comment[]; nextCursor?: string | null } | undefined) => ({
         comments: (prev?.comments || []).filter((comment) => comment.id !== commentId),
+        nextCursor: prev?.nextCursor ?? null,
       }),
       false,
     )
@@ -577,7 +579,7 @@ function CommentsModal({
 
     await mutate(
       `/api/posts/${post.id}/comments`,
-      (prev: { comments: Comment[] } | undefined) => ({
+      (prev: { comments: Comment[]; nextCursor?: string | null } | undefined) => ({
         comments: (prev?.comments || []).map((comment) =>
           comment.id === commentId
             ? {
@@ -587,6 +589,7 @@ function CommentsModal({
               }
             : comment,
         ),
+        nextCursor: prev?.nextCursor ?? null,
       }),
       false,
     )

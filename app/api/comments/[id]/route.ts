@@ -38,8 +38,14 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
     `)
 
     await withDbRetry((db) => db`
-      DELETE FROM comments
-      WHERE id = ${commentId}
+      WITH deleted_comment AS (
+        DELETE FROM comments
+        WHERE id = ${commentId}
+        RETURNING post_id
+      )
+      UPDATE posts
+      SET comments_count = GREATEST(COALESCE(comments_count, 0) - 1, 0)
+      WHERE id IN (SELECT post_id FROM deleted_comment)
     `)
 
     for (const row of unreadRows) {

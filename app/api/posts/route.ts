@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withDbRetry, withIsolatedDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
 import { decodeForYouCursor } from '@/lib/feed/cursor'
-import { loadForYouFeedPage } from '@/lib/feed/for-you'
+import { loadServerForYouFeedPage } from '@/lib/server/feed'
+import { decodeCreatedAtCursor, encodeCreatedAtCursor } from '@/lib/server/pagination'
 import { normalizePostRows } from '@/lib/post-row'
 import { attachPollsToPosts, loadPollsByPostId } from '@/lib/post-polls'
 import { createMentionNotifications } from '@/lib/notifications'
@@ -18,34 +19,38 @@ export async function GET(request: NextRequest) {
     const profileUserId = searchParams.get('userId')
     const search = searchParams.get('search')
     const tag = (searchParams.get('tag') || '').trim().replace(/^#/, '').toLowerCase()
-    const decodedCursor = decodeForYouCursor(cursorParam)
+    const isRankedForYou = !tag && !search && !profileUserId && tab === 'for-you'
     const requestedLimit = Number(searchParams.get('limit') ?? '')
+    const defaultPageSize = isRankedForYou ? 15 : 50
+    const maxPageSize = isRankedForYou ? 20 : 50
     const pageSize =
       Number.isFinite(requestedLimit) && requestedLimit > 0
-        ? Math.min(Math.floor(requestedLimit), 20)
-        : 15
+        ? Math.min(Math.floor(requestedLimit), maxPageSize)
+        : defaultPageSize
+    const decodedForYouCursor = isRankedForYou ? decodeForYouCursor(cursorParam) : null
+    const decodedCollectionCursor = isRankedForYou ? null : decodeCreatedAtCursor(cursorParam)
 
-    if (cursorParam && !decodedCursor) {
+    if (cursorParam && !decodedForYouCursor && !decodedCollectionCursor) {
       return NextResponse.json({ error: 'Invalid cursor' }, { status: 400 })
     }
 
-    if (!tag && !search && !profileUserId && tab === 'for-you') {
-      const page = await withDbRetry((db) => loadForYouFeedPage(db, {
+    if (isRankedForYou) {
+      const page = await loadServerForYouFeedPage({
         userId,
-        cursor: decodedCursor,
+        cursor: decodedForYouCursor,
         pageSize,
-      }))
-      const postIds = page.posts.map((post) => post.id)
-      const pollsByPostId = await withIsolatedDbRetry((db) => loadPollsByPostId(db, postIds, userId))
-      const tagsByPostId = await withIsolatedDbRetry((db) => loadTagsByPostIds(db, postIds))
-
-      return NextResponse.json({
-        nextCursor: page.nextCursor,
-        posts: attachTagsToPosts(attachPollsToPosts(page.posts, pollsByPostId), tagsByPostId),
       })
+
+      return NextResponse.json(page)
     }
 
-    const posts = await withDbRetry(async (db) => {
+    const rows = await withDbRetry(async (db) => {
+      const cursorFilter = decodedCollectionCursor ? db`
+        AND (
+          p.created_at < ${decodedCollectionCursor.createdAt}
+          OR (p.created_at = ${decodedCollectionCursor.createdAt} AND p.id < ${decodedCollectionCursor.id})
+        )
+      ` : db``
       let whereClause = db``
       if (tag) {
         whereClause = db`
@@ -56,21 +61,35 @@ export async function GET(request: NextRequest) {
               WHERE pt.post_id = p.id
                 AND pt.tag = ${tag}
             )
+            ${cursorFilter}
         `
       } else if (search) {
         const q = `%${search}%`
         whereClause = db`
           WHERE p.content ILIKE ${q}
             AND p.is_repost = false
+            ${cursorFilter}
         `
       } else if (profileUserId) {
         whereClause = db`
-          WHERE p.user_id = ${profileUserId} AND p.is_repost = false
+          WHERE p.user_id = ${profileUserId}
+            AND p.is_repost = false
+            ${cursorFilter}
         `
       } else if (tab === 'following' && userId) {
         whereClause = db`
-          WHERE p.user_id IN (SELECT following_id FROM follows WHERE follower_id = ${userId})
-             OR p.user_id = ${userId}
+          WHERE (
+            p.user_id IN (SELECT following_id FROM follows WHERE follower_id = ${userId})
+            OR p.user_id = ${userId}
+          )
+            ${cursorFilter}
+        `
+      } else if (decodedCollectionCursor) {
+        whereClause = db`
+          WHERE (
+            p.created_at < ${decodedCollectionCursor.createdAt}
+            OR (p.created_at = ${decodedCollectionCursor.createdAt} AND p.id < ${decodedCollectionCursor.id})
+          )
         `
       }
 
@@ -89,9 +108,10 @@ export async function GET(request: NextRequest) {
         ) my_bookmarks ON my_bookmarks.post_id = fp.id
       ` : db``
 
-      const posts = await db`
+      return db`
         WITH feed_posts AS (
           SELECT p.id, p.content, p.image_url, p.quoted_post_id, p.is_repost, p.original_post_id, p.created_at,
+                 p.likes_count, p.comments_count, p.reposts_count, p.bookmarks_count,
                  u.id as user_id, u.username, u.display_name, u.avatar_url, u.avatar_color, u.avatar_initials,
                  qp.id as quoted_id, qp.content as quoted_content, qp.image_url as quoted_image_url,
                  qu.username as quoted_username, qu.display_name as quoted_display_name,
@@ -101,49 +121,37 @@ export async function GET(request: NextRequest) {
           LEFT JOIN posts qp ON qp.id = p.quoted_post_id
           LEFT JOIN users qu ON qu.id = qp.user_id
           ${whereClause}
-          ORDER BY p.created_at DESC
-          LIMIT 50
-        ),
-        like_counts AS (
-          SELECT post_id, COUNT(*) as likes_count
-          FROM likes
-          WHERE post_id IN (SELECT id FROM feed_posts)
-          GROUP BY post_id
-        ),
-        comment_counts AS (
-          SELECT post_id, COUNT(*) as comments_count
-          FROM comments
-          WHERE post_id IN (SELECT id FROM feed_posts)
-          GROUP BY post_id
-        ),
-        repost_counts AS (
-          SELECT post_id, COUNT(*) as reposts_count
-          FROM reposts
-          WHERE post_id IN (SELECT id FROM feed_posts)
-          GROUP BY post_id
+          ORDER BY p.created_at DESC, p.id DESC
+          LIMIT ${pageSize + 1}
         )
         SELECT fp.*,
-               COALESCE(lc.likes_count, 0) as likes_count,
-               COALESCE(cc.comments_count, 0) as comments_count,
-               COALESCE(rc.reposts_count, 0) as reposts_count,
                ${userId ? db`(my_likes.post_id IS NOT NULL)` : db`false`} as liked,
                ${userId ? db`(my_reposts.post_id IS NOT NULL)` : db`false`} as reposted,
                ${userId ? db`(my_bookmarks.post_id IS NOT NULL)` : db`false`} as bookmarked
         FROM feed_posts fp
-        LEFT JOIN like_counts lc ON lc.post_id = fp.id
-        LEFT JOIN comment_counts cc ON cc.post_id = fp.id
-        LEFT JOIN repost_counts rc ON rc.post_id = fp.id
         ${userFlagJoins}
-        ORDER BY fp.created_at DESC
+        ORDER BY fp.created_at DESC, fp.id DESC
       `
-      return posts
     })
 
-    const normalized = normalizePostRows(posts as Array<Record<string, unknown>>)
+    const visibleRows = (rows as Array<Record<string, unknown>>).slice(0, pageSize)
+    const lastRow = visibleRows.at(-1)
+    const nextCursor =
+      (rows as Array<Record<string, unknown>>).length > pageSize && lastRow
+        ? encodeCreatedAtCursor({
+            createdAt: String(lastRow.created_at),
+            id: String(lastRow.id),
+          })
+        : null
+
+    const normalized = normalizePostRows(visibleRows)
     const postIds = normalized.map((post) => String(post.id))
     const pollsByPostId = await withIsolatedDbRetry((db) => loadPollsByPostId(db, postIds, userId))
     const tagsByPostId = await withIsolatedDbRetry((db) => loadTagsByPostIds(db, postIds))
-    return NextResponse.json({ posts: attachTagsToPosts(attachPollsToPosts(normalized, pollsByPostId), tagsByPostId) })
+    return NextResponse.json({
+      posts: attachTagsToPosts(attachPollsToPosts(normalized, pollsByPostId), tagsByPostId),
+      nextCursor,
+    })
   } catch (error) {
     console.error('Posts fetch error:', error)
     return NextResponse.json({ error: 'Failed to fetch posts' }, { status: 500 })
@@ -249,6 +257,7 @@ export async function POST(request: NextRequest) {
         likes_count: 0,
         comments_count: 0,
         reposts_count: 0,
+        bookmarks_count: 0,
         liked: false,
         reposted: false,
         bookmarked: false,

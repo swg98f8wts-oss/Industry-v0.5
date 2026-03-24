@@ -21,6 +21,19 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         WHERE NOT EXISTS (SELECT 1 FROM deleted)
         ON CONFLICT (user_id, post_id) DO NOTHING
         RETURNING 1
+      ),
+      updated_post AS (
+        UPDATE posts
+        SET bookmarks_count = GREATEST(
+          COALESCE(bookmarks_count, 0) + CASE
+            WHEN EXISTS (SELECT 1 FROM inserted) THEN 1
+            WHEN EXISTS (SELECT 1 FROM deleted) THEN -1
+            ELSE 0
+          END,
+          0
+        )
+        WHERE id = ${postId}
+        RETURNING 1
       )
       SELECT EXISTS (SELECT 1 FROM inserted) as bookmarked
     `)

@@ -11,24 +11,43 @@ export async function GET() {
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
     const posts = await withDbRetry((db) => db`
-      SELECT p.id, p.content, p.image_url, p.quoted_post_id, p.is_repost, p.original_post_id, p.created_at,
-             u.id as user_id, u.username, u.display_name, u.avatar_url, u.avatar_color, u.avatar_initials,
-             qp.id as quoted_id, qp.content as quoted_content, qp.image_url as quoted_image_url,
-             qu.username as quoted_username, qu.display_name as quoted_display_name,
-             qu.avatar_url as quoted_avatar_url, qu.avatar_color as quoted_avatar_color, qu.avatar_initials as quoted_avatar_initials,
-             (SELECT COUNT(*) FROM likes WHERE post_id = p.id) as likes_count,
-             (SELECT COUNT(*) FROM comments WHERE post_id = p.id) as comments_count,
-             (SELECT COUNT(*) FROM reposts WHERE post_id = p.id) as reposts_count,
+      WITH liked_posts AS (
+        SELECT p.id, p.content, p.image_url, p.quoted_post_id, p.is_repost, p.original_post_id, p.created_at,
+               p.likes_count, p.comments_count, p.reposts_count, p.bookmarks_count,
+               l.created_at as liked_at,
+               u.id as user_id, u.username, u.display_name, u.avatar_url, u.avatar_color, u.avatar_initials,
+               qp.id as quoted_id, qp.content as quoted_content, qp.image_url as quoted_image_url,
+               qu.username as quoted_username, qu.display_name as quoted_display_name,
+               qu.avatar_url as quoted_avatar_url, qu.avatar_color as quoted_avatar_color, qu.avatar_initials as quoted_avatar_initials
+        FROM likes l
+        JOIN posts p ON p.id = l.post_id
+        JOIN users u ON p.user_id = u.id
+        LEFT JOIN posts qp ON qp.id = p.quoted_post_id
+        LEFT JOIN users qu ON qu.id = qp.user_id
+        WHERE l.user_id = ${session.userId}
+        ORDER BY l.created_at DESC, p.id DESC
+        LIMIT 50
+      ),
+      my_reposts AS (
+        SELECT DISTINCT post_id
+        FROM reposts
+        WHERE user_id = ${session.userId}
+          AND post_id IN (SELECT id FROM liked_posts)
+      ),
+      my_bookmarks AS (
+        SELECT DISTINCT post_id
+        FROM bookmarks
+        WHERE user_id = ${session.userId}
+          AND post_id IN (SELECT id FROM liked_posts)
+      )
+      SELECT lp.*,
              true as liked,
-             (SELECT COUNT(*) FROM reposts WHERE post_id = p.id AND user_id = ${session.userId}) > 0 as reposted,
-             (SELECT COUNT(*) FROM bookmarks WHERE post_id = p.id AND user_id = ${session.userId}) > 0 as bookmarked
-      FROM posts p
-      JOIN users u ON p.user_id = u.id
-      LEFT JOIN posts qp ON qp.id = p.quoted_post_id
-      LEFT JOIN users qu ON qu.id = qp.user_id
-      JOIN likes l ON l.post_id = p.id AND l.user_id = ${session.userId}
-      ORDER BY l.created_at DESC
-      LIMIT 50
+             (mr.post_id IS NOT NULL) as reposted,
+             (mb.post_id IS NOT NULL) as bookmarked
+      FROM liked_posts lp
+      LEFT JOIN my_reposts mr ON mr.post_id = lp.id
+      LEFT JOIN my_bookmarks mb ON mb.post_id = lp.id
+      ORDER BY lp.liked_at DESC, lp.id DESC
     `)
 
     const normalized = normalizePostRows(posts as Array<Record<string, unknown>>)

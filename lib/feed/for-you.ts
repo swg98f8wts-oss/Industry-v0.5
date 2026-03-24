@@ -101,6 +101,10 @@ export async function loadForYouFeedPage(
              p.is_repost,
              p.original_post_id,
              p.created_at,
+             p.likes_count,
+             p.comments_count,
+             p.reposts_count,
+             p.bookmarks_count,
              u.id as user_id,
              u.username,
              u.display_name,
@@ -146,30 +150,6 @@ export async function loadForYouFeedPage(
       ORDER BY p.created_at DESC, p.id DESC
       LIMIT ${poolLimit}
     ),
-    like_counts AS (
-      SELECT post_id, COUNT(*) as likes_count
-      FROM likes
-      WHERE post_id IN (SELECT id FROM candidate_posts)
-      GROUP BY post_id
-    ),
-    comment_counts AS (
-      SELECT post_id, COUNT(*) as comments_count
-      FROM comments
-      WHERE post_id IN (SELECT id FROM candidate_posts)
-      GROUP BY post_id
-    ),
-    repost_counts AS (
-      SELECT post_id, COUNT(*) as reposts_count
-      FROM reposts
-      WHERE post_id IN (SELECT id FROM candidate_posts)
-      GROUP BY post_id
-    ),
-    bookmark_counts AS (
-      SELECT post_id, COUNT(*) as bookmarks_count
-      FROM bookmarks
-      WHERE post_id IN (SELECT id FROM candidate_posts)
-      GROUP BY post_id
-    ),
     my_likes AS (
       SELECT DISTINCT post_id
       FROM likes
@@ -189,18 +169,10 @@ export async function loadForYouFeedPage(
         ${userId ? db`AND user_id = ${userId}` : db`AND false`}
     )
     SELECT cp.*,
-           COALESCE(lc.likes_count, 0) as likes_count,
-           COALESCE(cc.comments_count, 0) as comments_count,
-           COALESCE(rc.reposts_count, 0) as reposts_count,
-           COALESCE(bc.bookmarks_count, 0) as bookmarks_count,
            ${userId ? db`(ml.post_id IS NOT NULL)` : db`false`} as liked,
            ${userId ? db`(mr.post_id IS NOT NULL)` : db`false`} as reposted,
            ${userId ? db`(mb.post_id IS NOT NULL)` : db`false`} as bookmarked
     FROM candidate_posts cp
-    LEFT JOIN like_counts lc ON lc.post_id = cp.id
-    LEFT JOIN comment_counts cc ON cc.post_id = cp.id
-    LEFT JOIN repost_counts rc ON rc.post_id = cp.id
-    LEFT JOIN bookmark_counts bc ON bc.post_id = cp.id
     LEFT JOIN my_likes ml ON ml.post_id = cp.id
     LEFT JOIN my_reposts mr ON mr.post_id = cp.id
     LEFT JOIN my_bookmarks mb ON mb.post_id = cp.id
