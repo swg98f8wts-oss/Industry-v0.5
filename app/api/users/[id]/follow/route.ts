@@ -33,18 +33,21 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const following = Boolean(rows[0]?.following)
     after(async () => {
       try {
-        await withDbRetry((db) =>
-          following
-            ? createNotification(db, {
-                recipientUserId: targetUserId,
-                actorUserId: session.userId,
-                type: 'follow',
-              })
-            : deleteFollowNotification(db, {
-                recipientUserId: targetUserId,
-                actorUserId: session.userId,
-              })
-        )
+        await withDbRetry(async (db) => {
+          if (following) {
+            await createNotification(db, {
+              recipientUserId: targetUserId,
+              actorUserId: session.userId,
+              type: 'follow',
+            })
+            return
+          }
+
+          await deleteFollowNotification(db, {
+            recipientUserId: targetUserId,
+            actorUserId: session.userId,
+          })
+        })
       } catch (notificationError) {
         console.error('Follow notification error:', notificationError)
       }

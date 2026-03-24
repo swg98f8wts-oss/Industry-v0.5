@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getSession, clearSession } from '@/lib/auth'
-import { sql } from '@/lib/db'
+import { withDbRetry } from '@/lib/db'
 
 export async function DELETE() {
   try {
@@ -9,7 +9,10 @@ export async function DELETE() {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    await sql`DELETE FROM users WHERE id = ${session.userId}`
+    await withDbRetry((db) => db`
+      DELETE FROM users
+      WHERE id = ${session.userId}
+    `)
     await clearSession()
     return NextResponse.json({ success: true })
   } catch (error) {

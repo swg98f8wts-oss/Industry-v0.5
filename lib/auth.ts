@@ -71,6 +71,12 @@ function decodeSessionToken(token: string, secret: string) {
   }
 }
 
+function shouldUseSecureCookies() {
+  const authUrl = process.env.AUTH_URL?.trim() || process.env.NEXTAUTH_URL?.trim() || ''
+  const isLocalHost = authUrl.length === 0 || /localhost|127\.0\.0\.1/.test(authUrl)
+  return process.env.NODE_ENV === 'production' && !isLocalHost
+}
+
 export async function getSession(): Promise<{ userId: string } | null> {
   const cookieStore = await cookies()
   const sessionToken = cookieStore.get(SESSION_COOKIE)?.value
@@ -80,6 +86,11 @@ export async function getSession(): Promise<{ userId: string } | null> {
     if (!secret) return null
     const decoded = decodeSessionToken(sessionToken, secret)
     return decoded
+  }
+
+  const hasNextAuthCookie = AUTH_COOKIE_NAMES.some((name) => cookieStore.has(name))
+  if (!hasNextAuthCookie) {
+    return null
   }
 
   try {
@@ -102,7 +113,7 @@ export async function setSession(userId: string) {
 
   cookieStore.set(SESSION_COOKIE, encodeSessionToken(userId, secret), {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    secure: shouldUseSecureCookies(),
     sameSite: 'lax',
     path: '/',
     maxAge: SESSION_TTL_SECONDS,
@@ -118,7 +129,7 @@ export async function clearSession() {
       maxAge: 0,
       path: '/',
       sameSite: 'lax',
-      secure: name.startsWith('__Secure-') || process.env.NODE_ENV === 'production',
+      secure: name.startsWith('__Secure-') || shouldUseSecureCookies(),
     })
   }
 

@@ -38,20 +38,23 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (postOwnerId) {
       after(async () => {
         try {
-          await withDbRetry((db) =>
-            liked
-              ? createNotification(db, {
-                  recipientUserId: postOwnerId,
-                  actorUserId: session.userId,
-                  type: 'like',
-                  postId,
-                })
-              : deleteLikeNotification(db, {
-                  recipientUserId: postOwnerId,
-                  actorUserId: session.userId,
-                  postId,
-                })
-          )
+          await withDbRetry(async (db) => {
+            if (liked) {
+              await createNotification(db, {
+                recipientUserId: postOwnerId,
+                actorUserId: session.userId,
+                type: 'like',
+                postId,
+              })
+              return
+            }
+
+            await deleteLikeNotification(db, {
+              recipientUserId: postOwnerId,
+              actorUserId: session.userId,
+              postId,
+            })
+          })
         } catch (notificationError) {
           console.error('Like notification error:', notificationError)
         }

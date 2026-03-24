@@ -28,10 +28,16 @@ const createClient = () => postgres(connectionString, {
   },
 })
 
-export const sql = globalForDb.__industrySql ?? createClient()
+export function getSharedDb() {
+  if (!globalForDb.__industrySql) {
+    globalForDb.__industrySql = createClient()
+  }
 
-if (process.env.NODE_ENV !== 'production') {
-  globalForDb.__industrySql = sql
+  return globalForDb.__industrySql
+}
+
+function invalidateSharedDb() {
+  delete globalForDb.__industrySql
 }
 
 const RETRYABLE_DB_ERROR_CODES = new Set([
@@ -49,23 +55,26 @@ export function isRetryableDbError(error: unknown) {
   if (code && RETRYABLE_DB_ERROR_CODES.has(code)) return true
 
   const message = 'message' in error && typeof error.message === 'string' ? error.message : ''
-  return /timeout|connection.+closed|connection.+reset/i.test(message)
+  return /timeout|max client|connection.+closed|connection.+reset/i.test(message)
 }
 
-export async function withDbRetry<T>(
+async function runDbRetry<T>(
   run: (db: ReturnType<typeof postgres>) => Promise<T>,
-  options: {
+  {
+    attempts = 3,
+    baseDelayMs = 150,
+    useSharedOnFirstAttempt,
+  }: {
     attempts?: number
     baseDelayMs?: number
-  } = {},
+    useSharedOnFirstAttempt: boolean
+  },
 ): Promise<T> {
-  const attempts = options.attempts ?? 3
-  const baseDelayMs = options.baseDelayMs ?? 150
-
   let lastError: unknown
 
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
-    const db = createClient()
+    const useSharedDb = useSharedOnFirstAttempt && attempt === 1
+    const db = useSharedDb ? getSharedDb() : createClient()
 
     try {
       return await run(db)
@@ -75,11 +84,44 @@ export async function withDbRetry<T>(
         throw error
       }
 
+      if (useSharedDb) {
+        invalidateSharedDb()
+      }
       await new Promise((resolve) => setTimeout(resolve, baseDelayMs * attempt))
     } finally {
-      await db.end({ timeout: 1 }).catch(() => {})
+      if (!useSharedDb) {
+        await db.end({ timeout: 1 }).catch(() => {})
+      }
     }
   }
 
   throw lastError
+}
+
+export async function withDbRetry<T>(
+  run: (db: ReturnType<typeof postgres>) => Promise<T>,
+  options: {
+    attempts?: number
+    baseDelayMs?: number
+  } = {},
+): Promise<T> {
+  return runDbRetry(run, {
+    ...options,
+    // Hosted poolers were noticeably more stable in fully isolated mode.
+    // For this MVP we favor predictable request behavior over connection reuse.
+    useSharedOnFirstAttempt: false,
+  })
+}
+
+export async function withIsolatedDbRetry<T>(
+  run: (db: ReturnType<typeof postgres>) => Promise<T>,
+  options: {
+    attempts?: number
+    baseDelayMs?: number
+  } = {},
+): Promise<T> {
+  return runDbRetry(run, {
+    ...options,
+    useSharedOnFirstAttempt: false,
+  })
 }

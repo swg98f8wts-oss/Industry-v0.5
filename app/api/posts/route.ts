@@ -1,10 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { withDbRetry } from '@/lib/db'
+import { withDbRetry, withIsolatedDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
 import { decodeForYouCursor } from '@/lib/feed/cursor'
-import { loadForYouFallbackPage } from '@/lib/feed/fallback'
-import { hydrateFeedPosts } from '@/lib/feed/hydrate'
-import { toBool, toInt } from '@/lib/normalize'
+import { loadForYouFeedPage } from '@/lib/feed/for-you'
+import { normalizePostRows } from '@/lib/post-row'
 import { attachPollsToPosts, loadPollsByPostId } from '@/lib/post-polls'
 import { createMentionNotifications } from '@/lib/notifications'
 import { attachTagsToPosts, insertPostTags, loadTagsByPostIds, normalizePostTags } from '@/lib/post-tags'
@@ -31,28 +30,22 @@ export async function GET(request: NextRequest) {
     }
 
     if (!tag && !search && !profileUserId && tab === 'for-you') {
-      const page = await withDbRetry((db) => loadForYouFallbackPage(db, {
+      const page = await withDbRetry((db) => loadForYouFeedPage(db, {
         userId,
         cursor: decodedCursor,
         pageSize,
       }))
-      const posts = await withDbRetry((db) => hydrateFeedPosts(db, {
-        userId,
-        metrics: page.metrics,
-      }))
-      const postIds = posts.map((post) => post.id)
-      const [pollsByPostId, tagsByPostId] = await Promise.all([
-        withDbRetry((db) => loadPollsByPostId(db, postIds, userId)),
-        withDbRetry((db) => loadTagsByPostIds(db, postIds)),
-      ])
+      const postIds = page.posts.map((post) => post.id)
+      const pollsByPostId = await withIsolatedDbRetry((db) => loadPollsByPostId(db, postIds, userId))
+      const tagsByPostId = await withIsolatedDbRetry((db) => loadTagsByPostIds(db, postIds))
 
       return NextResponse.json({
         nextCursor: page.nextCursor,
-        posts: attachTagsToPosts(attachPollsToPosts(posts, pollsByPostId), tagsByPostId),
+        posts: attachTagsToPosts(attachPollsToPosts(page.posts, pollsByPostId), tagsByPostId),
       })
     }
 
-    const posts = await withDbRetry((db) => {
+    const posts = await withDbRetry(async (db) => {
       let whereClause = db``
       if (tag) {
         whereClause = db`
@@ -96,81 +89,60 @@ export async function GET(request: NextRequest) {
         ) my_bookmarks ON my_bookmarks.post_id = fp.id
       ` : db``
 
-      return db`
-      WITH feed_posts AS (
-        SELECT p.id, p.content, p.image_url, p.quoted_post_id, p.is_repost, p.original_post_id, p.created_at,
-               u.id as user_id, u.username, u.display_name, u.avatar_url, u.avatar_color, u.avatar_initials,
-               qp.id as quoted_id, qp.content as quoted_content, qp.image_url as quoted_image_url,
-               qu.username as quoted_username, qu.display_name as quoted_display_name,
-               qu.avatar_url as quoted_avatar_url, qu.avatar_color as quoted_avatar_color, qu.avatar_initials as quoted_avatar_initials
-        FROM posts p
-        JOIN users u ON p.user_id = u.id
-        LEFT JOIN posts qp ON qp.id = p.quoted_post_id
-        LEFT JOIN users qu ON qu.id = qp.user_id
-        ${whereClause}
-        ORDER BY p.created_at DESC
-        LIMIT 50
-      ),
-      like_counts AS (
-        SELECT post_id, COUNT(*) as likes_count
-        FROM likes
-        WHERE post_id IN (SELECT id FROM feed_posts)
-        GROUP BY post_id
-      ),
-      comment_counts AS (
-        SELECT post_id, COUNT(*) as comments_count
-        FROM comments
-        WHERE post_id IN (SELECT id FROM feed_posts)
-        GROUP BY post_id
-      ),
-      repost_counts AS (
-        SELECT post_id, COUNT(*) as reposts_count
-        FROM reposts
-        WHERE post_id IN (SELECT id FROM feed_posts)
-        GROUP BY post_id
-      )
-      SELECT fp.*,
-             COALESCE(lc.likes_count, 0) as likes_count,
-             COALESCE(cc.comments_count, 0) as comments_count,
-             COALESCE(rc.reposts_count, 0) as reposts_count,
-             ${userId ? db`(my_likes.post_id IS NOT NULL)` : db`false`} as liked,
-             ${userId ? db`(my_reposts.post_id IS NOT NULL)` : db`false`} as reposted,
-             ${userId ? db`(my_bookmarks.post_id IS NOT NULL)` : db`false`} as bookmarked
-      FROM feed_posts fp
-      LEFT JOIN like_counts lc ON lc.post_id = fp.id
-      LEFT JOIN comment_counts cc ON cc.post_id = fp.id
-      LEFT JOIN repost_counts rc ON rc.post_id = fp.id
-      ${userFlagJoins}
-      ORDER BY fp.created_at DESC
+      const posts = await db`
+        WITH feed_posts AS (
+          SELECT p.id, p.content, p.image_url, p.quoted_post_id, p.is_repost, p.original_post_id, p.created_at,
+                 u.id as user_id, u.username, u.display_name, u.avatar_url, u.avatar_color, u.avatar_initials,
+                 qp.id as quoted_id, qp.content as quoted_content, qp.image_url as quoted_image_url,
+                 qu.username as quoted_username, qu.display_name as quoted_display_name,
+                 qu.avatar_url as quoted_avatar_url, qu.avatar_color as quoted_avatar_color, qu.avatar_initials as quoted_avatar_initials
+          FROM posts p
+          JOIN users u ON p.user_id = u.id
+          LEFT JOIN posts qp ON qp.id = p.quoted_post_id
+          LEFT JOIN users qu ON qu.id = qp.user_id
+          ${whereClause}
+          ORDER BY p.created_at DESC
+          LIMIT 50
+        ),
+        like_counts AS (
+          SELECT post_id, COUNT(*) as likes_count
+          FROM likes
+          WHERE post_id IN (SELECT id FROM feed_posts)
+          GROUP BY post_id
+        ),
+        comment_counts AS (
+          SELECT post_id, COUNT(*) as comments_count
+          FROM comments
+          WHERE post_id IN (SELECT id FROM feed_posts)
+          GROUP BY post_id
+        ),
+        repost_counts AS (
+          SELECT post_id, COUNT(*) as reposts_count
+          FROM reposts
+          WHERE post_id IN (SELECT id FROM feed_posts)
+          GROUP BY post_id
+        )
+        SELECT fp.*,
+               COALESCE(lc.likes_count, 0) as likes_count,
+               COALESCE(cc.comments_count, 0) as comments_count,
+               COALESCE(rc.reposts_count, 0) as reposts_count,
+               ${userId ? db`(my_likes.post_id IS NOT NULL)` : db`false`} as liked,
+               ${userId ? db`(my_reposts.post_id IS NOT NULL)` : db`false`} as reposted,
+               ${userId ? db`(my_bookmarks.post_id IS NOT NULL)` : db`false`} as bookmarked
+        FROM feed_posts fp
+        LEFT JOIN like_counts lc ON lc.post_id = fp.id
+        LEFT JOIN comment_counts cc ON cc.post_id = fp.id
+        LEFT JOIN repost_counts rc ON rc.post_id = fp.id
+        ${userFlagJoins}
+        ORDER BY fp.created_at DESC
       `
+      return posts
     })
 
-    const normalized = posts.map((post: Record<string, unknown>) => ({
-      ...post,
-      likes_count: toInt(post.likes_count),
-      comments_count: toInt(post.comments_count),
-      reposts_count: toInt(post.reposts_count),
-      liked: toBool(post.liked),
-      reposted: toBool(post.reposted),
-      bookmarked: toBool(post.bookmarked),
-      quoted_post: post.quoted_id ? {
-        id: post.quoted_id as string,
-        content: String(post.quoted_content ?? ''),
-        image_url: (post.quoted_image_url as string | null) ?? null,
-        username: String(post.quoted_username ?? ''),
-        display_name: String(post.quoted_display_name ?? ''),
-        avatar_url: (post.quoted_avatar_url as string | null) ?? null,
-        avatar_color: String(post.quoted_avatar_color ?? ''),
-        avatar_initials: String(post.quoted_avatar_initials ?? ''),
-      } : null,
-    }))
-
+    const normalized = normalizePostRows(posts as Array<Record<string, unknown>>)
     const postIds = normalized.map((post) => String(post.id))
-    const [pollsByPostId, tagsByPostId] = await Promise.all([
-      withDbRetry((db) => loadPollsByPostId(db, postIds, userId)),
-      withDbRetry((db) => loadTagsByPostIds(db, postIds)),
-    ])
-
+    const pollsByPostId = await withIsolatedDbRetry((db) => loadPollsByPostId(db, postIds, userId))
+    const tagsByPostId = await withIsolatedDbRetry((db) => loadTagsByPostIds(db, postIds))
     return NextResponse.json({ posts: attachTagsToPosts(attachPollsToPosts(normalized, pollsByPostId), tagsByPostId) })
   } catch (error) {
     console.error('Posts fetch error:', error)

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
+import { toInt } from '@/lib/normalize'
 import { readUnreadNotificationCount } from '@/lib/notifications'
 
 export async function GET() {

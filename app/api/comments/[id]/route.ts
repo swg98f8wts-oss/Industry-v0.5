@@ -29,7 +29,7 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
-    const unreadRows = await withDbRetry((db) => db`
+    const unreadRows = await withDbRetry((db) => db<{ recipient_user_id: string; unread_count: number }[]>`
       SELECT recipient_user_id, COUNT(*)::int as unread_count
       FROM notifications
       WHERE comment_id = ${commentId}
@@ -42,7 +42,7 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
       WHERE id = ${commentId}
     `)
 
-    for (const row of unreadRows as Array<{ recipient_user_id: string; unread_count: number }>) {
+    for (const row of unreadRows) {
       await withDbRetry((db) => db`
         UPDATE users
         SET unread_notifications_count = GREATEST(

@@ -1,0 +1,368 @@
+"use client"
+
+import UserAvatar from "@/components/user-avatar"
+import TagPill from "@/components/tag-pill"
+import { NavSearchIcon as SearchIcon } from "@/components/icons"
+import type { PostLabels } from "@/components/post-card"
+import PostStream from "@/components/app/post-stream"
+import type { SearchFilter } from "@/components/app/types"
+import type { Post, SearchTag, User } from "@/lib/types"
+
+type TrendingItem = {
+  tag: string
+  count: string
+}
+
+export default function SearchScreen({
+  isRussian,
+  searchQuery,
+  searchFilter,
+  activeTag,
+  searchAccounts,
+  searchTags,
+  searchPosts,
+  tagPosts,
+  trending,
+  currentUser,
+  currentUserId,
+  pendingPollVotes,
+  postLabels,
+  onSearchQueryChange,
+  onClearSearch,
+  onSearchFilterChange,
+  onClearActiveTag,
+  onOpenTag,
+  onSearchFollow,
+  onOpenProfile,
+  onLike,
+  onRepost,
+  onBookmark,
+  onQuoteRepost,
+  onOpenComments,
+  onDelete,
+  onShare,
+  onHide,
+  onReport,
+  onVotePoll,
+  t,
+}: {
+  isRussian: boolean
+  searchQuery: string
+  searchFilter: SearchFilter
+  activeTag: string | null
+  searchAccounts: User[]
+  searchTags: SearchTag[]
+  searchPosts: Post[]
+  tagPosts: Post[]
+  trending: TrendingItem[]
+  currentUser: User | null
+  currentUserId?: string | null
+  pendingPollVotes: Record<string, boolean>
+  postLabels: PostLabels
+  onSearchQueryChange: (value: string) => void
+  onClearSearch: () => void
+  onSearchFilterChange: (filter: SearchFilter) => void
+  onClearActiveTag: () => void
+  onOpenTag: (tag: string) => void
+  onSearchFollow: (userId: string) => void
+  onOpenProfile: (userId: string, username?: string, sourcePostId?: string) => void
+  onLike: (postId: string) => void
+  onRepost: (postId: string) => void
+  onBookmark: (postId: string) => void
+  onQuoteRepost: (post: Post) => void
+  onOpenComments: (post: Post) => void
+  onDelete: (postId: string) => void
+  onShare: (post: Post) => void
+  onHide: (postId: string) => void
+  onReport: (postId: string) => void
+  onVotePoll: (postId: string, optionId: string) => void
+  t: (key: string, params?: Record<string, string | number>) => string
+}) {
+  return (
+    <>
+      <div style={{
+        position: "sticky",
+        top: 0,
+        zIndex: 100,
+        background: "var(--ui-bg-glass)",
+        backdropFilter: "blur(18px)",
+        borderBottom: "1px solid var(--ui-border)",
+        padding: "0 20px",
+      }}
+      >
+        <div style={{ display: "flex", alignItems: "center", gap: "12px", padding: "14px 0" }}>
+          <div
+            data-ru-font="display"
+            style={{ flex: 1, fontFamily: "var(--font-sans)", fontSize: "17px", fontWeight: 800, letterSpacing: "-0.5px", textAlign: "center" }}
+          >
+            {t("search")}
+          </div>
+        </div>
+      </div>
+      <div data-ru-font="display" style={{ padding: "16px 20px", fontFamily: "var(--font-sans)" }}>
+        <div style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "10px",
+          background: "var(--ui-surface)",
+          borderRadius: "100px",
+          padding: "10px 16px",
+          marginBottom: "20px",
+          color: "var(--ui-muted)",
+        }}
+        >
+          <SearchIcon />
+          <input
+            placeholder={t("searchPlaceholder")}
+            value={searchQuery}
+            onChange={(event) => onSearchQueryChange(event.target.value)}
+            autoFocus
+            style={{
+              flex: 1,
+              background: "transparent",
+              border: "none",
+              outline: "none",
+              fontFamily: "var(--font-sans)",
+              fontSize: "16px",
+              color: "var(--ui-text)",
+            }}
+          />
+          {searchQuery && (
+            <button
+              onClick={onClearSearch}
+              style={{
+                background: "transparent",
+                border: "none",
+                cursor: "pointer",
+                color: "var(--ui-muted)",
+                fontSize: "20px",
+                lineHeight: 1,
+              }}
+            >
+              {"x"}
+            </button>
+          )}
+        </div>
+        <div style={{ display: "flex", gap: "8px", marginBottom: "20px", flexWrap: "wrap" }}>
+          {([
+            ["posts", t("searchPosts")],
+            ["tags", t("searchTags")],
+            ["accounts", t("searchAccounts")],
+          ] as const).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => onSearchFilterChange(key)}
+              style={{
+                flex: isRussian ? "0 0 auto" : 1,
+                minWidth: isRussian ? "unset" : 0,
+                padding: isRussian ? "10px 11px" : "10px 12px",
+                borderRadius: "999px",
+                border: "1px solid var(--ui-border-strongest)",
+                background: searchFilter === key ? "var(--ui-surface-2)" : "transparent",
+                color: searchFilter === key ? "var(--ui-text)" : "var(--ui-muted)",
+                fontFamily: "var(--font-sans)",
+                fontSize: "13px",
+                fontWeight: 700,
+                cursor: "pointer",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {searchQuery.trim().length === 0 ? (
+          <div>
+            <div style={{ fontSize: "18px", fontWeight: 800, letterSpacing: "-0.5px", marginBottom: "12px" }}>{t("trending")}</div>
+            {trending.map((trend) => (
+              <div
+                key={trend.tag}
+                onClick={() => onOpenTag(trend.tag)}
+                style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  padding: "12px 0",
+                  borderBottom: "1px solid var(--ui-border)",
+                  cursor: "pointer",
+                }}
+              >
+                <span style={{ fontSize: "15px", fontWeight: 700 }}>{trend.tag}</span>
+                <span style={{ fontSize: "12px", fontFamily: "var(--font-mono)", color: "var(--ui-muted)" }}>{trend.count}</span>
+              </div>
+            ))}
+          </div>
+        ) : searchFilter === "accounts" ? (
+          searchAccounts.length === 0 ? (
+            <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
+              {t("noResultsFor", { query: searchQuery })}
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+              {searchAccounts.map((user) => (
+                <div
+                  key={user.id}
+                  onClick={() => onOpenProfile(user.id, user.username)}
+                  style={{
+                    width: "100%",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: "12px",
+                    padding: "14px 0",
+                    border: "none",
+                    borderBottom: "1px solid var(--ui-border)",
+                    background: "transparent",
+                    cursor: "pointer",
+                    textAlign: "left",
+                  }}
+                >
+                  <div style={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
+                    <UserAvatar
+                      src={user.avatar_url}
+                      initials={user.avatar_initials}
+                      color={user.avatar_color}
+                      size={42}
+                      alt={user.display_name}
+                    />
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: "15px", fontWeight: 700 }}>{user.display_name}</div>
+                      <div style={{ fontSize: "12px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)" }}>
+                        @{user.username}
+                      </div>
+                    </div>
+                  </div>
+                  {currentUser?.id !== user.id && (
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        onSearchFollow(user.id)
+                      }}
+                      style={{
+                        padding: "8px 14px",
+                        borderRadius: "999px",
+                        border: user.is_following ? "1px solid var(--ui-border-strongest)" : "none",
+                        background: user.is_following ? "transparent" : "var(--ui-primary)",
+                        color: "var(--ui-text)",
+                        fontFamily: "var(--font-sans)",
+                        fontSize: "12px",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                        whiteSpace: "nowrap",
+                      }}
+                    >
+                      {user.is_following ? t("following") : t("follow")}
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )
+        ) : searchFilter === "tags" ? (
+          activeTag ? (
+            <div>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", marginBottom: "14px", flexWrap: "wrap" }}>
+                <TagPill tag={activeTag} />
+                <button
+                  type="button"
+                  onClick={onClearActiveTag}
+                  style={{
+                    border: "none",
+                    background: "transparent",
+                    color: "var(--ui-primary)",
+                    fontFamily: "var(--font-sans)",
+                    fontSize: "13px",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    padding: 0,
+                    whiteSpace: "nowrap",
+                  }}
+                >
+                  {t("allTags")}
+                </button>
+              </div>
+              <PostStream
+                posts={tagPosts}
+                emptyState={
+                  <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
+                    {t("noResultsFor", { query: activeTag })}
+                  </div>
+                }
+                currentUserId={currentUserId}
+                pendingPollVotes={pendingPollVotes}
+                postLabels={postLabels}
+                onLike={onLike}
+                onRepost={onRepost}
+                onBookmark={onBookmark}
+                onQuoteRepost={onQuoteRepost}
+                onOpenComments={onOpenComments}
+                onOpenProfile={onOpenProfile}
+                onDelete={onDelete}
+                onShare={onShare}
+                onHide={onHide}
+                onReport={onReport}
+                onVotePoll={onVotePoll}
+              />
+            </div>
+          ) : searchTags.length === 0 ? (
+            <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
+              {t("noResultsFor", { query: searchQuery })}
+            </div>
+          ) : (
+            <div>
+              {searchTags.map((tag) => (
+                <button
+                  key={tag.tag}
+                  type="button"
+                  onClick={() => onOpenTag(tag.tag)}
+                  style={{
+                    width: "100%",
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    padding: "12px 0",
+                    border: "none",
+                    borderBottom: "1px solid var(--ui-border)",
+                    background: "transparent",
+                    cursor: "pointer",
+                    textAlign: "left",
+                  }}
+                >
+                  <span style={{ fontSize: "15px", fontWeight: 700 }}>{tag.tag}</span>
+                  <span style={{ fontSize: "12px", fontFamily: "var(--font-mono)", color: "var(--ui-muted)" }}>
+                    {tag.count}
+                  </span>
+                </button>
+              ))}
+            </div>
+          )
+        ) : (
+          <PostStream
+            posts={searchPosts}
+            emptyState={
+              <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
+                {t("noResultsFor", { query: searchQuery })}
+              </div>
+            }
+            currentUserId={currentUserId}
+            pendingPollVotes={pendingPollVotes}
+            postLabels={postLabels}
+            onLike={onLike}
+            onRepost={onRepost}
+            onBookmark={onBookmark}
+            onQuoteRepost={onQuoteRepost}
+            onOpenComments={onOpenComments}
+            onOpenProfile={onOpenProfile}
+            onDelete={onDelete}
+            onShare={onShare}
+            onHide={onHide}
+            onReport={onReport}
+            onVotePoll={onVotePoll}
+          />
+        )}
+      </div>
+    </>
+  )
+}

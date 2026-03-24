@@ -55,6 +55,14 @@ export const FlagIcon = ({ size = 16 }: { size?: number }) => (
   </svg>
 )
 
+export const HideIcon = ({ size = 16 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z"/>
+    <circle cx="12" cy="12" r="3"/>
+    <path d="M4 4l16 16"/>
+  </svg>
+)
+
 export const TrashIcon = ({ size = 16 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
     <path d="M3 6h18"/>

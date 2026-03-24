@@ -1,11 +1,12 @@
 "use client"
 
 import { useEffect, useRef } from "react"
-import { ShareIcon, FlagIcon, TrashIcon } from "./icons"
+import { ShareIcon, FlagIcon, TrashIcon, HideIcon } from "./icons"
 
 export type PostActionLabels = {
   deletePostAction: string
   sharePost: string
+  hidePostAction: string
   reportPost: string
 }
 
@@ -13,6 +14,7 @@ export default function PostActionsMenu({
   canDelete,
   onDelete,
   onShare,
+  onHide,
   onReport,
   onClose,
   labels,
@@ -21,6 +23,7 @@ export default function PostActionsMenu({
   canDelete: boolean
   onDelete?: () => void
   onShare: () => void
+  onHide?: () => void
   onReport?: () => void
   onClose: () => void
   labels: PostActionLabels
@@ -106,6 +109,22 @@ export default function PostActionsMenu({
             <ShareIcon size={16} />
             <span>{labels.sharePost}</span>
           </button>
+          {onHide && (
+            <button
+              style={{
+                display: "flex", alignItems: "center", gap: "10px",
+                width: "100%", padding: "13px 16px",
+                border: "none", background: "transparent", cursor: "pointer",
+                color: "var(--ui-text)",
+                fontFamily: "var(--font-sans)", fontSize: "14px", fontWeight: 600,
+                textAlign: "left",
+              }}
+              onClick={(event) => { event.stopPropagation(); onHide(); onClose() }}
+            >
+              <HideIcon size={16} />
+              <span>{labels.hidePostAction}</span>
+            </button>
+          )}
           <button
             style={{
               display: "flex", alignItems: "center", gap: "10px",

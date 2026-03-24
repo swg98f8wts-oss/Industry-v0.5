@@ -21,6 +21,7 @@ export type PostLabels = {
   postActions: string
   deletePostAction: string
   sharePost: string
+  hidePostAction: string
   reportPost: string
   vote: string
   votes: string
@@ -163,6 +164,7 @@ export default function PostCard({
   onOpenProfile,
   onDelete,
   onShare,
+  onHide,
   onReport,
   onVotePoll,
   isPollVotePending,
@@ -180,6 +182,7 @@ export default function PostCard({
   onOpenProfile: (userId: string, username?: string, sourcePostId?: string) => void
   onDelete?: (id: string) => void
   onShare: (post: Post) => void
+  onHide?: (postId: string) => void
   onReport?: (postId: string) => void
   onVotePoll?: (postId: string, optionId: string) => void
   isPollVotePending?: boolean
@@ -242,7 +245,7 @@ export default function PostCard({
           />
         </div>
         <div style={{ flex: 1, minWidth: 0, paddingBottom: "14px" }}>
-          <div style={{ position: "relative", paddingRight: (canDelete || onReport) ? "38px" : 0, marginBottom: "4px" }}>
+          <div style={{ position: "relative", paddingRight: (canDelete || onHide || onReport) ? "38px" : 0, marginBottom: "4px" }}>
             <div style={{ display: "flex", alignItems: "flex-start", gap: "8px" }}>
               <div style={{ display: "flex", alignItems: "baseline", gap: "6px", flexWrap: "wrap", minWidth: 0, flex: 1 }}>
                 <span
@@ -259,7 +262,7 @@ export default function PostCard({
                 {timeAgo(post.created_at, labels)}
               </span>
             </div>
-            {(canDelete || onReport) && (
+            {(canDelete || onHide || onReport) && (
               <div style={{ position: "absolute", top: "-4px", right: 0 }}>
                 <button
                   onClick={(e) => {
@@ -285,6 +288,7 @@ export default function PostCard({
                     canDelete={canDelete}
                     onDelete={canDelete ? () => onDelete?.(post.id) : undefined}
                     onShare={() => onShare(post)}
+                    onHide={!canDelete ? () => onHide?.(post.id) : undefined}
                     onReport={!canDelete ? () => onReport?.(post.id) : undefined}
                     onClose={() => setShowActionsMenu(false)}
                     labels={labels}

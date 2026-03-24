@@ -37,14 +37,14 @@ export async function loadTagsByPostIds(db: Db, postIds: string[]) {
     return tagsByPostId
   }
 
-  const rows = await db`
+  const rows = await db<{ post_id: string; tag: string }[]>`
     SELECT post_id, tag
     FROM post_tags
     WHERE post_id IN ${db(postIds)}
     ORDER BY tag ASC
   `
 
-  for (const row of rows as Array<{ post_id: string; tag: string }>) {
+  for (const row of rows) {
     const key = String(row.post_id)
     const existing = tagsByPostId.get(key) || []
     existing.push(toDisplayTag(row.tag))

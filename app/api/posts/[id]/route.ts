@@ -1,31 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { withDbRetry } from '@/lib/db'
+import { withDbRetry, withIsolatedDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
-import { toBool, toInt } from '@/lib/normalize'
+import { normalizePostRow } from '@/lib/post-row'
 import { attachPollsToPosts, loadPollsByPostId } from '@/lib/post-polls'
 import { attachTagsToPosts, loadTagsByPostIds } from '@/lib/post-tags'
-
-function normalizePost(post: Record<string, unknown>) {
-  return {
-    ...post,
-    likes_count: toInt(post.likes_count),
-    comments_count: toInt(post.comments_count),
-    reposts_count: toInt(post.reposts_count),
-    liked: toBool(post.liked),
-    reposted: toBool(post.reposted),
-    bookmarked: toBool(post.bookmarked),
-    quoted_post: post.quoted_id ? {
-      id: post.quoted_id as string,
-      content: String(post.quoted_content ?? ''),
-      image_url: (post.quoted_image_url as string | null) ?? null,
-      username: String(post.quoted_username ?? ''),
-      display_name: String(post.quoted_display_name ?? ''),
-      avatar_url: (post.quoted_avatar_url as string | null) ?? null,
-      avatar_color: String(post.quoted_avatar_color ?? ''),
-      avatar_initials: String(post.quoted_avatar_initials ?? ''),
-    } : null,
-  }
-}
 
 async function getPostById(postId: string, userId: string | null) {
   const rows = await withDbRetry((db) => {
@@ -87,7 +65,7 @@ async function getPostById(postId: string, userId: string | null) {
   })
 
   if (rows.length === 0) return null
-  return normalizePost(rows[0] as Record<string, unknown>)
+  return normalizePostRow(rows[0] as Record<string, unknown>)
 }
 
 export async function GET(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -103,10 +81,8 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       return NextResponse.json({ error: 'Post not found' }, { status: 404 })
     }
 
-    const [pollsByPostId, tagsByPostId] = await Promise.all([
-      withDbRetry((db) => loadPollsByPostId(db, [postId], session?.userId || null)),
-      withDbRetry((db) => loadTagsByPostIds(db, [postId])),
-    ])
+    const pollsByPostId = await withIsolatedDbRetry((db) => loadPollsByPostId(db, [postId], session?.userId || null))
+    const tagsByPostId = await withIsolatedDbRetry((db) => loadTagsByPostIds(db, [postId]))
 
     return NextResponse.json({ post: attachTagsToPosts(attachPollsToPosts([post], pollsByPostId), tagsByPostId)[0] })
   } catch (error) {

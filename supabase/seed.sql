@@ -1,0 +1,3 @@
+-- Intentionally empty.
+-- This repo uses migrations as the source of truth.
+-- Add local/test seed data here only if you explicitly want resettable fixture content.

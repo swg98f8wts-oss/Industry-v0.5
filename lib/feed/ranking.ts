@@ -30,6 +30,8 @@ export const FOR_YOU_RANKING_WEIGHTS = {
   secondDegreeRepost: 2.2,
   secondDegreeCap: 5,
   explorationBonus: 0.75,
+  hidePostPenalty: 3.25,
+  hidePostPenaltyCap: 8,
   weakSignalImpressionFloor: 4,
   weakSignalPenalty: 0.4,
   weakSignalPenaltyCap: 1.25,
@@ -114,6 +116,17 @@ export function computeWeakSignalPenalty(signals: ViewerImplicitAuthorSignals) {
   return roundScore(Math.min(FOR_YOU_RANKING_WEIGHTS.weakSignalPenaltyCap, rawPenalty))
 }
 
+export function computeHidePostPenalty(signals: ViewerImplicitAuthorSignals) {
+  if (signals.hidePost <= 0) {
+    return 0
+  }
+
+  const rawPenalty =
+    dampenCount(signals.hidePost) * FOR_YOU_RANKING_WEIGHTS.hidePostPenalty
+
+  return roundScore(Math.min(FOR_YOU_RANKING_WEIGHTS.hidePostPenaltyCap, rawPenalty))
+}
+
 export function computeFreshnessScore(createdAt: string, snapshotAt: string) {
   const ageMs = Math.max(0, new Date(snapshotAt).getTime() - new Date(createdAt).getTime())
   const ageHours = ageMs / (1000 * 60 * 60)
@@ -133,8 +146,8 @@ export function rankFeedCandidate(candidate: FeedCandidate, snapshotAt: string):
   const explorationBonus = candidate.bucketSources.includes('exploration')
     ? FOR_YOU_RANKING_WEIGHTS.explorationBonus
     : 0
+  const hidePostPenalty = computeHidePostPenalty(candidate.viewerImplicitAuthorSignals)
   const weakSignalPenalty = computeWeakSignalPenalty(candidate.viewerImplicitAuthorSignals)
-  // TODO(phase-4): add hide_post as an explicit negative signal once the UI starts producing it.
   // TODO(phase-5): add lightweight post-type affinity once we have enough stable behavioral data to justify it.
   const total = roundScore(
     followedBoost +
@@ -144,6 +157,7 @@ export function rankFeedCandidate(candidate: FeedCandidate, snapshotAt: string):
       secondDegreeSocialScore +
       engagementScore +
       freshnessScore -
+      hidePostPenalty -
       weakSignalPenalty +
       explorationBonus
   )
@@ -160,6 +174,7 @@ export function rankFeedCandidate(candidate: FeedCandidate, snapshotAt: string):
       engagementScore,
       freshnessScore,
       explorationBonus,
+      hidePostPenalty,
       weakSignalPenalty,
     },
   }

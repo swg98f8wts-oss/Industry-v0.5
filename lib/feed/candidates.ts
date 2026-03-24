@@ -285,6 +285,15 @@ async function loadRecentCandidatePool(
     WHERE p.created_at >= ${recentStart}
       AND p.created_at <= ${snapshotAt}
       ${userId ? db`AND p.user_id <> ${userId}` : db``}
+      ${userId ? db`
+        AND NOT EXISTS (
+          SELECT 1
+          FROM post_events pe
+          WHERE pe.user_id = ${userId}
+            AND pe.post_id = p.id
+            AND pe.event_type = 'hide_post'
+        )
+      ` : db``}
     ORDER BY p.created_at DESC, p.id DESC
     LIMIT ${limit}
   `

@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server'
-import { withDbRetry } from '@/lib/db'
+import { withDbRetry, withIsolatedDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
-import { toBool, toInt } from '@/lib/normalize'
+import { normalizePostRows } from '@/lib/post-row'
 import { attachPollsToPosts, loadPollsByPostId } from '@/lib/post-polls'
 import { attachTagsToPosts, loadTagsByPostIds } from '@/lib/post-tags'
 
@@ -31,31 +31,11 @@ export async function GET() {
       LIMIT 50
     `)
 
-    const normalized = posts.map((post: Record<string, unknown>) => ({
-      ...post,
-      likes_count: toInt(post.likes_count),
-      comments_count: toInt(post.comments_count),
-      reposts_count: toInt(post.reposts_count),
-      liked: toBool(post.liked),
-      reposted: toBool(post.reposted),
-      bookmarked: toBool(post.bookmarked),
-      quoted_post: post.quoted_id ? {
-        id: post.quoted_id as string,
-        content: String(post.quoted_content ?? ''),
-        image_url: (post.quoted_image_url as string | null) ?? null,
-        username: String(post.quoted_username ?? ''),
-        display_name: String(post.quoted_display_name ?? ''),
-        avatar_url: (post.quoted_avatar_url as string | null) ?? null,
-        avatar_color: String(post.quoted_avatar_color ?? ''),
-        avatar_initials: String(post.quoted_avatar_initials ?? ''),
-      } : null,
-    }))
+    const normalized = normalizePostRows(posts as Array<Record<string, unknown>>)
 
     const postIds = normalized.map((post) => String(post.id))
-    const [pollsByPostId, tagsByPostId] = await Promise.all([
-      withDbRetry((db) => loadPollsByPostId(db, postIds, session.userId)),
-      withDbRetry((db) => loadTagsByPostIds(db, postIds)),
-    ])
+    const pollsByPostId = await withIsolatedDbRetry((db) => loadPollsByPostId(db, postIds, session.userId))
+    const tagsByPostId = await withIsolatedDbRetry((db) => loadTagsByPostIds(db, postIds))
 
     return NextResponse.json({ posts: attachTagsToPosts(attachPollsToPosts(normalized, pollsByPostId), tagsByPostId) })
   } catch (error) {

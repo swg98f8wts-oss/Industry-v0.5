@@ -1,5 +1,4 @@
 import postgres from 'postgres'
-import { withDbRetry } from '@/lib/db'
 import { toInt } from '@/lib/normalize'
 import { encodeForYouCursor } from '@/lib/feed/cursor'
 import { diversifyRankedCandidates } from '@/lib/feed/diversify'
@@ -66,8 +65,8 @@ const EXPLICIT_LIKES_LIMIT = 40
 const EXPLICIT_COMMENTS_LIMIT = 20
 const EXPLICIT_REPOSTS_LIMIT = 25
 const EXPLICIT_BOOKMARKS_LIMIT = 35
-const OPTIONAL_QUERY_TIMEOUT_MS = 1500
-const INTEREST_PROFILE_TIMEOUT_MS = 2000
+const MINIMUM_RANKED_CANDIDATE_MULTIPLIER = 2
+const MINIMUM_RANKED_CANDIDATE_FLOOR = 18
 const DEBUG_FOR_YOU_TIMINGS = process.env.DEBUG_FOR_YOU_TIMINGS === '1'
 
 function createEmptyViewerAuthorSignals() {
@@ -102,44 +101,6 @@ function logForYouTiming(label: string, startedAt: number) {
   }
 
   console.log(`[for-you-timing] ${label}: ${Date.now() - startedAt}ms`)
-}
-
-async function runOptionalFeedQuery<T>(
-  label: string,
-  fallbackValue: T,
-  run: () => Promise<T>,
-  timeoutMs = OPTIONAL_QUERY_TIMEOUT_MS,
-) {
-  let timeoutId: ReturnType<typeof setTimeout> | undefined
-  let finished = false
-
-  const queryPromise = run()
-    .then((value) => {
-      finished = true
-      return value
-    })
-    .catch((error) => {
-      finished = true
-      console.error(`For You ${label} load error:`, error)
-      return fallbackValue
-    })
-
-  const timeoutPromise = new Promise<T>((resolve) => {
-    timeoutId = setTimeout(() => {
-      if (!finished) {
-        console.warn(`For You ${label} timed out after ${timeoutMs}ms`)
-      }
-      resolve(fallbackValue)
-    }, timeoutMs)
-  })
-
-  try {
-    return await Promise.race([queryPromise, timeoutPromise])
-  } finally {
-    if (timeoutId) {
-      clearTimeout(timeoutId)
-    }
-  }
 }
 
 function dampenCount(count: number) {
@@ -205,60 +166,82 @@ async function loadRecentPool(
   },
 ) {
   const recentStart = subtractDays(snapshotAt, RECENT_POOL_LOOKBACK_DAYS)
-  return db<FallbackRow[]>`
-    WITH recent_posts AS (
-      SELECT p.id,
-             p.user_id,
-             p.created_at,
-             p.is_repost,
-             p.original_post_id
-      FROM posts p
-      WHERE p.created_at >= ${recentStart}
-        AND p.created_at <= ${snapshotAt}
-        ${userId ? db`AND p.user_id <> ${userId}` : db``}
-      ORDER BY p.created_at DESC, p.id DESC
-      LIMIT ${limit}
-    ),
-    like_counts AS (
-      SELECT l.post_id, COUNT(*) as likes_count
-      FROM likes l
-      WHERE l.post_id IN (SELECT id FROM recent_posts)
-      GROUP BY l.post_id
-    ),
-    comment_counts AS (
-      SELECT c.post_id, COUNT(*) as comments_count
-      FROM comments c
-      WHERE c.post_id IN (SELECT id FROM recent_posts)
-      GROUP BY c.post_id
-    ),
-    repost_counts AS (
-      SELECT r.post_id, COUNT(*) as reposts_count
-      FROM reposts r
-      WHERE r.post_id IN (SELECT id FROM recent_posts)
-      GROUP BY r.post_id
-    ),
-    bookmark_counts AS (
-      SELECT b.post_id, COUNT(*) as bookmarks_count
-      FROM bookmarks b
-      WHERE b.post_id IN (SELECT id FROM recent_posts)
-      GROUP BY b.post_id
-    )
-    SELECT rp.id,
-           rp.user_id,
-           rp.created_at,
-           rp.is_repost,
-           rp.original_post_id,
-           COALESCE(lc.likes_count, 0) as likes_count,
-           COALESCE(cc.comments_count, 0) as comments_count,
-           COALESCE(rc.reposts_count, 0) as reposts_count,
-           COALESCE(bc.bookmarks_count, 0) as bookmarks_count
-    FROM recent_posts rp
-    LEFT JOIN like_counts lc ON lc.post_id = rp.id
-    LEFT JOIN comment_counts cc ON cc.post_id = rp.id
-    LEFT JOIN repost_counts rc ON rc.post_id = rp.id
-    LEFT JOIN bookmark_counts bc ON bc.post_id = rp.id
-    ORDER BY rp.created_at DESC, rp.id DESC
+  const recentPosts = await db<Pick<FallbackRow, 'id' | 'user_id' | 'created_at' | 'is_repost' | 'original_post_id'>[]>`
+    SELECT p.id,
+           p.user_id,
+           p.created_at,
+           p.is_repost,
+           p.original_post_id
+    FROM posts p
+    WHERE p.created_at >= ${recentStart}
+      AND p.created_at <= ${snapshotAt}
+      ${userId ? db`AND p.user_id <> ${userId}` : db``}
+      ${userId ? db`
+        AND NOT EXISTS (
+          SELECT 1
+          FROM post_events pe
+          WHERE pe.user_id = ${userId}
+            AND pe.post_id = p.id
+            AND pe.event_type = 'hide_post'
+        )
+      ` : db``}
+    ORDER BY p.created_at DESC, p.id DESC
+    LIMIT ${limit}
   `
+
+  if (recentPosts.length === 0) {
+    return [] as FallbackRow[]
+  }
+
+  const postIds = recentPosts.map((row) => row.id)
+  const countRows = await db<Array<{ source: string; post_id: string; count: number | string }>>`
+    SELECT 'likes'::text as source, post_id, COUNT(*) as count
+    FROM likes
+    WHERE post_id IN ${db(postIds)}
+    GROUP BY post_id
+
+    UNION ALL
+
+    SELECT 'comments'::text as source, post_id, COUNT(*) as count
+    FROM comments
+    WHERE post_id IN ${db(postIds)}
+    GROUP BY post_id
+
+    UNION ALL
+
+    SELECT 'reposts'::text as source, post_id, COUNT(*) as count
+    FROM reposts
+    WHERE post_id IN ${db(postIds)}
+    GROUP BY post_id
+
+    UNION ALL
+
+    SELECT 'bookmarks'::text as source, post_id, COUNT(*) as count
+    FROM bookmarks
+    WHERE post_id IN ${db(postIds)}
+    GROUP BY post_id
+  `
+
+  const countMaps = {
+    likes: new Map<string, number>(),
+    comments: new Map<string, number>(),
+    reposts: new Map<string, number>(),
+    bookmarks: new Map<string, number>(),
+  }
+
+  for (const row of countRows) {
+    if (row.source === 'likes' || row.source === 'comments' || row.source === 'reposts' || row.source === 'bookmarks') {
+      countMaps[row.source].set(row.post_id, toInt(row.count))
+    }
+  }
+
+  return recentPosts.map((row) => ({
+    ...row,
+    likes_count: countMaps.likes.get(row.id) ?? 0,
+    comments_count: countMaps.comments.get(row.id) ?? 0,
+    reposts_count: countMaps.reposts.get(row.id) ?? 0,
+    bookmarks_count: countMaps.bookmarks.get(row.id) ?? 0,
+  }))
 }
 
 async function loadCandidateTags(
@@ -486,6 +469,21 @@ function mergeBucketRows(
   }
 }
 
+function selectRecentBackfillRows(
+  rows: FallbackRow[],
+  merged: Map<string, FeedCandidate>,
+  targetCount: number,
+) {
+  if (merged.size >= targetCount) {
+    return [] as FallbackRow[]
+  }
+
+  const needed = targetCount - merged.size
+  return rows
+    .filter((row) => !merged.has(row.id))
+    .slice(0, needed)
+}
+
 function filterAfterCursor(candidates: RankedFeedCandidate[], cursor: ForYouCursor | null) {
   if (!cursor) {
     return candidates
@@ -510,20 +508,18 @@ export async function loadForYouFallbackPage(
   const snapshotAt = cursor?.snapshotAt ?? new Date().toISOString()
   const poolLimit = Math.max(pageSize * 8, RECENT_POOL_MIN_LIMIT)
   const recentPoolStartedAt = Date.now()
-  const [followedRows, rows] = await Promise.all([
-    userId
-      ? db<{ following_id: string }[]>`
-          SELECT following_id
-          FROM follows
-          WHERE follower_id = ${userId}
-        `
-      : Promise.resolve([] as { following_id: string }[]),
-    loadRecentPool(db, {
-      snapshotAt,
-      userId,
-      limit: poolLimit,
-    }),
-  ])
+  const followedRows = userId
+    ? await db<{ following_id: string }[]>`
+        SELECT following_id
+        FROM follows
+        WHERE follower_id = ${userId}
+      `
+    : [] as { following_id: string }[]
+  const rows = await loadRecentPool(db, {
+    snapshotAt,
+    userId,
+    limit: poolLimit,
+  })
   logForYouTiming('recent-pool-and-followed', recentPoolStartedAt)
 
   const followedAuthorIds = new Set(followedRows.map((row) => row.following_id))
@@ -532,33 +528,28 @@ export async function loadForYouFallbackPage(
   let viewerInterestProfile = createEmptyViewerInterestProfile()
   if (userId) {
     const interestProfileStartedAt = Date.now()
-    const [authorInterestProfile, tagInterestProfile] = await Promise.all([
-      runOptionalFeedQuery(
-        'author interest profile',
-        createEmptyViewerAuthorInterestProfile(),
-        () => withDbRetry(
-          (freshDb) => loadViewerAuthorInterestProfile(freshDb, {
-            userId,
-            authorIds: candidateAuthorIds,
-            snapshotAt,
-          }),
-          { attempts: 1 },
-        ),
-        INTEREST_PROFILE_TIMEOUT_MS,
-      ),
-      runOptionalFeedQuery(
-        'tag interest profile',
-        createEmptyViewerTagInterestProfile(),
-        () => withDbRetry(
-          (freshDb) => loadViewerTagInterestProfile(freshDb, {
-            userId,
-            snapshotAt,
-          }),
-          { attempts: 1 },
-        ),
-        INTEREST_PROFILE_TIMEOUT_MS,
-      ),
-    ])
+    let authorInterestProfile = createEmptyViewerAuthorInterestProfile()
+    let tagInterestProfile = createEmptyViewerTagInterestProfile()
+
+    try {
+      authorInterestProfile = await loadViewerAuthorInterestProfile(db, {
+        userId,
+        authorIds: candidateAuthorIds,
+        snapshotAt,
+      })
+    } catch (error) {
+      console.error('For You author interest profile load error:', error)
+    }
+
+    try {
+      tagInterestProfile = await loadViewerTagInterestProfile(db, {
+        userId,
+        snapshotAt,
+      })
+    } catch (error) {
+      console.error('For You tag interest profile load error:', error)
+    }
+
     viewerInterestProfile = {
       ...authorInterestProfile,
       ...tagInterestProfile,
@@ -568,52 +559,40 @@ export async function loadForYouFallbackPage(
 
   const topInterestTagSet = new Set(viewerInterestProfile.topTags)
   const explicitSignalsStartedAt = Date.now()
-  const candidateTagsStartedAt = Date.now()
-  const secondDegreeStartedAt = Date.now()
-  const [
-    explicitSignalsByAuthor,
-    tagsByPostId,
-    secondDegreeSignalsByPostId,
-  ] = await Promise.all([
-    userId && candidateAuthorIds.length > 0
-      ? runOptionalFeedQuery(
-          'explicit author signals',
-          new Map<string, ReturnType<typeof createEmptyViewerAuthorSignals>>(),
-          () => withDbRetry(
-            (freshDb) => loadExplicitAuthorSignalsByRecentPool(freshDb, {
-              userId,
-              authorIds: candidateAuthorIds,
-            }),
-            { attempts: 1 },
-          ),
-        )
-      : Promise.resolve(new Map<string, ReturnType<typeof createEmptyViewerAuthorSignals>>()),
-    topInterestTagSet.size > 0
-      ? runOptionalFeedQuery(
-          'candidate tags',
-          new Map<string, string[]>(),
-          () => withDbRetry(
-            (freshDb) => loadCandidateTags(freshDb, candidatePostIds),
-            { attempts: 1 },
-          ),
-        )
-      : Promise.resolve(new Map<string, string[]>()),
-    userId && followedAuthorIds.size > 0
-      ? runOptionalFeedQuery(
-          'second-degree social',
-          new Map<string, ViewerSecondDegreeSignals>(),
-          () => withDbRetry(
-            (freshDb) => loadSecondDegreeSocialProof(freshDb, {
-              followedUserIds: [...followedAuthorIds],
-              postIds: candidatePostIds,
-            }),
-            { attempts: 1 },
-          ),
-        )
-      : Promise.resolve(new Map<string, ViewerSecondDegreeSignals>()),
-  ])
+  let explicitSignalsByAuthor = new Map<string, ReturnType<typeof createEmptyViewerAuthorSignals>>()
+  if (userId && candidateAuthorIds.length > 0) {
+    try {
+      explicitSignalsByAuthor = await loadExplicitAuthorSignalsByRecentPool(db, {
+        userId,
+        authorIds: candidateAuthorIds,
+      })
+    } catch (error) {
+      console.error('For You explicit author signals load error:', error)
+    }
+  }
   logForYouTiming('explicit-author-signals', explicitSignalsStartedAt)
+  const candidateTagsStartedAt = Date.now()
+  let tagsByPostId = new Map<string, string[]>()
+  if (topInterestTagSet.size > 0) {
+    try {
+      tagsByPostId = await loadCandidateTags(db, candidatePostIds)
+    } catch (error) {
+      console.error('For You candidate tags load error:', error)
+    }
+  }
   logForYouTiming('candidate-tags', candidateTagsStartedAt)
+  const secondDegreeStartedAt = Date.now()
+  let secondDegreeSignalsByPostId = new Map<string, ViewerSecondDegreeSignals>()
+  if (userId && followedAuthorIds.size > 0) {
+    try {
+      secondDegreeSignalsByPostId = await loadSecondDegreeSocialProof(db, {
+        followedUserIds: [...followedAuthorIds],
+        postIds: candidatePostIds,
+      })
+    } catch (error) {
+      console.error('For You second-degree social load error:', error)
+    }
+  }
   logForYouTiming('second-degree-social', secondDegreeStartedAt)
 
   const socialNearLimit = Math.max(pageSize * 2, 24)
@@ -770,6 +749,13 @@ export async function loadForYouFallbackPage(
   mergeBucketRows('second_degree', secondDegree, buildCandidate, merged)
   mergeBucketRows('high_quality', highQuality, buildCandidate, merged)
   mergeBucketRows('exploration', exploration, buildCandidate, merged)
+
+  const minimumRankedCandidateCount = Math.max(
+    pageSize * MINIMUM_RANKED_CANDIDATE_MULTIPLIER,
+    MINIMUM_RANKED_CANDIDATE_FLOOR,
+  )
+  const recentBackfill = selectRecentBackfillRows(rows, merged, minimumRankedCandidateCount)
+  mergeBucketRows('recent_backfill', recentBackfill, buildCandidate, merged)
 
   if (merged.size === 0) {
     mergeBucketRows('high_quality', rows.slice(0, pageSize * 3), buildCandidate, merged)

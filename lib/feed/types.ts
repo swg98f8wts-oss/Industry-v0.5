@@ -7,6 +7,7 @@ export type CandidateBucket =
   | 'second_degree'
   | 'high_quality'
   | 'personalized'
+  | 'recent_backfill'
   | 'exploration'
 
 export interface ViewerAuthorSignals {
@@ -62,6 +63,7 @@ export interface FeedScoreBreakdown {
   engagementScore: number
   freshnessScore: number
   explorationBonus: number
+  hidePostPenalty: number
   weakSignalPenalty: number
 }
 

@@ -203,7 +203,7 @@ export async function createMentionNotifications(
     return
   }
 
-  const rows = await db`
+  const rows = await db<{ id: string; mode: string; enabled: boolean }[]>`
     SELECT u.id,
            COALESCE(ns.mode, 'all') as mode,
            EXISTS (
@@ -217,7 +217,7 @@ export async function createMentionNotifications(
     WHERE lower(u.username) IN ${db(usernames)}
   `
 
-  for (const row of rows as Array<{ id: string; mode: string; enabled: boolean }>) {
+  for (const row of rows) {
     if (!row?.id || row.id === actorUserId) {
       continue
     }

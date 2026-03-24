@@ -4,9 +4,16 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
+    "typecheck": "tsc --noEmit",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "verify": "pnpm typecheck && pnpm lint && npx next build",
+    "smoke:core": "node scripts/smoke_auth_post_comment_notification.mjs",
+    "seed:demo": "node scripts/seed_demo_content.mjs",
+    "supabase:bootstrap:test": "bash scripts/bootstrap_supabase_test_db.sh",
+    "supabase:db:push:test": "supabase db push --db-url \"$SUPABASE_DB_URL\" --include-all",
+    "supabase:status": "supabase status -o env"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.9.1",
