@@ -2,6 +2,7 @@ import { cookies } from 'next/headers'
 import crypto from 'node:crypto'
 import { auth } from '@/auth'
 import { getAuthSecret, getAuthUrl } from '@/lib/server/auth/env'
+import { getSessionVersion } from '@/lib/server/auth/session-state'
 
 const SESSION_COOKIE = 'session_token'
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30
@@ -36,9 +37,10 @@ function signSessionPayload(payload: string, secret: string) {
   return crypto.createHmac('sha256', secret).update(payload).digest('base64url')
 }
 
-function encodeSessionToken(userId: string, secret: string) {
+function encodeSessionToken(userId: string, sessionVersion: number, secret: string) {
   const payload = Buffer.from(JSON.stringify({
     userId,
+    sessionVersion,
     exp: Date.now() + SESSION_TTL_SECONDS * 1000,
   })).toString('base64url')
 
@@ -58,6 +60,7 @@ function decodeSessionToken(token: string, secret: string) {
   try {
     const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
       userId?: string
+      sessionVersion?: number
       exp?: number
     }
 
@@ -65,7 +68,10 @@ function decodeSessionToken(token: string, secret: string) {
       return null
     }
 
-    return { userId: decoded.userId }
+    return {
+      userId: decoded.userId,
+      sessionVersion: typeof decoded.sessionVersion === 'number' ? decoded.sessionVersion : 0,
+    }
   } catch {
     return null
   }
@@ -82,9 +88,14 @@ export async function getSession(): Promise<{ userId: string } | null> {
   const sessionToken = cookieStore.get(SESSION_COOKIE)?.value
   const secret = getAuthSecret()
 
-  if (sessionToken) {
-    if (!secret) return null
-    return decodeSessionToken(sessionToken, secret)
+  if (sessionToken && secret) {
+    const decodedSession = decodeSessionToken(sessionToken, secret)
+    if (decodedSession) {
+      const currentSessionVersion = await getSessionVersion(decodedSession.userId)
+      if (currentSessionVersion !== null && currentSessionVersion === decodedSession.sessionVersion) {
+        return { userId: decodedSession.userId }
+      }
+    }
   }
 
   const hasNextAuthCookie = AUTH_COOKIE_NAMES.some((name) => cookieStore.has(name))
@@ -96,6 +107,15 @@ export async function getSession(): Promise<{ userId: string } | null> {
     const nextAuthSession = await auth()
     const nextAuthUserId = nextAuthSession?.user?.id
     if (nextAuthUserId) {
+      const currentSessionVersion = await getSessionVersion(nextAuthUserId)
+      const tokenSessionVersion = Number((nextAuthSession.user as typeof nextAuthSession.user & {
+        sessionVersion?: number
+      })?.sessionVersion ?? 0)
+
+      if (currentSessionVersion === null || currentSessionVersion !== tokenSessionVersion) {
+        return null
+      }
+
       return { userId: nextAuthUserId }
     }
   } catch {
@@ -105,14 +125,19 @@ export async function getSession(): Promise<{ userId: string } | null> {
   return null
 }
 
-export async function setSession(userId: string) {
+export async function setSession(userId: string, options?: { sessionVersion?: number }) {
   const cookieStore = await cookies()
   const secret = getAuthSecret()
   if (!secret) {
     throw new Error('Missing AUTH_SECRET')
   }
 
-  cookieStore.set(SESSION_COOKIE, encodeSessionToken(userId, secret), {
+  const sessionVersion = options?.sessionVersion ?? await getSessionVersion(userId)
+  if (sessionVersion === null) {
+    throw new Error('User not found')
+  }
+
+  cookieStore.set(SESSION_COOKIE, encodeSessionToken(userId, sessionVersion, secret), {
     httpOnly: true,
     secure: shouldUseSecureCookies(),
     sameSite: 'lax',

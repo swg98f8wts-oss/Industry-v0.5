@@ -12,3 +12,11 @@ command = '''
 pnpm install
 pnpm dev
 '''
+
+[[actions]]
+name = "Start"
+icon = "run"
+command = '''
+npx next build --webpack
+pnpm start
+'''

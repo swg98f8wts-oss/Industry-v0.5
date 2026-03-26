@@ -18,8 +18,10 @@ import NotificationsScreen from "@/components/app/screens/notifications-screen"
 import ProfileScreen from "@/components/app/screens/profile-screen"
 import SettingsScreen from "@/components/app/screens/settings-screen"
 import { useCompose } from "@/hooks/use-compose"
+import { useDebouncedValue } from "@/hooks/use-debounced-value"
 import { useFeed } from "@/hooks/use-feed"
 import { useNotifications } from "@/hooks/use-notifications"
+import { usePullToRefresh } from "@/hooks/use-pull-to-refresh"
 import { useProfile } from "@/hooks/use-profile"
 import type { AppPage, SearchFilter, SettingsTab } from "@/components/app/types"
 import {
@@ -33,9 +35,13 @@ import { getTranslator, type Locale, type Translator } from "@/lib/i18n"
 import { trackPostEvent } from "@/lib/events/track"
 import { consumeCompletedHashtags, extractHashtags, normalizeTag, toDisplayTag } from "@/lib/tags"
 import { signIn } from "next-auth/react"
+import { sanitizeRenderableMediaUrl } from "@/lib/media-url"
 
 const FOR_YOU_FEED_KEY = "/api/posts?tab=for-you"
 const FOLLOWING_FEED_KEY = "/api/posts?tab=following"
+const PROFILE_AVATAR_SIZE = 84
+const PROFILE_AVATAR_LIFT = -36
+const PROFILE_EDITOR_AVATAR_LIFT = -30
 
 const fetcher = async (url: string) => {
   const res = await fetch(url)
@@ -69,10 +75,12 @@ function formatCompactCount(value: number) {
 const APP_SHELL_BOTTOM_OFFSET = "calc(96px + env(safe-area-inset-bottom))"
 
 function ProfileBanner({ url }: { url?: string | null }) {
-  if (url) {
+  const safeUrl = sanitizeRenderableMediaUrl(url)
+
+  if (safeUrl) {
     return (
       <img
-        src={url}
+        src={safeUrl}
         alt=""
         style={{
           width: "100%",
@@ -619,6 +627,8 @@ function CommentsModal({
     }
   }
 
+  const safePostImageUrl = sanitizeRenderableMediaUrl(post.image_url)
+
   return (
     <div
       style={{
@@ -731,9 +741,9 @@ function CommentsModal({
                     ))}
                   </div>
                 )}
-                {post.image_url && (
+                {safePostImageUrl && (
                   <img
-                    src={post.image_url}
+                    src={safePostImageUrl}
                     alt={t("post")}
                     style={{ width: "100%", borderRadius: "14px", marginTop: "10px", maxHeight: "300px", objectFit: "cover" }}
                   />
@@ -1138,12 +1148,12 @@ function UserProfileModal({
 
         {/* Profile info */}
         <div style={{ padding: "0 20px 16px" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginTop: "-30px", marginBottom: "12px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginTop: `${PROFILE_AVATAR_LIFT}px`, marginBottom: "12px" }}>
             <UserAvatar
               src={user.avatar_url}
               initials={user.avatar_initials}
               color={user.avatar_color}
-              size={72}
+              size={PROFILE_AVATAR_SIZE}
               alt={user.display_name}
               style={{ border: "3px solid var(--ui-bg)" }}
             />
@@ -1436,12 +1446,12 @@ function EditProfileModal({
           >
             <ProfileBanner url={bannerUrl} />
           </div>
-          <div style={{ position: "relative", zIndex: 1, padding: "0 14px", marginTop: "-24px" }}>
+          <div style={{ position: "relative", zIndex: 1, padding: "0 14px", marginTop: `${PROFILE_EDITOR_AVATAR_LIFT}px` }}>
             <UserAvatar
               src={avatarUrl}
               initials={user.avatar_initials}
               color={user.avatar_color}
-              size={72}
+              size={PROFILE_AVATAR_SIZE}
               alt={displayName}
               style={{
                 border: "3px solid var(--ui-panel)",
@@ -1666,6 +1676,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
   const [passwordNext, setPasswordNext] = useState("")
   const [savingEmail, setSavingEmail] = useState(false)
   const [savingPassword, setSavingPassword] = useState(false)
+  const [loggingOutAllDevices, setLoggingOutAllDevices] = useState(false)
   const {
     viewingProfile,
     setViewingProfile,
@@ -1706,6 +1717,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     handleTogglePollBuilder,
     resetCompose,
   } = useCompose()
+  const deferredFeedRevalidateTimerRef = useRef<number | null>(null)
   const {
     activeTab,
     setActiveTab,
@@ -1719,6 +1731,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     feedPosts,
     isFeedLoading,
     isForYouLoadingMore,
+    refreshActiveFeed,
   } = useFeed({ authed, page })
   const {
     notificationSettingsData,
@@ -1732,6 +1745,8 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     changeNotificationMode,
     pendingNotificationAccounts,
     toggleNotificationAccount,
+    mutateNotifications,
+    mutateUnreadNotifications,
   } = useNotifications({ authed, page })
   const t = getTranslator(language)
   const isRussian = language === "ru"
@@ -1754,6 +1769,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     votes: t("votes"),
   }
   const dateLocale = language === "ru" ? "ru-RU" : "en-US"
+  const debouncedSearchQuery = useDebouncedValue(searchQuery, 300)
 
   // Auth check
   const { data: meData, mutate: mutateMe } = useSWR("/api/auth/me", fetcher)
@@ -1764,19 +1780,19 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     fetcher
   )
   const { data: searchAccountsData, mutate: mutateSearchAccounts } = useSWR(
-    authed && page === "search" && searchFilter === "accounts" && searchQuery.trim()
-      ? `/api/users/search?q=${encodeURIComponent(searchQuery)}&full=1`
+    authed && page === "search" && searchFilter === "accounts" && debouncedSearchQuery.trim()
+      ? `/api/users/search?q=${encodeURIComponent(debouncedSearchQuery)}&full=1`
       : null,
     fetcher
   )
   const { data: searchTagsData } = useSWR(
-    authed && page === "search" && searchFilter === "tags" && searchQuery.trim() && !activeTag
-      ? `/api/search/tags?q=${encodeURIComponent(searchQuery)}`
+    authed && page === "search" && searchFilter === "tags" && debouncedSearchQuery.trim() && !activeTag
+      ? `/api/search/tags?q=${encodeURIComponent(debouncedSearchQuery)}`
       : null,
     fetcher
   )
   const { data: trendingTagsData } = useSWR(
-    authed && page === "search" && !searchQuery.trim() && !activeTag
+    authed && page === "search" && !debouncedSearchQuery.trim() && !activeTag
       ? "/api/search/trending"
       : null,
     fetcher,
@@ -2115,6 +2131,30 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     })
   }, [getPostCacheKeys, mutateForYouFeed])
 
+  const schedulePostCollectionsRevalidate = useCallback((delayMs = 12_000) => {
+    if (typeof window === "undefined") {
+      revalidatePostCollections()
+      return
+    }
+
+    if (deferredFeedRevalidateTimerRef.current !== null) {
+      window.clearTimeout(deferredFeedRevalidateTimerRef.current)
+    }
+
+    deferredFeedRevalidateTimerRef.current = window.setTimeout(() => {
+      deferredFeedRevalidateTimerRef.current = null
+      revalidatePostCollections()
+    }, delayMs)
+  }, [revalidatePostCollections])
+
+  useEffect(() => {
+    return () => {
+      if (typeof window !== "undefined" && deferredFeedRevalidateTimerRef.current !== null) {
+        window.clearTimeout(deferredFeedRevalidateTimerRef.current)
+      }
+    }
+  }, [])
+
   const patchForYouFeedPages = useCallback((
     updater: (posts: Post[]) => Post[],
   ) => {
@@ -2191,8 +2231,8 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     fetcher
   )
   const { data: searchData } = useSWR(
-    authed && page === "search" && searchFilter === "posts" && searchQuery.trim()
-      ? `/api/posts?search=${encodeURIComponent(searchQuery)}`
+    authed && page === "search" && searchFilter === "posts" && debouncedSearchQuery.trim()
+      ? `/api/posts?search=${encodeURIComponent(debouncedSearchQuery)}`
       : null,
     fetcher
   )
@@ -2217,6 +2257,94 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     () => filterHiddenPosts(feedPosts),
     [feedPosts, filterHiddenPosts],
   )
+  const canUsePullToRefresh =
+    authed === true &&
+    page !== "compose" &&
+    !commentsTarget &&
+    !viewingProfile &&
+    !editingProfile
+
+  const refreshCurrentPage = useCallback(async () => {
+    if (authed !== true) {
+      return
+    }
+
+    if (page === "home") {
+      await refreshActiveFeed()
+      return
+    }
+
+    const tasks: Array<Promise<unknown>> = []
+    const trimmedSearchQuery = debouncedSearchQuery.trim()
+
+    if (page === "search") {
+      if (searchFilter === "accounts" && trimmedSearchQuery) {
+        tasks.push(mutate(`/api/users/search?q=${encodeURIComponent(trimmedSearchQuery)}&full=1`))
+      } else if (searchFilter === "posts" && trimmedSearchQuery) {
+        tasks.push(mutate(`/api/posts?search=${encodeURIComponent(trimmedSearchQuery)}`))
+      } else if (searchFilter === "tags" && activeTag) {
+        tasks.push(mutate(`/api/posts?tag=${encodeURIComponent(normalizeTag(activeTag))}`))
+      } else if (searchFilter === "tags" && trimmedSearchQuery) {
+        tasks.push(mutate(`/api/search/tags?q=${encodeURIComponent(trimmedSearchQuery)}`))
+      } else {
+        tasks.push(mutate("/api/search/trending"))
+      }
+    } else if (page === "notifications") {
+      tasks.push(mutateNotifications())
+      tasks.push(mutateUnreadNotifications())
+    } else if (page === "profile") {
+      if (currentUser?.id) {
+        tasks.push(mutate("/api/auth/me"))
+        tasks.push(mutate(`/api/posts?userId=${currentUser.id}`))
+
+        if (profileTab === "bookmarks") {
+          tasks.push(mutate("/api/posts/bookmarked"))
+        }
+      }
+    } else if (page === "likes") {
+      tasks.push(mutate("/api/posts/liked"))
+    } else if (page === "settings") {
+      tasks.push(mutate("/api/auth/me"))
+      tasks.push(mutate("/api/settings/notifications"))
+    }
+
+    if (tasks.length > 0) {
+      await Promise.allSettled(tasks)
+    }
+  }, [
+    activeTag,
+    authed,
+    currentUser?.id,
+    debouncedSearchQuery,
+    mutateNotifications,
+    mutateUnreadNotifications,
+    page,
+    profileTab,
+    refreshActiveFeed,
+    searchFilter,
+  ])
+  const {
+    pullDistance,
+    isPullReady,
+    isPulling,
+    isRefreshing: isPullRefreshing,
+    handleTouchStart: handlePullTouchStart,
+    handleTouchMove: handlePullTouchMove,
+    handleTouchEnd: handlePullTouchEnd,
+    handleTouchCancel: handlePullTouchCancel,
+  } = usePullToRefresh({
+    containerRef: feedScrollRef,
+    enabled: canUsePullToRefresh,
+    onRefresh: refreshCurrentPage,
+  })
+  const showPullRefreshIndicator = pullDistance > 0 || isPullRefreshing
+  const pullRefreshSpacerHeight = isPullRefreshing ? 44 : pullDistance
+  const pullRefreshIndicatorOffset = isPullRefreshing
+    ? 28
+    : Math.max(12, Math.min(44, pullDistance * 0.64))
+  const pullRefreshIndicatorOpacity = isPullRefreshing
+    ? 1
+    : Math.min(1, pullDistance / 36)
 
   // Optimistic toggle helper: flips boolean field + adjusts count, then fires the real request
   const optimisticToggle = useCallback((
@@ -2273,9 +2401,9 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
         console.error("Toggle action failed:", error)
       })
       .finally(() => {
-        revalidatePostCollections()
+        schedulePostCollectionsRevalidate()
       })
-  }, [cache, forYouFeedPages, getPostCacheKeys, mutateForYouFeed, patchPostCollections, revalidatePostCollections])
+  }, [cache, forYouFeedPages, getPostCacheKeys, mutateForYouFeed, patchPostCollections, schedulePostCollectionsRevalidate])
 
   const handleLike = useCallback((postId: string) => {
     optimisticToggle(postId, "liked", "likes_count", `/api/posts/${postId}/like`)
@@ -2302,8 +2430,8 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
         ? { ...current, comments_count: Number(current.comments_count) + 1 }
         : current
     )
-    revalidatePostCollections()
-  }, [patchPostCollections, revalidatePostCollections])
+    schedulePostCollectionsRevalidate()
+  }, [patchPostCollections, schedulePostCollectionsRevalidate])
 
   const handleCommentDeleted = useCallback((postId: string) => {
     patchPostCollections((posts) =>
@@ -2318,8 +2446,8 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
         ? { ...current, comments_count: Math.max(0, Number(current.comments_count) - 1) }
         : current
     )
-    revalidatePostCollections()
-  }, [patchPostCollections, revalidatePostCollections])
+    schedulePostCollectionsRevalidate()
+  }, [patchPostCollections, schedulePostCollectionsRevalidate])
 
   const buildPostUrl = useCallback((postId: string) => {
     if (typeof window === "undefined") return buildPostPath(postId)
@@ -2664,6 +2792,56 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     replacePath("/")
   }
 
+  const handleLogoutAllDevices = useCallback(async () => {
+    if (loggingOutAllDevices) return
+    if (typeof window !== "undefined" && !window.confirm(t("logoutAllDevicesConfirm"))) return
+
+    setLoggingOutAllDevices(true)
+
+    try {
+      const res = await fetch("/api/auth/logout-all", { method: "POST" })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || t("somethingWrong"))
+      }
+
+      await mutate(
+        (key) => typeof key === "string" && key.startsWith("/api/"),
+        undefined,
+        { revalidate: false },
+      )
+      setPage("home")
+      setQuoteTarget(null)
+      setCommentsTarget(null)
+      clearViewingProfile()
+      setEditingProfile(false)
+      setSearchQuery("")
+      setHiddenPostIds([])
+      resetCompose()
+      setAuthed(false)
+      mutateMe({ user: null }, false)
+      replacePath("/")
+
+      if (typeof window !== "undefined") {
+        window.alert(t("allDevicesLoggedOut"))
+      }
+    } catch (error) {
+      if (typeof window !== "undefined") {
+        window.alert(error instanceof Error ? error.message : t("somethingWrong"))
+      }
+    } finally {
+      setLoggingOutAllDevices(false)
+    }
+  }, [
+    clearViewingProfile,
+    loggingOutAllDevices,
+    mutateMe,
+    replacePath,
+    resetCompose,
+    setEditingProfile,
+    t,
+  ])
+
   const handleSearchFollow = useCallback(async (userId: string) => {
     if (!currentUser) return
 
@@ -2770,13 +2948,20 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
   }, [navigateToPage])
 
   const handleNotificationClick = useCallback((notification: AppNotification) => {
+    if (notification.type === "security_email_changed" || notification.type === "security_password_changed") {
+      setPage("settings")
+      clearViewingProfile()
+      pushPath("/settings")
+      return
+    }
+
     if (notification.post_id) {
       void openPostById(notification.post_id, "push")
       return
     }
 
     void openProfileRoute(notification.actor.id, notification.actor.username, "push")
-  }, [openPostById, openProfileRoute])
+  }, [clearViewingProfile, openPostById, openProfileRoute, pushPath])
 
   const handleUpdateEmail = useCallback(async () => {
     if (!emailDraft.trim() || !emailCurrentPassword) return
@@ -2897,6 +3082,10 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
           from { opacity: 0; transform: scale(0.95) translateY(4px); }
           to   { opacity: 1; transform: scale(1) translateY(0); }
         }
+        @keyframes pullRefreshSpin {
+          from { transform: rotate(0deg); }
+          to   { transform: rotate(360deg); }
+        }
       `}</style>
 
       <div style={{
@@ -2907,6 +3096,10 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
         <div
           ref={feedScrollRef}
           onScroll={handleFeedScroll}
+          onTouchStart={handlePullTouchStart}
+          onTouchMove={handlePullTouchMove}
+          onTouchEnd={handlePullTouchEnd}
+          onTouchCancel={handlePullTouchCancel}
           style={{
             height: "100dvh",
             overflowY: "auto",
@@ -2917,6 +3110,84 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
             WebkitOverflowScrolling: "touch",
           }}
         >
+          <div
+            style={{
+              position: "sticky",
+              top: "10px",
+              zIndex: 160,
+              height: 0,
+              display: "flex",
+              justifyContent: "center",
+              pointerEvents: "none",
+              opacity: showPullRefreshIndicator ? pullRefreshIndicatorOpacity : 0,
+              transition: isPulling ? "none" : "opacity 0.2s ease",
+            }}
+            aria-hidden="true"
+          >
+            <div
+              style={{
+                transform: `translateY(${pullRefreshIndicatorOffset}px)`,
+                transition: isPulling ? "none" : "transform 0.2s ease",
+                padding: "9px 12px",
+                borderRadius: "999px",
+                background: "var(--ui-bg-glass)",
+                backdropFilter: "blur(18px)",
+                border: "1px solid var(--ui-border)",
+                boxShadow: "0 8px 24px var(--ui-shadow)",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "10px",
+              }}
+            >
+              <span
+                style={{
+                  width: "18px",
+                  height: "18px",
+                  borderRadius: "999px",
+                  border: isPullRefreshing
+                    ? "2px solid var(--ui-border-stronger)"
+                    : "2px solid rgba(128, 128, 128, 0.35)",
+                  borderTopColor: isPullRefreshing ? "var(--ui-primary)" : "transparent",
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  animation: isPullRefreshing ? "pullRefreshSpin 0.7s linear infinite" : "none",
+                  color: "var(--ui-primary)",
+                  fontSize: "12px",
+                  fontWeight: 700,
+                  transform: isPullRefreshing
+                    ? "none"
+                    : isPullReady
+                      ? "rotate(180deg)"
+                      : "rotate(0deg)",
+                  transition: isPullRefreshing ? "none" : "transform 0.18s ease",
+                }}
+              >
+                {isPullRefreshing ? "" : "↓"}
+              </span>
+              <span
+                style={{
+                  fontSize: "12px",
+                  fontWeight: 700,
+                  letterSpacing: "-0.02em",
+                  color: "var(--ui-text)",
+                }}
+              >
+                {isPullRefreshing
+                  ? t("refreshingFeed")
+                  : isPullReady
+                    ? t("releaseToRefresh")
+                    : t("pullToRefresh")}
+              </span>
+            </div>
+          </div>
+          <div
+            style={{
+              height: pullRefreshSpacerHeight,
+              transition: isPulling ? "none" : "height 0.2s ease",
+            }}
+            aria-hidden="true"
+          />
           {/* ── HOME ── */}
           {page === "home" && (
             <HomeFeed
@@ -3159,6 +3430,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
               passwordNext={passwordNext}
               savingEmail={savingEmail}
               savingPassword={savingPassword}
+              loggingOutAllDevices={loggingOutAllDevices}
               onBack={() => navigateToPage("profile", "replace")}
               onSetSettingsTab={setSettingsTab}
               onSetTheme={setTheme}
@@ -3182,6 +3454,9 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
               }}
               onEditProfile={() => setEditingProfile(true)}
               onLogout={handleLogout}
+              onLogoutAllDevices={() => {
+                void handleLogoutAllDevices()
+              }}
               onDeleteAccount={handleDeleteAccount}
               t={t}
             />

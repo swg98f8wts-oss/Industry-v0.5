@@ -1,5 +1,7 @@
 import postgres from 'postgres'
 import { requireFirstEnv, resolveProvider } from '@/lib/server/env'
+import { getObservabilityConfig } from '@/lib/server/observability/config'
+import { incrementCounter, recordTiming } from '@/lib/server/observability/store'
 
 export type DatabaseClient = ReturnType<typeof postgres>
 export type DatabaseProvider = 'postgres'
@@ -42,6 +44,19 @@ const RETRYABLE_DB_ERROR_CODES = new Set([
 ])
 
 let databaseAdapter: DatabaseAdapter | null = null
+
+function getDbCallerLabel() {
+  const stack = new Error().stack?.split('\n') ?? []
+  const caller = stack
+    .map((line) => line.trim())
+    .find((line) =>
+      (line.includes('/app/') || line.includes('/lib/'))
+      && !line.includes('/lib/server/db/')
+      && !line.includes('getDbCallerLabel'),
+    )
+
+  return caller ?? 'unknown'
+}
 
 function getConnectionString() {
   return requireFirstEnv(
@@ -103,10 +118,37 @@ async function runDbRetry<T>(
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     const useSharedDb = useSharedOnFirstAttempt && attempt === 1
     const db = useSharedDb ? getSharedDb() : createPostgresClient()
+    const startedAt = performance.now()
 
     try {
-      return await run(db)
+      const result = await run(db)
+      const durationMs = performance.now() - startedAt
+      recordTiming('db.operation', durationMs)
+      incrementCounter('db.operation.success')
+
+      const slowThreshold = getObservabilityConfig().slowDbOperationMs
+      if (durationMs >= slowThreshold) {
+        console.warn('Slow DB operation detected:', {
+          durationMs: Number(durationMs.toFixed(2)),
+          attempt,
+          caller: getDbCallerLabel(),
+        })
+      }
+
+      return result
     } catch (error) {
+      const durationMs = performance.now() - startedAt
+      recordTiming('db.operation', durationMs)
+      incrementCounter('db.operation.error')
+      const slowThreshold = getObservabilityConfig().slowDbOperationMs
+      if (durationMs >= slowThreshold) {
+        console.warn('Slow DB operation failed:', {
+          durationMs: Number(durationMs.toFixed(2)),
+          attempt,
+          caller: getDbCallerLabel(),
+          error: error instanceof Error ? error.message : String(error),
+        })
+      }
       lastError = error
       if (!isRetryableDbError(error) || attempt === attempts) {
         throw error

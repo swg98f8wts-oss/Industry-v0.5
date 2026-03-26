@@ -1,7 +1,9 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
 import { toInt } from '@/lib/normalize'
+import { invalidateFeedCachesForUserAndFollowers, invalidateUserProfileCaches } from '@/lib/server/cache/invalidation'
+import { getProfileValidationErrorMessage, updateProfilePayloadSchema } from '@/lib/server/validation/profile'
 
 export async function PUT(request: NextRequest) {
   try {
@@ -10,21 +12,42 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const payload = await request.json()
-    const hasAvatarUrl = Object.prototype.hasOwnProperty.call(payload, 'avatarUrl')
-    const hasBannerUrl = Object.prototype.hasOwnProperty.call(payload, 'bannerUrl')
-    const username = typeof payload.username === 'string' ? payload.username.trim().toLowerCase() : undefined
-    const displayName = typeof payload.displayName === 'string' ? payload.displayName.trim() : undefined
-    const bio = typeof payload.bio === 'string' ? payload.bio : undefined
-    const location = typeof payload.location === 'string' ? payload.location : undefined
-    const avatarUrl = hasAvatarUrl ? (payload.avatarUrl || null) : undefined
-    const bannerUrl = hasBannerUrl ? (payload.bannerUrl || null) : undefined
+    const payload = await request.json().catch(() => null)
+    const parsed = updateProfilePayloadSchema.safeParse(payload)
+    if (!parsed.success) {
+      return NextResponse.json({ error: getProfileValidationErrorMessage(parsed.error) }, { status: 400 })
+    }
+
+    const hasAvatarUrl = Object.prototype.hasOwnProperty.call(parsed.data, 'avatarUrl')
+    const hasBannerUrl = Object.prototype.hasOwnProperty.call(parsed.data, 'bannerUrl')
+    const {
+      username,
+      displayName,
+      bio,
+      location,
+      avatarUrl,
+      bannerUrl,
+    } = parsed.data
+    const nextUsername = username ?? null
+    const nextDisplayName = displayName ?? null
+    const nextBio = bio ?? null
+    const nextLocation = location ?? null
+    const nextAvatarUrl = avatarUrl ?? null
+    const nextBannerUrl = bannerUrl ?? null
+    const currentUserRows = await withDbRetry((db) => db`
+      SELECT username
+      FROM users
+      WHERE id = ${session.userId}
+      LIMIT 1
+    `)
+
+    const previousUsername = currentUserRows[0]?.username as string | undefined
 
     if (username) {
       const existing = await withDbRetry((db) => db`
         SELECT id
         FROM users
-        WHERE username = ${username} AND id <> ${session.userId}
+        WHERE lower(username) = ${username} AND id <> ${session.userId}
         LIMIT 1
       `)
 
@@ -36,12 +59,12 @@ export async function PUT(request: NextRequest) {
     const rows = await withDbRetry((db) => db`
       WITH updated_user AS (
         UPDATE users
-        SET username = COALESCE(${username}, username),
-            display_name = COALESCE(${displayName}, display_name),
-            bio = COALESCE(${bio}, bio),
-            location = COALESCE(${location}, location),
-            ${hasAvatarUrl ? db`avatar_url = ${avatarUrl},` : db``}
-            ${hasBannerUrl ? db`banner_url = ${bannerUrl},` : db``}
+        SET username = COALESCE(${nextUsername}, username),
+            display_name = COALESCE(${nextDisplayName}, display_name),
+            bio = COALESCE(${nextBio}, bio),
+            location = COALESCE(${nextLocation}, location),
+            ${hasAvatarUrl ? db`avatar_url = ${nextAvatarUrl},` : db``}
+            ${hasBannerUrl ? db`banner_url = ${nextBannerUrl},` : db``}
             updated_at = NOW()
         WHERE id = ${session.userId}
         RETURNING id, username, display_name, email, bio, location, avatar_url, avatar_color, avatar_initials, banner_url, created_at
@@ -58,6 +81,20 @@ export async function PUT(request: NextRequest) {
     }
 
     const user = rows[0]
+    after(async () => {
+      try {
+        await invalidateUserProfileCaches({
+          userIds: [session.userId],
+          usernames: [previousUsername, String(user.username)].filter(
+            (username): username is string => typeof username === 'string' && username.length > 0,
+          ),
+        })
+        await invalidateFeedCachesForUserAndFollowers(session.userId)
+      } catch (cacheError) {
+        console.error('Profile update cache invalidation error:', cacheError)
+      }
+    })
+
     return NextResponse.json({
       user: {
         ...user,

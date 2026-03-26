@@ -1,12 +1,28 @@
 import { after, NextRequest, NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
-import { createNotification, deleteLikeNotification } from '@/lib/notifications'
+import { getRateLimitPolicies } from '@/lib/server/cache/config'
+import { getBackgroundJobConfig } from '@/lib/server/jobs/config'
+import { enqueueBackgroundJob } from '@/lib/server/jobs/queue'
+import { processPendingBackgroundJobsSafely } from '@/lib/server/jobs/processor'
+import { createRateLimitResponse, enforceRateLimit } from '@/lib/server/rate-limit'
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const session = await getSession()
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+
+    const rateLimit = await enforceRateLimit({
+      request,
+      userId: session.userId,
+      policy: {
+        scope: 'post_like',
+        ...getRateLimitPolicies().toggleLike,
+      },
+    })
+    if (rateLimit && !rateLimit.allowed) {
+      return createRateLimitResponse(rateLimit, 'Too many like actions')
+    }
     
     const { id: postId } = await params
 
@@ -48,31 +64,22 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const liked = Boolean(rows[0]?.liked)
     const postOwnerId = rows[0]?.post_owner_id as string | null
 
-    if (postOwnerId) {
-      after(async () => {
-        try {
-          await withDbRetry(async (db) => {
-            if (liked) {
-              await createNotification(db, {
-                recipientUserId: postOwnerId,
-                actorUserId: session.userId,
-                type: 'like',
-                postId,
-              })
-              return
-            }
-
-            await deleteLikeNotification(db, {
-              recipientUserId: postOwnerId,
-              actorUserId: session.userId,
-              postId,
-            })
-          })
-        } catch (notificationError) {
-          console.error('Like notification error:', notificationError)
-        }
+    try {
+      await enqueueBackgroundJob('post_like_side_effects', {
+        actorUserId: session.userId,
+        postId,
+        postOwnerId,
+        liked,
       })
+    } catch (jobError) {
+      console.error('Like side-effect job enqueue error:', jobError)
     }
+
+    after(async () => {
+      await processPendingBackgroundJobsSafely({
+        limit: getBackgroundJobConfig().immediateBatchSize,
+      })
+    })
 
     return NextResponse.json({ liked })
   } catch (error) {

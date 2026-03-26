@@ -1,12 +1,26 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
+import { getRateLimitPolicies } from '@/lib/server/cache/config'
+import { createRateLimitResponse, enforceRateLimit } from '@/lib/server/rate-limit'
 
-export async function POST(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const session = await getSession()
     if (!session?.userId) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+
+    const rateLimit = await enforceRateLimit({
+      request,
+      userId: session.userId,
+      policy: {
+        scope: 'comment_like',
+        ...getRateLimitPolicies().toggleCommentLike,
+      },
+    })
+    if (rateLimit && !rateLimit.allowed) {
+      return createRateLimitResponse(rateLimit, 'Too many comment like actions')
     }
 
     const { id: commentId } = await params

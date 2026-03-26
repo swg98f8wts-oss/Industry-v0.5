@@ -6,6 +6,7 @@ import type { PostLabels } from "@/components/post-card"
 import PostStream from "@/components/app/post-stream"
 import type { ProfileTab } from "@/components/app/types"
 import type { Post, User } from "@/lib/types"
+import { sanitizeRenderableMediaUrl } from "@/lib/media-url"
 
 type ProfileBannerProps = {
   url?: string | null
@@ -16,11 +17,16 @@ type ProfileStatItemProps = {
   label: string
 }
 
+const PROFILE_AVATAR_SIZE = 84
+const PROFILE_AVATAR_LIFT = -36
+
 function ProfileBanner({ url }: ProfileBannerProps) {
-  if (url) {
+  const safeUrl = sanitizeRenderableMediaUrl(url)
+
+  if (safeUrl) {
     return (
       <img
-        src={url}
+        src={safeUrl}
         alt=""
         style={{
           width: "100%",
@@ -198,12 +204,12 @@ export default function ProfileScreen({
       <div>
         <ProfileBanner url={currentUser.banner_url} />
         <div style={{ padding: "0 20px 16px" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginTop: "-30px", marginBottom: "12px" }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginTop: `${PROFILE_AVATAR_LIFT}px`, marginBottom: "12px" }}>
             <UserAvatar
               src={currentUser.avatar_url}
               initials={currentUser.avatar_initials}
               color={currentUser.avatar_color}
-              size={72}
+              size={PROFILE_AVATAR_SIZE}
               alt={currentUser.display_name}
               style={{ border: "3px solid var(--ui-bg)" }}
             />

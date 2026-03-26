@@ -41,6 +41,7 @@ type UseFeedResult = {
   hasForYouMore: boolean
   isForYouLoadingMore: boolean
   isForYouValidating: boolean
+  refreshActiveFeed: () => Promise<void>
 }
 
 export function useFeed({
@@ -58,6 +59,20 @@ export function useFeed({
   const feedScrollRef = useRef<HTMLDivElement>(null)
   const lastScrollTopRef = useRef(0)
   const lastForYouSessionRefreshRef = useRef(0)
+  const pendingRefreshResolversRef = useRef<Array<() => void>>([])
+  const pendingRefreshTimeoutRef = useRef<number | null>(null)
+  const pendingForYouRefreshRef = useRef<{
+    awaitingValidation: boolean
+  } | null>(null)
+
+  const resolvePendingRefreshes = useCallback(() => {
+    pendingRefreshResolversRef.current.splice(0).forEach((resolve) => resolve())
+
+    if (typeof window !== "undefined" && pendingRefreshTimeoutRef.current !== null) {
+      window.clearTimeout(pendingRefreshTimeoutRef.current)
+      pendingRefreshTimeoutRef.current = null
+    }
+  }, [])
 
   useEffect(() => {
     const measure = () => {
@@ -101,7 +116,7 @@ export function useFeed({
     getForYouFeedPageKey,
     fetcher,
     {
-      refreshInterval: activeTab === "for-you" ? 10000 : 0,
+      refreshInterval: 0,
       revalidateFirstPage: true,
       revalidateAll: false,
     },
@@ -157,7 +172,7 @@ export function useFeed({
     }
   }, [authed, refreshForYouSession])
 
-  const { data: followingData } = useSWR<PostsResponse>(
+  const { data: followingData, mutate: mutateFollowingFeed } = useSWR<PostsResponse>(
     authed && activeTab === "following" ? FOLLOWING_FEED_KEY : null,
     fetcher,
     { refreshInterval: 10000 },
@@ -183,6 +198,68 @@ export function useFeed({
     activeTab === "for-you"
       ? isForYouLoadingInitial
       : authed === true && activeTab === "following" && !followingData
+
+  useEffect(() => {
+    const pending = pendingForYouRefreshRef.current
+
+    if (!pending) {
+      return
+    }
+
+    if (pending.awaitingValidation) {
+      if (isForYouValidating) {
+        pending.awaitingValidation = false
+      }
+      return
+    }
+
+    if (!isForYouValidating) {
+      pendingForYouRefreshRef.current = null
+      resolvePendingRefreshes()
+    }
+  }, [forYouSessionKey, isForYouValidating, resolvePendingRefreshes])
+
+  useEffect(() => {
+    return () => {
+      resolvePendingRefreshes()
+    }
+  }, [resolvePendingRefreshes])
+
+  const refreshActiveFeed = useCallback(() => {
+    if (authed !== true || page !== "home") {
+      return Promise.resolve()
+    }
+
+    return new Promise<void>((resolve) => {
+      pendingRefreshResolversRef.current.push(resolve)
+
+      if (typeof window !== "undefined") {
+        if (pendingRefreshTimeoutRef.current !== null) {
+          window.clearTimeout(pendingRefreshTimeoutRef.current)
+        }
+
+        pendingRefreshTimeoutRef.current = window.setTimeout(() => {
+          pendingForYouRefreshRef.current = null
+          resolvePendingRefreshes()
+        }, 3500)
+      }
+
+      if (activeTab === "for-you") {
+        pendingForYouRefreshRef.current = { awaitingValidation: true }
+        lastForYouSessionRefreshRef.current = Date.now()
+        setForYouSessionKey((current) => current + 1)
+        return
+      }
+
+      void mutateFollowingFeed()
+        .catch(() => {
+          // Following refresh should fail soft and keep the current UI stable.
+        })
+        .finally(() => {
+          resolvePendingRefreshes()
+        })
+    })
+  }, [activeTab, authed, mutateFollowingFeed, page, resolvePendingRefreshes])
 
   const handleFeedScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
     if (page !== "home") return
@@ -230,5 +307,6 @@ export function useFeed({
     hasForYouMore,
     isForYouLoadingMore,
     isForYouValidating,
+    refreshActiveFeed,
   }
 }

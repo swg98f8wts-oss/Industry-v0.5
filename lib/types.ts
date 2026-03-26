@@ -24,7 +24,13 @@ export interface SearchTag {
 
 export interface AppNotification {
   id: string
-  type: "follow" | "like" | "comment" | "mention"
+  type:
+    | "follow"
+    | "like"
+    | "comment"
+    | "mention"
+    | "security_email_changed"
+    | "security_password_changed"
   post_id?: string | null
   comment_id?: string | null
   created_at: string

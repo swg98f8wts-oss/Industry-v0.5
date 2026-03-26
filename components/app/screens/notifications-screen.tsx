@@ -90,7 +90,11 @@ export default function NotificationsScreen({
                 ? t("likedYourPost")
                 : notification.type === "comment"
                   ? t("commentedOnYourPost")
-                  : t("mentionedYou")
+                  : notification.type === "mention"
+                    ? t("mentionedYou")
+                    : notification.type === "security_email_changed"
+                      ? t("securityEmailChanged")
+                      : t("securityPasswordChanged")
             const preview = notification.comment_preview || notification.post_preview || ""
 
             return (

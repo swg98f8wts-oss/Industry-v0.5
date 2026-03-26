@@ -1,6 +1,9 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
+import { getBackgroundJobConfig } from '@/lib/server/jobs/config'
+import { enqueueBackgroundJob } from '@/lib/server/jobs/queue'
+import { processPendingBackgroundJobsSafely } from '@/lib/server/jobs/processor'
 
 export async function DELETE(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -15,9 +18,10 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
     }
 
     const rows = await withDbRetry((db) => db`
-      SELECT id, user_id, post_id
-      FROM comments
-      WHERE id = ${commentId}
+      SELECT c.id, c.user_id, c.post_id, p.user_id as post_owner_id
+      FROM comments c
+      JOIN posts p ON p.id = c.post_id
+      WHERE c.id = ${commentId}
       LIMIT 1
     `)
 
@@ -47,6 +51,22 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
       SET comments_count = GREATEST(COALESCE(comments_count, 0) - 1, 0)
       WHERE id IN (SELECT post_id FROM deleted_comment)
     `)
+
+    const postOwnerId = rows[0].post_owner_id as string | null
+    try {
+      await enqueueBackgroundJob('comment_delete_side_effects', {
+        actorUserId: session.userId,
+        postOwnerId,
+      })
+    } catch (jobError) {
+      console.error('Comment delete side-effect job enqueue error:', jobError)
+    }
+
+    after(async () => {
+      await processPendingBackgroundJobsSafely({
+        limit: getBackgroundJobConfig().immediateBatchSize,
+      })
+    })
 
     for (const row of unreadRows) {
       await withDbRetry((db) => db`

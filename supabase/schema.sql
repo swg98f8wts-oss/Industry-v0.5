@@ -1,4 +1,5 @@
 create extension if not exists "pgcrypto";
+create extension if not exists "pg_trgm";
 
 create table if not exists users (
   id uuid primary key default gen_random_uuid(),
@@ -6,6 +7,7 @@ create table if not exists users (
   display_name text not null,
   email text not null unique,
   password_hash text not null,
+  session_version integer not null default 0,
   bio text,
   location text,
   avatar_color text,
@@ -85,6 +87,31 @@ create table if not exists post_events (
   created_at timestamptz not null default now()
 );
 
+create table if not exists security_events (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid references users(id) on delete set null,
+  event_type text not null,
+  ip_address text,
+  user_agent text,
+  metadata jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists background_jobs (
+  id uuid primary key default gen_random_uuid(),
+  job_type text not null,
+  payload jsonb not null default '{}'::jsonb,
+  status text not null default 'pending',
+  attempts integer not null default 0,
+  max_attempts integer not null default 5,
+  available_at timestamptz not null default now(),
+  locked_at timestamptz,
+  last_error text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint background_jobs_status_check check (status in ('pending', 'processing', 'failed'))
+);
+
 create index if not exists posts_user_id_idx on posts(user_id);
 create index if not exists posts_created_at_idx on posts(created_at desc);
 create index if not exists posts_user_id_created_at_idx on posts(user_id, created_at desc);
@@ -98,8 +125,19 @@ create index if not exists bookmarks_user_id_created_at_post_id_idx on bookmarks
 create index if not exists reposts_user_id_created_at_post_id_idx on reposts(user_id, created_at desc, post_id);
 create index if not exists follows_follower_id_idx on follows(follower_id);
 create index if not exists oauth_accounts_user_id_idx on oauth_accounts(user_id);
+create index if not exists users_email_lower_idx on users(lower(email));
+create index if not exists users_username_lower_idx on users(lower(username));
+create index if not exists users_username_lower_trgm_idx on users using gin (lower(username) gin_trgm_ops);
+create index if not exists users_display_name_lower_trgm_idx on users using gin (lower(display_name) gin_trgm_ops);
+create index if not exists posts_content_search_tsv_idx on posts using gin (to_tsvector('simple', coalesce(content, ''))) where is_repost = false;
+create index if not exists posts_content_lower_trgm_idx on posts using gin (lower(content) gin_trgm_ops) where is_repost = false;
+create index if not exists post_tags_tag_prefix_idx on post_tags (tag text_pattern_ops);
 create index if not exists post_events_user_id_post_id_idx on post_events(user_id, post_id);
 create index if not exists post_events_post_id_idx on post_events(post_id);
 create index if not exists post_events_event_type_idx on post_events(event_type);
 create index if not exists post_events_created_at_idx on post_events(created_at desc);
 create index if not exists post_events_user_id_created_at_idx on post_events(user_id, created_at desc);
+create index if not exists security_events_user_created_idx on security_events(user_id, created_at desc);
+create index if not exists security_events_type_created_idx on security_events(event_type, created_at desc);
+create index if not exists background_jobs_pending_idx on background_jobs(status, available_at, created_at);
+create index if not exists background_jobs_job_type_idx on background_jobs(job_type, status, available_at);

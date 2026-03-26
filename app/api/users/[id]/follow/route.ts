@@ -1,7 +1,9 @@
 import { after, NextRequest, NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
-import { createNotification, deleteFollowNotification } from '@/lib/notifications'
+import { getBackgroundJobConfig } from '@/lib/server/jobs/config'
+import { enqueueBackgroundJob } from '@/lib/server/jobs/queue'
+import { processPendingBackgroundJobsSafely } from '@/lib/server/jobs/processor'
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -31,26 +33,20 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     `)
 
     const following = Boolean(rows[0]?.following)
-    after(async () => {
-      try {
-        await withDbRetry(async (db) => {
-          if (following) {
-            await createNotification(db, {
-              recipientUserId: targetUserId,
-              actorUserId: session.userId,
-              type: 'follow',
-            })
-            return
-          }
+    try {
+      await enqueueBackgroundJob('follow_side_effects', {
+        actorUserId: session.userId,
+        targetUserId,
+        following,
+      })
+    } catch (jobError) {
+      console.error('Follow side-effect job enqueue error:', jobError)
+    }
 
-          await deleteFollowNotification(db, {
-            recipientUserId: targetUserId,
-            actorUserId: session.userId,
-          })
-        })
-      } catch (notificationError) {
-        console.error('Follow notification error:', notificationError)
-      }
+    after(async () => {
+      await processPendingBackgroundJobsSafely({
+        limit: getBackgroundJobConfig().immediateBatchSize,
+      })
     })
 
     return NextResponse.json({ following })

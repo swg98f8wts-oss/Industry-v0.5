@@ -1,10 +1,11 @@
-import { withDbRetry, withIsolatedDbRetry } from '@/lib/server/db'
 import { resolveProvider } from '@/lib/server/env'
 import { getCacheAdapter } from '@/lib/server/cache'
-import { loadForYouFeedPage as loadDatabaseForYouFeedPage } from '@/lib/feed/for-you'
+import { getCacheTtls } from '@/lib/server/cache/config'
+import { cacheKeys } from '@/lib/server/cache/keys'
+import { loadThroughCache } from '@/lib/server/cache/service'
+import { loadForYouFeedPage as loadPipelineForYouFeedPage } from '@/lib/server/feed/for-you-pipeline'
+import { incrementCounter } from '@/lib/server/observability/store'
 import type { ForYouCursor, ForYouFeedPage } from '@/lib/feed/types'
-import { attachPollsToPosts, loadPollsByPostId } from '@/lib/post-polls'
-import { attachTagsToPosts, loadTagsByPostIds } from '@/lib/post-tags'
 
 type FeedProvider = 'database'
 
@@ -29,25 +30,26 @@ class DatabaseFeedService implements FeedService {
     cursor: ForYouCursor | null
     pageSize: number
   }) {
-    // Stage 1 keeps cache optional, but the feed entry point already depends on the cache layer.
     getCacheAdapter()
+    incrementCounter('feed.for_you.request')
 
-    const page = await withDbRetry((db) =>
-      loadDatabaseForYouFeedPage(db, {
+    const ttlSeconds = getCacheTtls().forYouFeedSeconds
+    const cacheKey = cacheKeys.feedForYou({
+      userId,
+      cursor: cursor ? Buffer.from(JSON.stringify(cursor)).toString('base64url') : null,
+      pageSize,
+    })
+
+    return loadThroughCache(cacheKey, ttlSeconds, () =>
+      loadPipelineForYouFeedPage({
         userId,
         cursor,
         pageSize,
       }),
+      {
+        metric: 'feed.for_you.page',
+      },
     )
-
-    const postIds = page.posts.map((post) => post.id)
-    const pollsByPostId = await withIsolatedDbRetry((db) => loadPollsByPostId(db, postIds, userId))
-    const tagsByPostId = await withIsolatedDbRetry((db) => loadTagsByPostIds(db, postIds))
-
-    return {
-      nextCursor: page.nextCursor,
-      posts: attachTagsToPosts(attachPollsToPosts(page.posts, pollsByPostId), tagsByPostId),
-    }
   }
 }
 

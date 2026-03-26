@@ -1,6 +1,15 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
 import { withDbRetry, withIsolatedDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
+import {
+  invalidateFeedCachesForUserAndFollowers,
+  invalidateGuestForYouFeedCaches,
+  invalidateUserProfileCaches,
+} from '@/lib/server/cache/invalidation'
+import {
+  refreshForYouCandidateSetForUserAndFollowers,
+  refreshForYouCandidateSets,
+} from '@/lib/server/feed/for-you-pipeline'
 import { normalizePostRow } from '@/lib/post-row'
 import { attachPollsToPosts, loadPollsByPostId } from '@/lib/post-polls'
 import { attachTagsToPosts, loadTagsByPostIds } from '@/lib/post-tags'
@@ -95,6 +104,23 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
     await withDbRetry((db) => db`
       DELETE FROM posts WHERE id = ${postId}
     `)
+
+    after(async () => {
+      try {
+        await invalidateFeedCachesForUserAndFollowers(session.userId)
+        await invalidateGuestForYouFeedCaches()
+        await invalidateUserProfileCaches({ userIds: [session.userId] })
+      } catch (cacheError) {
+        console.error('Delete post cache invalidation error:', cacheError)
+      }
+
+      try {
+        await refreshForYouCandidateSetForUserAndFollowers(session.userId)
+        await refreshForYouCandidateSets([null])
+      } catch (feedRefreshError) {
+        console.error('Delete post feed refresh error:', feedRefreshError)
+      }
+    })
 
     return NextResponse.json({ success: true })
   } catch (error) {

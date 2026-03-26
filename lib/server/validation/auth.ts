@@ -1,0 +1,41 @@
+import { z } from 'zod'
+import {
+  displayNameSchema,
+  emailSchema,
+  getValidationErrorMessage,
+  requiredPasswordSchema,
+  strongPasswordSchema,
+  usernameSchema,
+} from '@/lib/server/validation/common'
+
+export const loginPayloadSchema = z.object({
+  email: emailSchema,
+  password: requiredPasswordSchema,
+}).strip()
+
+export const registerPayloadSchema = z.object({
+  username: usernameSchema,
+  displayName: displayNameSchema,
+  email: emailSchema,
+  password: strongPasswordSchema,
+}).strip()
+
+export const updateEmailPayloadSchema = z.object({
+  currentPassword: requiredPasswordSchema,
+  email: emailSchema,
+}).strip()
+
+export const updatePasswordPayloadSchema = z.object({
+  currentPassword: requiredPasswordSchema,
+  newPassword: strongPasswordSchema,
+}).strip().refine(
+  (value) => value.currentPassword !== value.newPassword,
+  {
+    message: 'New password must be different from the current password',
+    path: ['newPassword'],
+  },
+)
+
+export function getAuthValidationErrorMessage(error: z.ZodError) {
+  return getValidationErrorMessage(error)
+}

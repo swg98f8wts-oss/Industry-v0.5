@@ -5,6 +5,7 @@ import type {
   ViewerImplicitAuthorSignals,
   ViewerSecondDegreeSignals,
 } from '@/lib/feed/types'
+import { getForYouRankingTuning } from '@/lib/server/feed/config'
 
 export const FOR_YOU_RANKING_WEIGHTS = {
   followBoost: 6,
@@ -136,6 +137,7 @@ export function computeFreshnessScore(createdAt: string, snapshotAt: string) {
 }
 
 export function rankFeedCandidate(candidate: FeedCandidate, snapshotAt: string): RankedFeedCandidate {
+  const tuning = getForYouRankingTuning()
   const followedBoost = candidate.isFollowedAuthor ? FOR_YOU_RANKING_WEIGHTS.followBoost : 0
   const affinityBoost = computeAffinityBoost(candidate.viewerAuthorSignals)
   const implicitAffinityBoost = computeImplicitAffinityBoost(candidate.viewerImplicitAuthorSignals)
@@ -150,16 +152,14 @@ export function rankFeedCandidate(candidate: FeedCandidate, snapshotAt: string):
   const weakSignalPenalty = computeWeakSignalPenalty(candidate.viewerImplicitAuthorSignals)
   // TODO(phase-5): add lightweight post-type affinity once we have enough stable behavioral data to justify it.
   const total = roundScore(
-    followedBoost +
-      affinityBoost +
-      implicitAffinityBoost +
-      interestMatchScore +
-      secondDegreeSocialScore +
-      engagementScore +
-      freshnessScore -
-      hidePostPenalty -
-      weakSignalPenalty +
-      explorationBonus
+    followedBoost * tuning.followMultiplier +
+      (affinityBoost + implicitAffinityBoost) * tuning.affinityMultiplier +
+      interestMatchScore * tuning.interestMultiplier +
+      secondDegreeSocialScore * tuning.secondDegreeMultiplier +
+      engagementScore * tuning.engagementMultiplier +
+      freshnessScore * tuning.freshnessMultiplier -
+      (hidePostPenalty + weakSignalPenalty) * tuning.penaltyMultiplier +
+      explorationBonus * tuning.explorationMultiplier
   )
 
   return {

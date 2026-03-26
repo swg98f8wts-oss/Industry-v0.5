@@ -2,21 +2,34 @@ import { NextRequest, NextResponse } from 'next/server'
 import bcrypt from 'bcryptjs'
 import { withDbRetry } from '@/lib/db'
 import { setSession } from '@/lib/auth'
+import { getRateLimitPolicies } from '@/lib/server/cache/config'
+import { createRateLimitResponse, enforceRateLimit } from '@/lib/server/rate-limit'
+import { getAuthValidationErrorMessage, registerPayloadSchema } from '@/lib/server/validation/auth'
 
 export async function POST(request: NextRequest) {
   try {
-    const { username, displayName, email, password } = await request.json()
-
-    if (!username || !displayName || !email || !password) {
-      return NextResponse.json({ error: 'All fields are required' }, { status: 400 })
+    const rateLimit = await enforceRateLimit({
+      request,
+      policy: {
+        scope: 'auth_register',
+        ...getRateLimitPolicies().authRegister,
+      },
+    })
+    if (rateLimit && !rateLimit.allowed) {
+      return createRateLimitResponse(rateLimit, 'Too many registration attempts')
     }
 
-    if (password.length < 6) {
-      return NextResponse.json({ error: 'Password must be at least 6 characters' }, { status: 400 })
+    const payload = await request.json().catch(() => null)
+    const parsed = registerPayloadSchema.safeParse(payload)
+    if (!parsed.success) {
+      return NextResponse.json({ error: getAuthValidationErrorMessage(parsed.error) }, { status: 400 })
     }
+    const { username, displayName, email, password } = parsed.data
 
     const existing = await withDbRetry((db) => db`
-      SELECT id FROM users WHERE username = ${username} OR email = ${email}
+      SELECT id
+      FROM users
+      WHERE lower(username) = ${username} OR lower(email) = ${email}
     `)
     if (existing.length > 0) {
       return NextResponse.json({ error: 'Username or email already exists' }, { status: 409 })
@@ -28,14 +41,15 @@ export async function POST(request: NextRequest) {
     const avatarColor = colors[Math.floor(Math.random() * colors.length)]
 
     const rows = await withDbRetry((db) => db`
-      INSERT INTO users (username, display_name, email, password_hash, avatar_initials, avatar_color)
-      VALUES (${username}, ${displayName}, ${email}, ${passwordHash}, ${initials}, ${avatarColor})
-      RETURNING id, username, display_name, email, bio, location, avatar_url, avatar_color, avatar_initials, banner_url, created_at
+      INSERT INTO users (username, display_name, email, password_hash, avatar_initials, avatar_color, updated_at)
+      VALUES (${username}, ${displayName}, ${email}, ${passwordHash}, ${initials}, ${avatarColor}, NOW())
+      RETURNING id, username, display_name, email, bio, location, avatar_url, avatar_color, avatar_initials, banner_url, created_at, session_version
     `)
 
-    await setSession(rows[0].id)
+    await setSession(String(rows[0].id), { sessionVersion: Number(rows[0].session_version ?? 0) })
 
-    return NextResponse.json({ user: rows[0] }, { status: 201 })
+    const { session_version: _, ...safeUser } = rows[0]
+    return NextResponse.json({ user: safeUser }, { status: 201 })
   } catch (error) {
     console.error('Register error:', error)
     return NextResponse.json({ error: 'Registration failed' }, { status: 500 })

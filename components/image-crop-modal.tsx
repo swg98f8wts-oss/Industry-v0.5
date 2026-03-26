@@ -1,6 +1,6 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useState, type PointerEvent as ReactPointerEvent } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
 import { XIcon } from "./icons"
 
 type CropMode = "avatar" | "banner"
@@ -56,6 +56,21 @@ function loadImage(src: string) {
   })
 }
 
+function clampScale(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value))
+}
+
+function getDistance(a: { x: number; y: number }, b: { x: number; y: number }) {
+  return Math.hypot(a.x - b.x, a.y - b.y)
+}
+
+function getCenter(a: { x: number; y: number }, b: { x: number; y: number }) {
+  return {
+    x: (a.x + b.x) / 2,
+    y: (a.y + b.y) / 2,
+  }
+}
+
 export default function ImageCropModal({
   mode,
   src,
@@ -74,6 +89,26 @@ export default function ImageCropModal({
   const [scale, setScale] = useState(1)
   const [offset, setOffset] = useState({ x: 0, y: 0 })
   const [applying, setApplying] = useState(false)
+  const viewportRef = useRef<HTMLDivElement | null>(null)
+  const activePointersRef = useRef(new Map<number, { x: number; y: number }>())
+  const gestureRef = useRef<
+    | {
+        type: "pan"
+        pointerId: number
+        startPoint: { x: number; y: number }
+        startOffset: { x: number; y: number }
+      }
+    | {
+        type: "pinch"
+        pointerIds: [number, number]
+        startDistance: number
+        startScale: number
+        anchor: { x: number; y: number }
+      }
+    | null
+  >(null)
+  const scaleRef = useRef(scale)
+  const offsetRef = useRef(offset)
 
   useEffect(() => {
     let active = true
@@ -105,6 +140,8 @@ export default function ImageCropModal({
     if (!imageSize) return
     setScale(minScale)
     setOffset({ x: 0, y: 0 })
+    activePointersRef.current.clear()
+    gestureRef.current = null
   }, [imageSize, minScale])
 
   useEffect(() => {
@@ -117,40 +154,175 @@ export default function ImageCropModal({
     )
   }, [config.viewportHeight, config.viewportWidth, imageSize, scale])
 
+  useEffect(() => {
+    scaleRef.current = scale
+  }, [scale])
+
+  useEffect(() => {
+    offsetRef.current = offset
+  }, [offset])
+
   const displayWidth = imageSize ? imageSize.width * scale : config.viewportWidth
   const displayHeight = imageSize ? imageSize.height * scale : config.viewportHeight
   const left = (config.viewportWidth - displayWidth) / 2 + offset.x
   const top = (config.viewportHeight - displayHeight) / 2 + offset.y
 
-  const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!imageSize) return
-    event.preventDefault()
+  const maxScale = Math.max(minScale * 4, minScale + 0.75)
 
-    const startPoint = { x: event.clientX, y: event.clientY }
-    const startOffset = offset
+  const getLocalPoint = useCallback((clientX: number, clientY: number) => {
+    const rect = viewportRef.current?.getBoundingClientRect()
 
-    const handlePointerMove = (moveEvent: PointerEvent) => {
-      const nextOffset = {
-        x: startOffset.x + (moveEvent.clientX - startPoint.x),
-        y: startOffset.y + (moveEvent.clientY - startPoint.y),
+    if (!rect) {
+      return { x: clientX, y: clientY }
+    }
+
+    return {
+      x: clientX - rect.left,
+      y: clientY - rect.top,
+    }
+  }, [])
+
+  const getPinchOffset = useCallback((params: {
+    center: { x: number; y: number }
+    anchor: { x: number; y: number }
+    nextScale: number
+  }) => {
+    if (!imageSize) return offsetRef.current
+
+    const leftAtScale = params.center.x - params.anchor.x * params.nextScale
+    const topAtScale = params.center.y - params.anchor.y * params.nextScale
+
+    return clampOffset(
+      {
+        x: leftAtScale - (config.viewportWidth - imageSize.width * params.nextScale) / 2,
+        y: topAtScale - (config.viewportHeight - imageSize.height * params.nextScale) / 2,
+      },
+      imageSize,
+      params.nextScale,
+      {
+        width: config.viewportWidth,
+        height: config.viewportHeight,
+      },
+    )
+  }, [config.viewportHeight, config.viewportWidth, imageSize])
+
+  const restartGesture = useCallback(() => {
+    if (!imageSize) {
+      gestureRef.current = null
+      return
+    }
+
+    const activePointers = Array.from(activePointersRef.current.entries())
+
+    if (activePointers.length >= 2) {
+      const [[firstId, firstPoint], [secondId, secondPoint]] = activePointers
+      const center = getCenter(firstPoint, secondPoint)
+      const currentScale = scaleRef.current
+      const currentOffset = offsetRef.current
+      const currentLeft = (config.viewportWidth - imageSize.width * currentScale) / 2 + currentOffset.x
+      const currentTop = (config.viewportHeight - imageSize.height * currentScale) / 2 + currentOffset.y
+
+      gestureRef.current = {
+        type: "pinch",
+        pointerIds: [firstId, secondId],
+        startDistance: Math.max(getDistance(firstPoint, secondPoint), 1),
+        startScale: currentScale,
+        anchor: {
+          x: (center.x - currentLeft) / currentScale,
+          y: (center.y - currentTop) / currentScale,
+        },
       }
+      return
+    }
 
-      setOffset(
-        clampOffset(nextOffset, imageSize, scale, {
-          width: config.viewportWidth,
-          height: config.viewportHeight,
-        }),
+    if (activePointers.length === 1) {
+      const [[pointerId, point]] = activePointers
+      gestureRef.current = {
+        type: "pan",
+        pointerId,
+        startPoint: point,
+        startOffset: offsetRef.current,
+      }
+      return
+    }
+
+    gestureRef.current = null
+  }, [config.viewportHeight, config.viewportWidth, imageSize])
+
+  const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!imageSize || applying) return
+    if (event.pointerType === "mouse" && event.button !== 0) return
+
+    event.preventDefault()
+    event.currentTarget.setPointerCapture(event.pointerId)
+    activePointersRef.current.set(event.pointerId, getLocalPoint(event.clientX, event.clientY))
+    restartGesture()
+  }, [applying, getLocalPoint, imageSize, restartGesture])
+
+  const handlePointerMove = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!imageSize || applying || !activePointersRef.current.has(event.pointerId)) return
+
+    event.preventDefault()
+    activePointersRef.current.set(event.pointerId, getLocalPoint(event.clientX, event.clientY))
+    const gesture = gestureRef.current
+
+    if (!gesture) return
+
+    if (gesture.type === "pinch") {
+      const first = activePointersRef.current.get(gesture.pointerIds[0])
+      const second = activePointersRef.current.get(gesture.pointerIds[1])
+
+      if (!first || !second) return
+
+      const distance = Math.max(getDistance(first, second), 1)
+      const center = getCenter(first, second)
+      const nextScale = clampScale(
+        gesture.startScale * (distance / gesture.startDistance),
+        minScale,
+        maxScale,
       )
+      const nextOffset = getPinchOffset({
+        center,
+        anchor: gesture.anchor,
+        nextScale,
+      })
+
+      setScale(nextScale)
+      scaleRef.current = nextScale
+      setOffset(nextOffset)
+      offsetRef.current = nextOffset
+      return
     }
 
-    const handlePointerUp = () => {
-      window.removeEventListener("pointermove", handlePointerMove)
-      window.removeEventListener("pointerup", handlePointerUp)
+    const pointer = activePointersRef.current.get(gesture.pointerId)
+    if (!pointer) return
+
+    const nextOffset = clampOffset(
+      {
+        x: gesture.startOffset.x + (pointer.x - gesture.startPoint.x),
+        y: gesture.startOffset.y + (pointer.y - gesture.startPoint.y),
+      },
+      imageSize,
+      scaleRef.current,
+      {
+        width: config.viewportWidth,
+        height: config.viewportHeight,
+      },
+    )
+
+    setOffset(nextOffset)
+    offsetRef.current = nextOffset
+  }, [applying, config.viewportHeight, config.viewportWidth, getLocalPoint, getPinchOffset, imageSize, maxScale, minScale])
+
+  const handlePointerEnd = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
+    activePointersRef.current.delete(event.pointerId)
+
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+      event.currentTarget.releasePointerCapture(event.pointerId)
     }
 
-    window.addEventListener("pointermove", handlePointerMove)
-    window.addEventListener("pointerup", handlePointerUp)
-  }, [config.viewportHeight, config.viewportWidth, imageSize, offset, scale])
+    restartGesture()
+  }, [restartGesture])
 
   const handleApply = useCallback(async () => {
     if (!imageSize || applying) return
@@ -206,7 +378,6 @@ export default function ImageCropModal({
 
   const title = mode === "avatar" ? labels.adjustPhoto : labels.adjustBanner
   const applyLabel = mode === "avatar" ? labels.usePhoto : labels.useBanner
-  const maxScale = Math.max(minScale * 3, minScale + 0.5)
 
   return (
     <div
@@ -272,7 +443,11 @@ export default function ImageCropModal({
           }}
         >
           <div
+            ref={viewportRef}
             onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={handlePointerEnd}
+            onPointerCancel={handlePointerEnd}
             style={{
               width: config.viewportWidth,
               height: config.viewportHeight,
@@ -316,25 +491,6 @@ export default function ImageCropModal({
               </div>
             )}
           </div>
-        </div>
-
-        <div style={{ marginTop: "18px" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "8px" }}>
-            <span style={{ fontSize: "13px", fontWeight: 700 }}>{labels.zoom}</span>
-            <span style={{ fontSize: "12px", fontFamily: "var(--font-mono)", color: "var(--ui-muted)" }}>
-              {Math.round((scale / minScale) * 100)}%
-            </span>
-          </div>
-          <input
-            type="range"
-            min={minScale}
-            max={maxScale}
-            step={0.01}
-            value={scale}
-            onChange={(event) => setScale(Number(event.target.value))}
-            disabled={!imageSize || applying}
-            style={{ width: "100%" }}
-          />
         </div>
 
         <div style={{ display: "flex", gap: "10px", marginTop: "18px" }}>

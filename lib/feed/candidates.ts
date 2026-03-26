@@ -24,17 +24,10 @@ type CandidateBaseRow = {
   created_at: string
   is_repost: boolean
   original_post_id: string | null
-}
-
-type CandidateCountRow = {
-  post_id: string
-  count: number | string
-}
-
-type CandidateCountSource = 'likes' | 'comments' | 'reposts' | 'bookmarks'
-
-type CandidateCountUnionRow = CandidateCountRow & {
-  source: CandidateCountSource
+  likes_count: number | string
+  comments_count: number | string
+  reposts_count: number | string
+  bookmarks_count: number | string
 }
 
 function subtractDays(timestamp: string, days: number) {
@@ -50,65 +43,10 @@ function getHighQualityBucketScore(candidate: FeedCandidateMetrics) {
     candidate.bookmarksCount * 4.5
 }
 
-async function loadCountMaps(db: Db, postIds: string[]) {
-  if (postIds.length === 0) {
-    return {
-      likes: new Map<string, number>(),
-      comments: new Map<string, number>(),
-      reposts: new Map<string, number>(),
-      bookmarks: new Map<string, number>(),
-    }
-  }
-
-  const rows = await db<CandidateCountUnionRow[]>`
-    SELECT 'likes'::text as source, post_id, COUNT(*) as count
-    FROM likes
-    WHERE post_id IN ${db(postIds)}
-    GROUP BY post_id
-
-    UNION ALL
-
-    SELECT 'comments'::text as source, post_id, COUNT(*) as count
-    FROM comments
-    WHERE post_id IN ${db(postIds)}
-    GROUP BY post_id
-
-    UNION ALL
-
-    SELECT 'reposts'::text as source, post_id, COUNT(*) as count
-    FROM reposts
-    WHERE post_id IN ${db(postIds)}
-    GROUP BY post_id
-
-    UNION ALL
-
-    SELECT 'bookmarks'::text as source, post_id, COUNT(*) as count
-    FROM bookmarks
-    WHERE post_id IN ${db(postIds)}
-    GROUP BY post_id
-  `
-
-  const maps = {
-    likes: new Map<string, number>(),
-    comments: new Map<string, number>(),
-    reposts: new Map<string, number>(),
-    bookmarks: new Map<string, number>(),
-  }
-
-  for (const row of rows) {
-    maps[row.source].set(row.post_id, toInt(row.count))
-  }
-
-  return maps
-}
-
-async function attachCountsToCandidateRows(db: Db, rows: CandidateBaseRow[]) {
+function attachCountsToCandidateRows(rows: CandidateBaseRow[]) {
   if (rows.length === 0) {
     return [] as FeedCandidateMetrics[]
   }
-
-  const postIds = rows.map((row) => row.id)
-  const { likes, comments, reposts, bookmarks } = await loadCountMaps(db, postIds)
 
   return rows.map((row) => ({
     id: row.id,
@@ -116,10 +54,10 @@ async function attachCountsToCandidateRows(db: Db, rows: CandidateBaseRow[]) {
     createdAt: row.created_at,
     isRepost: row.is_repost,
     originalPostId: row.original_post_id,
-    likesCount: likes.get(row.id) ?? 0,
-    commentsCount: comments.get(row.id) ?? 0,
-    repostsCount: reposts.get(row.id) ?? 0,
-    bookmarksCount: bookmarks.get(row.id) ?? 0,
+    likesCount: toInt(row.likes_count),
+    commentsCount: toInt(row.comments_count),
+    repostsCount: toInt(row.reposts_count),
+    bookmarksCount: toInt(row.bookmarks_count),
   }))
 }
 
@@ -280,7 +218,11 @@ async function loadRecentCandidatePool(
            p.user_id,
            p.created_at,
            p.is_repost,
-           p.original_post_id
+           p.original_post_id,
+           p.likes_count,
+           p.comments_count,
+           p.reposts_count,
+           p.bookmarks_count
     FROM posts p
     WHERE p.created_at >= ${recentStart}
       AND p.created_at <= ${snapshotAt}
@@ -298,7 +240,7 @@ async function loadRecentCandidatePool(
     LIMIT ${limit}
   `
 
-  return attachCountsToCandidateRows(db, rows)
+  return attachCountsToCandidateRows(rows)
 }
 
 export async function loadForYouCandidates(

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
 import { loadPollsByPostId } from '@/lib/post-polls'
+import { getPostValidationErrorMessage, pollVotePayloadSchema } from '@/lib/server/validation/posts'
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -11,11 +12,12 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
 
     const { id: postId } = await params
-    const { optionId } = await request.json()
-
-    if (!optionId || typeof optionId !== 'string') {
-      return NextResponse.json({ error: 'Poll option is required' }, { status: 400 })
+    const payload = await request.json().catch(() => null)
+    const parsed = pollVotePayloadSchema.safeParse(payload)
+    if (!parsed.success) {
+      return NextResponse.json({ error: getPostValidationErrorMessage(parsed.error) }, { status: 400 })
     }
+    const { optionId } = parsed.data
 
     const rows = await withDbRetry((db) => db`
       SELECT pp.id as poll_id,
@@ -38,20 +40,22 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const currentOptionId = (rows[0].current_option_id as string | null) ?? null
 
     if (currentOptionId === optionId) {
-      await withDbRetry((db) => db.unsafe(
-        'DELETE FROM post_poll_votes WHERE poll_id = $1 AND user_id = $2',
-        [pollId, session.userId],
-      ))
+      await withDbRetry((db) => db`
+        DELETE FROM post_poll_votes
+        WHERE poll_id = ${pollId} AND user_id = ${session.userId}
+      `)
     } else if (currentOptionId) {
-      await withDbRetry((db) => db.unsafe(
-        'UPDATE post_poll_votes SET option_id = $1 WHERE poll_id = $2 AND user_id = $3',
-        [optionId, pollId, session.userId],
-      ))
+      await withDbRetry((db) => db`
+        UPDATE post_poll_votes
+        SET option_id = ${optionId}
+        WHERE poll_id = ${pollId} AND user_id = ${session.userId}
+      `)
     } else {
-      await withDbRetry((db) => db.unsafe(
-        'INSERT INTO post_poll_votes (poll_id, option_id, user_id) VALUES ($1, $2, $3) ON CONFLICT (poll_id, user_id) DO NOTHING',
-        [pollId, optionId, session.userId],
-      ))
+      await withDbRetry((db) => db`
+        INSERT INTO post_poll_votes (poll_id, option_id, user_id)
+        VALUES (${pollId}, ${optionId}, ${session.userId})
+        ON CONFLICT (poll_id, user_id) DO NOTHING
+      `)
     }
 
     const pollsByPostId = await withDbRetry((db) =>

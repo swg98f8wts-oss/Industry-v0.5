@@ -3,7 +3,13 @@ import { toBool, toInt } from '@/lib/normalize'
 
 type Db = ReturnType<typeof postgres>
 
-export type AppNotificationType = 'follow' | 'like' | 'comment' | 'mention'
+export type AppNotificationType =
+  | 'follow'
+  | 'like'
+  | 'comment'
+  | 'mention'
+  | 'security_email_changed'
+  | 'security_password_changed'
 
 const MENTION_REGEX = /(^|\s)@([a-zA-Z0-9_]+)/g
 
@@ -135,6 +141,23 @@ export async function createNotification(
   await adjustUnreadCount(db, recipientUserId, 1)
 
   return true
+}
+
+export async function createSecurityNotification(
+  db: Db,
+  {
+    recipientUserId,
+    type,
+  }: {
+    recipientUserId: string
+    type: Extract<AppNotificationType, 'security_email_changed' | 'security_password_changed'>
+  },
+) {
+  await db`
+    INSERT INTO notifications (recipient_user_id, actor_user_id, type, post_id, comment_id)
+    VALUES (${recipientUserId}, ${recipientUserId}, ${type}, null, null)
+  `
+  await adjustUnreadCount(db, recipientUserId, 1)
 }
 
 export async function deleteLikeNotification(

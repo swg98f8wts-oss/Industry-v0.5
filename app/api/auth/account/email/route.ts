@@ -1,7 +1,13 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
 import bcrypt from 'bcryptjs'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
+import { createSecurityNotification } from '@/lib/notifications'
+import { getRateLimitPolicies } from '@/lib/server/cache/config'
+import { invalidateUserProfileCaches } from '@/lib/server/cache/invalidation'
+import { createRateLimitResponse, enforceRateLimit } from '@/lib/server/rate-limit'
+import { logSecurityEventSafely, maskEmail } from '@/lib/server/security-events'
+import { getAuthValidationErrorMessage, updateEmailPayloadSchema } from '@/lib/server/validation/auth'
 
 export async function PUT(request: NextRequest) {
   try {
@@ -10,13 +16,35 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const { currentPassword, email } = await request.json()
-    if (!currentPassword || !email) {
-      return NextResponse.json({ error: 'Current password and new email are required' }, { status: 400 })
+    const rateLimit = await enforceRateLimit({
+      request,
+      userId: session.userId,
+      policy: {
+        scope: 'account_security',
+        ...getRateLimitPolicies().accountSecurity,
+      },
+    })
+    if (rateLimit && !rateLimit.allowed) {
+      after(async () => {
+        await logSecurityEventSafely({
+          eventType: 'suspicious_repeated_attempt',
+          request,
+          userId: session.userId,
+          metadata: { scope: 'account_security_rate_limit', action: 'change_email' },
+        })
+      })
+      return createRateLimitResponse(rateLimit, 'Too many account security attempts')
     }
 
+    const payload = await request.json().catch(() => null)
+    const parsed = updateEmailPayloadSchema.safeParse(payload)
+    if (!parsed.success) {
+      return NextResponse.json({ error: getAuthValidationErrorMessage(parsed.error) }, { status: 400 })
+    }
+    const { currentPassword, email } = parsed.data
+
     const rows = await withDbRetry((db) => db`
-      SELECT id, password_hash
+      SELECT id, email, password_hash
       FROM users
       WHERE id = ${session.userId}
     `)
@@ -33,7 +61,7 @@ export async function PUT(request: NextRequest) {
     const existing = await withDbRetry((db) => db`
       SELECT id
       FROM users
-      WHERE email = ${email} AND id <> ${session.userId}
+      WHERE lower(email) = ${email} AND id <> ${session.userId}
       LIMIT 1
     `)
 
@@ -46,6 +74,32 @@ export async function PUT(request: NextRequest) {
       SET email = ${email}, updated_at = NOW()
       WHERE id = ${session.userId}
     `)
+
+    const previousEmail = String(rows[0].email ?? '')
+    await invalidateUserProfileCaches({ userIds: [session.userId] })
+
+    after(async () => {
+      await logSecurityEventSafely({
+        eventType: 'email_changed',
+        request,
+        userId: session.userId,
+        metadata: {
+          previous_email_hint: maskEmail(previousEmail),
+          next_email_hint: maskEmail(email),
+        },
+      })
+
+      try {
+        await withDbRetry((db) =>
+          createSecurityNotification(db, {
+            recipientUserId: session.userId,
+            type: 'security_email_changed',
+          })
+        )
+      } catch (notificationError) {
+        console.error('Email change notification error:', notificationError)
+      }
+    })
 
     return NextResponse.json({ success: true })
   } catch (error) {

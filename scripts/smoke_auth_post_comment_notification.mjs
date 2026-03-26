@@ -12,7 +12,7 @@ function createId() {
 
 function createUser(prefix) {
   const id = createId()
-  const username = `${prefix}${id}`.toLowerCase()
+  const username = `${prefix}${id}`.toLowerCase().slice(0, 30)
 
   return {
     username,

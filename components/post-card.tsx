@@ -7,6 +7,7 @@ import UserAvatar from "./user-avatar"
 import PostActionsMenu from "./post-actions-menu"
 import PostPollCard from "./post-poll"
 import type { Post } from "@/lib/types"
+import { sanitizeRenderableMediaUrl } from "@/lib/media-url"
 
 export type PostLabels = {
   youReposted: string
@@ -118,6 +119,7 @@ function RepostMenu({
 
 function QuotedPostPreview({ quoted }: { quoted: Post["quoted_post"] }) {
   if (!quoted) return null
+  const safeQuotedImageUrl = sanitizeRenderableMediaUrl(quoted.image_url)
   return (
     <div
       style={{
@@ -143,9 +145,9 @@ function QuotedPostPreview({ quoted }: { quoted: Post["quoted_post"] }) {
       <div style={{ fontSize: "13px", lineHeight: 1.5, color: "var(--ui-text-strong)" }}>
         {quoted.content.length > 120 ? quoted.content.slice(0, 120) + "..." : quoted.content}
       </div>
-      {quoted.image_url && (
+      {safeQuotedImageUrl && (
         <img
-          src={quoted.image_url}
+          src={safeQuotedImageUrl}
           alt=""
           style={{ width: "100%", borderRadius: "10px", marginTop: "8px", maxHeight: "120px", objectFit: "cover" }}
         />
@@ -194,6 +196,7 @@ export default function PostCard({
   const [showRepostMenu, setShowRepostMenu] = useState(false)
   const [showActionsMenu, setShowActionsMenu] = useState(false)
   const cardRef = useRef<HTMLDivElement>(null)
+  const safePostImageUrl = sanitizeRenderableMediaUrl(post.image_url)
   const canDelete = !!onDelete && !!currentUserId && currentUserId === post.user_id
   const shouldTruncate = Boolean(truncateContent && post.content.length > MAX_PREVIEW_CHARS)
   const contentPreview = shouldTruncate ? post.content.slice(0, MAX_PREVIEW_CHARS).trimEnd() : post.content
@@ -326,9 +329,9 @@ export default function PostCard({
               </>
             )}
           </div>
-          {post.image_url && (
+          {safePostImageUrl && (
             <img
-              src={post.image_url}
+              src={safePostImageUrl}
               alt="Post image"
               style={{ width: "100%", borderRadius: "14px", marginBottom: "10px", maxHeight: "300px", objectFit: "cover" }}
             />

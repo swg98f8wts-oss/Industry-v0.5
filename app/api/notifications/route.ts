@@ -36,14 +36,23 @@ export async function GET() {
         comment_id: (row.comment_id as string | null) ?? null,
         created_at: String(row.created_at),
         read_at: (row.read_at as string | null) ?? null,
-        actor: {
-          id: String(row.actor_id),
-          username: String(row.actor_username),
-          display_name: String(row.actor_display_name),
-          avatar_url: (row.actor_avatar_url as string | null) ?? null,
-          avatar_color: String(row.actor_avatar_color ?? ''),
-          avatar_initials: String(row.actor_avatar_initials ?? ''),
-        },
+        actor: String(row.type).startsWith('security_')
+          ? {
+              id: 'security',
+              username: 'security',
+              display_name: 'Industry Security',
+              avatar_url: null,
+              avatar_color: '#111827',
+              avatar_initials: 'IS',
+            }
+          : {
+              id: String(row.actor_id),
+              username: String(row.actor_username),
+              display_name: String(row.actor_display_name),
+              avatar_url: (row.actor_avatar_url as string | null) ?? null,
+              avatar_color: String(row.actor_avatar_color ?? ''),
+              avatar_initials: String(row.actor_avatar_initials ?? ''),
+            },
         post_preview: (row.post_content as string | null) ?? null,
         comment_preview: (row.comment_content as string | null) ?? null,
       })),

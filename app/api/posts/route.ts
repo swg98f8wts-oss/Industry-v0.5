@@ -1,161 +1,304 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
 import { withDbRetry, withIsolatedDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
 import { decodeForYouCursor } from '@/lib/feed/cursor'
 import { loadServerForYouFeedPage } from '@/lib/server/feed'
+import { getCacheTtls, getRateLimitPolicies } from '@/lib/server/cache/config'
+import {
+  invalidateFeedCachesForUserAndFollowers,
+  invalidateGuestForYouFeedCaches,
+  invalidateUserProfileCaches,
+} from '@/lib/server/cache/invalidation'
+import { cacheKeys } from '@/lib/server/cache/keys'
+import { loadThroughCache } from '@/lib/server/cache/service'
+import {
+  refreshForYouCandidateSet,
+  refreshForYouCandidateSetForUserAndFollowers,
+  refreshForYouCandidateSets,
+} from '@/lib/server/feed/for-you-pipeline'
 import { decodeCreatedAtCursor, encodeCreatedAtCursor } from '@/lib/server/pagination'
+import { createRateLimitResponse, enforceRateLimit } from '@/lib/server/rate-limit'
+import { observeRoute } from '@/lib/server/observability/request'
+import { normalizeSearchQuery, normalizeSearchQueryLower } from '@/lib/server/search'
 import { normalizePostRows } from '@/lib/post-row'
 import { attachPollsToPosts, loadPollsByPostId } from '@/lib/post-polls'
 import { createMentionNotifications } from '@/lib/notifications'
 import { attachTagsToPosts, insertPostTags, loadTagsByPostIds, normalizePostTags } from '@/lib/post-tags'
+import { createPostPayloadSchema, getPostValidationErrorMessage } from '@/lib/server/validation/posts'
 
 export async function GET(request: NextRequest) {
-  try {
-    const session = await getSession()
-    const userId = session?.userId || null
-    const { searchParams } = new URL(request.url)
-    const tab = searchParams.get('tab') || 'for-you'
-    const cursorParam = searchParams.get('cursor')
-    const profileUserId = searchParams.get('userId')
-    const search = searchParams.get('search')
-    const tag = (searchParams.get('tag') || '').trim().replace(/^#/, '').toLowerCase()
-    const isRankedForYou = !tag && !search && !profileUserId && tab === 'for-you'
-    const requestedLimit = Number(searchParams.get('limit') ?? '')
-    const defaultPageSize = isRankedForYou ? 15 : 50
-    const maxPageSize = isRankedForYou ? 20 : 50
-    const pageSize =
-      Number.isFinite(requestedLimit) && requestedLimit > 0
-        ? Math.min(Math.floor(requestedLimit), maxPageSize)
-        : defaultPageSize
-    const decodedForYouCursor = isRankedForYou ? decodeForYouCursor(cursorParam) : null
-    const decodedCollectionCursor = isRankedForYou ? null : decodeCreatedAtCursor(cursorParam)
+  return observeRoute('api.posts', async () => {
+    try {
+      const session = await getSession()
+      const userId = session?.userId || null
+      const { searchParams } = new URL(request.url)
+      const tab = searchParams.get('tab') || 'for-you'
+      const cursorParam = searchParams.get('cursor')
+      const profileUserId = searchParams.get('userId')
+      const rawSearch = searchParams.get('search')
+      const normalizedSearch = normalizeSearchQuery(rawSearch)
+      const normalizedSearchLower = normalizeSearchQueryLower(rawSearch)
+      const tag = (searchParams.get('tag') || '').trim().replace(/^#/, '').toLowerCase()
+      const isRankedForYou = !tag && !normalizedSearch && !profileUserId && tab === 'for-you'
+      const requestedLimit = Number(searchParams.get('limit') ?? '')
+      const defaultPageSize = isRankedForYou ? 15 : 50
+      const maxPageSize = isRankedForYou ? 20 : 50
+      const pageSize =
+        Number.isFinite(requestedLimit) && requestedLimit > 0
+          ? Math.min(Math.floor(requestedLimit), maxPageSize)
+          : defaultPageSize
+      const decodedForYouCursor = isRankedForYou ? decodeForYouCursor(cursorParam) : null
+      const decodedCollectionCursor = isRankedForYou || normalizedSearch ? null : decodeCreatedAtCursor(cursorParam)
 
-    if (cursorParam && !decodedForYouCursor && !decodedCollectionCursor) {
-      return NextResponse.json({ error: 'Invalid cursor' }, { status: 400 })
-    }
-
-    if (isRankedForYou) {
-      const page = await loadServerForYouFeedPage({
-        userId,
-        cursor: decodedForYouCursor,
-        pageSize,
-      })
-
-      return NextResponse.json(page)
-    }
-
-    const rows = await withDbRetry(async (db) => {
-      const cursorFilter = decodedCollectionCursor ? db`
-        AND (
-          p.created_at < ${decodedCollectionCursor.createdAt}
-          OR (p.created_at = ${decodedCollectionCursor.createdAt} AND p.id < ${decodedCollectionCursor.id})
-        )
-      ` : db``
-      let whereClause = db``
-      if (tag) {
-        whereClause = db`
-          WHERE p.is_repost = false
-            AND EXISTS (
-              SELECT 1
-              FROM post_tags pt
-              WHERE pt.post_id = p.id
-                AND pt.tag = ${tag}
-            )
-            ${cursorFilter}
-        `
-      } else if (search) {
-        const q = `%${search}%`
-        whereClause = db`
-          WHERE p.content ILIKE ${q}
-            AND p.is_repost = false
-            ${cursorFilter}
-        `
-      } else if (profileUserId) {
-        whereClause = db`
-          WHERE p.user_id = ${profileUserId}
-            AND p.is_repost = false
-            ${cursorFilter}
-        `
-      } else if (tab === 'following' && userId) {
-        whereClause = db`
-          WHERE (
-            p.user_id IN (SELECT following_id FROM follows WHERE follower_id = ${userId})
-            OR p.user_id = ${userId}
-          )
-            ${cursorFilter}
-        `
-      } else if (decodedCollectionCursor) {
-        whereClause = db`
-          WHERE (
-            p.created_at < ${decodedCollectionCursor.createdAt}
-            OR (p.created_at = ${decodedCollectionCursor.createdAt} AND p.id < ${decodedCollectionCursor.id})
-          )
-        `
+      if (normalizedSearch.length > 120) {
+        return NextResponse.json({ error: 'Search query is too long' }, { status: 400 })
       }
 
-      const userFlagJoins = userId ? db`
-        LEFT JOIN (
-          SELECT DISTINCT post_id FROM likes
-          WHERE user_id = ${userId} AND post_id IN (SELECT id FROM feed_posts)
-        ) my_likes ON my_likes.post_id = fp.id
-        LEFT JOIN (
-          SELECT DISTINCT post_id FROM reposts
-          WHERE user_id = ${userId} AND post_id IN (SELECT id FROM feed_posts)
-        ) my_reposts ON my_reposts.post_id = fp.id
-        LEFT JOIN (
-          SELECT DISTINCT post_id FROM bookmarks
-          WHERE user_id = ${userId} AND post_id IN (SELECT id FROM feed_posts)
-        ) my_bookmarks ON my_bookmarks.post_id = fp.id
-      ` : db``
+      if (cursorParam && !decodedForYouCursor && !decodedCollectionCursor && !normalizedSearch) {
+        return NextResponse.json({ error: 'Invalid cursor' }, { status: 400 })
+      }
 
-      return db`
-        WITH feed_posts AS (
-          SELECT p.id, p.content, p.image_url, p.quoted_post_id, p.is_repost, p.original_post_id, p.created_at,
-                 p.likes_count, p.comments_count, p.reposts_count, p.bookmarks_count,
-                 u.id as user_id, u.username, u.display_name, u.avatar_url, u.avatar_color, u.avatar_initials,
-                 qp.id as quoted_id, qp.content as quoted_content, qp.image_url as quoted_image_url,
-                 qu.username as quoted_username, qu.display_name as quoted_display_name,
-                 qu.avatar_url as quoted_avatar_url, qu.avatar_color as quoted_avatar_color, qu.avatar_initials as quoted_avatar_initials
-          FROM posts p
-          JOIN users u ON p.user_id = u.id
-          LEFT JOIN posts qp ON qp.id = p.quoted_post_id
-          LEFT JOIN users qu ON qu.id = qp.user_id
-          ${whereClause}
-          ORDER BY p.created_at DESC, p.id DESC
-          LIMIT ${pageSize + 1}
-        )
-        SELECT fp.*,
-               ${userId ? db`(my_likes.post_id IS NOT NULL)` : db`false`} as liked,
-               ${userId ? db`(my_reposts.post_id IS NOT NULL)` : db`false`} as reposted,
-               ${userId ? db`(my_bookmarks.post_id IS NOT NULL)` : db`false`} as bookmarked
-        FROM feed_posts fp
-        ${userFlagJoins}
-        ORDER BY fp.created_at DESC, fp.id DESC
-      `
-    })
+      if (isRankedForYou) {
+        const page = await loadServerForYouFeedPage({
+          userId,
+          cursor: decodedForYouCursor,
+          pageSize,
+        })
 
-    const visibleRows = (rows as Array<Record<string, unknown>>).slice(0, pageSize)
-    const lastRow = visibleRows.at(-1)
-    const nextCursor =
-      (rows as Array<Record<string, unknown>>).length > pageSize && lastRow
-        ? encodeCreatedAtCursor({
-            createdAt: String(lastRow.created_at),
-            id: String(lastRow.id),
+        if (!decodedForYouCursor) {
+          after(async () => {
+            try {
+              await refreshForYouCandidateSet(userId)
+            } catch (feedWarmError) {
+              console.error('For You warmup error:', feedWarmError)
+            }
           })
-        : null
+        }
 
-    const normalized = normalizePostRows(visibleRows)
-    const postIds = normalized.map((post) => String(post.id))
-    const pollsByPostId = await withIsolatedDbRetry((db) => loadPollsByPostId(db, postIds, userId))
-    const tagsByPostId = await withIsolatedDbRetry((db) => loadTagsByPostIds(db, postIds))
-    return NextResponse.json({
-      posts: attachTagsToPosts(attachPollsToPosts(normalized, pollsByPostId), tagsByPostId),
-      nextCursor,
-    })
-  } catch (error) {
-    console.error('Posts fetch error:', error)
-    return NextResponse.json({ error: 'Failed to fetch posts' }, { status: 500 })
-  }
+        return NextResponse.json(page)
+      }
+
+      const loadCollectionPage = async () => {
+        if (normalizedSearch) {
+          const rows = await withDbRetry((db) => {
+            const containsPattern = `%${normalizedSearchLower}%`
+            const searchPredicate = normalizedSearchLower.length >= 2
+              ? db`
+                (
+                  to_tsvector('simple', coalesce(p.content, '')) @@ plainto_tsquery('simple', ${normalizedSearch})
+                  OR lower(p.content) LIKE ${containsPattern}
+                )
+              `
+              : db`
+                lower(p.content) LIKE ${containsPattern}
+              `
+            const userFlagJoins = userId ? db`
+              LEFT JOIN (
+                SELECT DISTINCT post_id FROM likes
+                WHERE user_id = ${userId} AND post_id IN (SELECT id FROM search_posts)
+              ) my_likes ON my_likes.post_id = sp.id
+              LEFT JOIN (
+                SELECT DISTINCT post_id FROM reposts
+                WHERE user_id = ${userId} AND post_id IN (SELECT id FROM search_posts)
+              ) my_reposts ON my_reposts.post_id = sp.id
+              LEFT JOIN (
+                SELECT DISTINCT post_id FROM bookmarks
+                WHERE user_id = ${userId} AND post_id IN (SELECT id FROM search_posts)
+              ) my_bookmarks ON my_bookmarks.post_id = sp.id
+            ` : db``
+
+            return db`
+              WITH search_posts AS (
+                SELECT
+                  p.id,
+                  p.content,
+                  p.image_url,
+                  p.quoted_post_id,
+                  p.is_repost,
+                  p.original_post_id,
+                  p.created_at,
+                  p.likes_count,
+                  p.comments_count,
+                  p.reposts_count,
+                  p.bookmarks_count,
+                  u.id as user_id,
+                  u.username,
+                  u.display_name,
+                  u.avatar_url,
+                  u.avatar_color,
+                  u.avatar_initials,
+                  qp.id as quoted_id,
+                  qp.content as quoted_content,
+                  qp.image_url as quoted_image_url,
+                  qu.username as quoted_username,
+                  qu.display_name as quoted_display_name,
+                  qu.avatar_url as quoted_avatar_url,
+                  qu.avatar_color as quoted_avatar_color,
+                  qu.avatar_initials as quoted_avatar_initials,
+                  ts_rank(
+                    to_tsvector('simple', coalesce(p.content, '')),
+                    plainto_tsquery('simple', ${normalizedSearch})
+                  ) as search_rank,
+                  CASE
+                    WHEN lower(p.content) LIKE ${containsPattern} THEN 1
+                    ELSE 0
+                  END as contains_match
+                FROM posts p
+                JOIN users u ON p.user_id = u.id
+                LEFT JOIN posts qp ON qp.id = p.quoted_post_id
+                LEFT JOIN users qu ON qu.id = qp.user_id
+                WHERE p.is_repost = false
+                  AND ${searchPredicate}
+                ORDER BY search_rank DESC, contains_match DESC, p.created_at DESC, p.id DESC
+                LIMIT ${pageSize + 1}
+              )
+              SELECT sp.*,
+                     ${userId ? db`(my_likes.post_id IS NOT NULL)` : db`false`} as liked,
+                     ${userId ? db`(my_reposts.post_id IS NOT NULL)` : db`false`} as reposted,
+                     ${userId ? db`(my_bookmarks.post_id IS NOT NULL)` : db`false`} as bookmarked
+              FROM search_posts sp
+              ${userFlagJoins}
+              ORDER BY sp.search_rank DESC, sp.contains_match DESC, sp.created_at DESC, sp.id DESC
+            `
+          })
+
+          const normalized = normalizePostRows((rows as Array<Record<string, unknown>>).slice(0, pageSize))
+          const postIds = normalized.map((post) => String(post.id))
+          const pollsByPostId = await withIsolatedDbRetry((db) => loadPollsByPostId(db, postIds, userId))
+          const tagsByPostId = await withIsolatedDbRetry((db) => loadTagsByPostIds(db, postIds))
+
+          return {
+            posts: attachTagsToPosts(attachPollsToPosts(normalized, pollsByPostId), tagsByPostId),
+            nextCursor: null,
+          }
+        }
+
+        const rows = await withDbRetry(async (db) => {
+          const cursorFilter = decodedCollectionCursor ? db`
+            AND (
+              p.created_at < ${decodedCollectionCursor.createdAt}
+              OR (p.created_at = ${decodedCollectionCursor.createdAt} AND p.id < ${decodedCollectionCursor.id})
+            )
+          ` : db``
+          let whereClause = db``
+          if (tag) {
+            whereClause = db`
+              WHERE p.is_repost = false
+                AND EXISTS (
+                  SELECT 1
+                  FROM post_tags pt
+                  WHERE pt.post_id = p.id
+                    AND pt.tag = ${tag}
+                )
+                ${cursorFilter}
+            `
+          } else if (profileUserId) {
+            whereClause = db`
+              WHERE p.user_id = ${profileUserId}
+                AND p.is_repost = false
+                ${cursorFilter}
+            `
+          } else if (tab === 'following' && userId) {
+            whereClause = db`
+              WHERE (
+                p.user_id IN (SELECT following_id FROM follows WHERE follower_id = ${userId})
+                OR p.user_id = ${userId}
+              )
+                ${cursorFilter}
+            `
+          } else if (decodedCollectionCursor) {
+            whereClause = db`
+              WHERE (
+                p.created_at < ${decodedCollectionCursor.createdAt}
+                OR (p.created_at = ${decodedCollectionCursor.createdAt} AND p.id < ${decodedCollectionCursor.id})
+              )
+            `
+          }
+
+          const userFlagJoins = userId ? db`
+            LEFT JOIN (
+              SELECT DISTINCT post_id FROM likes
+              WHERE user_id = ${userId} AND post_id IN (SELECT id FROM feed_posts)
+            ) my_likes ON my_likes.post_id = fp.id
+            LEFT JOIN (
+              SELECT DISTINCT post_id FROM reposts
+              WHERE user_id = ${userId} AND post_id IN (SELECT id FROM feed_posts)
+            ) my_reposts ON my_reposts.post_id = fp.id
+            LEFT JOIN (
+              SELECT DISTINCT post_id FROM bookmarks
+              WHERE user_id = ${userId} AND post_id IN (SELECT id FROM feed_posts)
+            ) my_bookmarks ON my_bookmarks.post_id = fp.id
+          ` : db``
+
+          return db`
+            WITH feed_posts AS (
+              SELECT p.id, p.content, p.image_url, p.quoted_post_id, p.is_repost, p.original_post_id, p.created_at,
+                     p.likes_count, p.comments_count, p.reposts_count, p.bookmarks_count,
+                     u.id as user_id, u.username, u.display_name, u.avatar_url, u.avatar_color, u.avatar_initials,
+                     qp.id as quoted_id, qp.content as quoted_content, qp.image_url as quoted_image_url,
+                     qu.username as quoted_username, qu.display_name as quoted_display_name,
+                     qu.avatar_url as quoted_avatar_url, qu.avatar_color as quoted_avatar_color, qu.avatar_initials as quoted_avatar_initials
+              FROM posts p
+              JOIN users u ON p.user_id = u.id
+              LEFT JOIN posts qp ON qp.id = p.quoted_post_id
+              LEFT JOIN users qu ON qu.id = qp.user_id
+              ${whereClause}
+              ORDER BY p.created_at DESC, p.id DESC
+              LIMIT ${pageSize + 1}
+            )
+            SELECT fp.*,
+                   ${userId ? db`(my_likes.post_id IS NOT NULL)` : db`false`} as liked,
+                   ${userId ? db`(my_reposts.post_id IS NOT NULL)` : db`false`} as reposted,
+                   ${userId ? db`(my_bookmarks.post_id IS NOT NULL)` : db`false`} as bookmarked
+            FROM feed_posts fp
+            ${userFlagJoins}
+            ORDER BY fp.created_at DESC, fp.id DESC
+          `
+        })
+
+        const visibleRows = (rows as Array<Record<string, unknown>>).slice(0, pageSize)
+        const lastRow = visibleRows.at(-1)
+        const nextCursor =
+          (rows as Array<Record<string, unknown>>).length > pageSize && lastRow
+            ? encodeCreatedAtCursor({
+                createdAt: String(lastRow.created_at),
+                id: String(lastRow.id),
+              })
+            : null
+
+        const normalized = normalizePostRows(visibleRows)
+        const postIds = normalized.map((post) => String(post.id))
+        const pollsByPostId = await withIsolatedDbRetry((db) => loadPollsByPostId(db, postIds, userId))
+        const tagsByPostId = await withIsolatedDbRetry((db) => loadTagsByPostIds(db, postIds))
+
+        return {
+          posts: attachTagsToPosts(attachPollsToPosts(normalized, pollsByPostId), tagsByPostId),
+          nextCursor,
+        }
+      }
+
+      const shouldCacheFollowing = !tag && !normalizedSearch && !profileUserId && tab === 'following' && Boolean(userId)
+      const page = shouldCacheFollowing
+        ? await loadThroughCache(
+            cacheKeys.feedFollowing({
+              userId: userId as string,
+              cursor: cursorParam,
+              pageSize,
+            }),
+            getCacheTtls().followingFeedSeconds,
+            loadCollectionPage,
+            {
+              metric: 'feed.following.page',
+            },
+          )
+        : await loadCollectionPage()
+
+      return NextResponse.json(page)
+    } catch (error) {
+      console.error('Posts fetch error:', error)
+      return NextResponse.json({ error: 'Failed to fetch posts' }, { status: 500 })
+    }
+  })
 }
 
 export async function POST(request: NextRequest) {
@@ -165,25 +308,26 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const { content, imageUrl, quotedPostId, pollOptions, tags } = await request.json()
-    const normalizedPollOptions = Array.isArray(pollOptions)
-      ? pollOptions
-          .map((option) => (typeof option === 'string' ? option.trim() : ''))
-          .filter((option) => option.length > 0)
-      : []
+    const rateLimit = await enforceRateLimit({
+      request,
+      userId: session.userId,
+      policy: {
+        scope: 'post_create',
+        ...getRateLimitPolicies().createPost,
+      },
+    })
+    if (rateLimit && !rateLimit.allowed) {
+      return createRateLimitResponse(rateLimit, 'Too many post creations')
+    }
+
+    const payload = await request.json().catch(() => null)
+    const parsed = createPostPayloadSchema.safeParse(payload)
+    if (!parsed.success) {
+      return NextResponse.json({ error: getPostValidationErrorMessage(parsed.error) }, { status: 400 })
+    }
+    const { content, imageUrl, quotedPostId, pollOptions, tags } = parsed.data
+    const normalizedPollOptions = pollOptions
     const normalizedTags = normalizePostTags(tags)
-
-    if (!content && !imageUrl && normalizedPollOptions.length === 0) {
-      return NextResponse.json({ error: 'Content, image, or poll is required' }, { status: 400 })
-    }
-
-    if (content && content.length > 1000) {
-      return NextResponse.json({ error: 'Content exceeds 1000 characters' }, { status: 400 })
-    }
-
-    if (normalizedPollOptions.length === 1 || normalizedPollOptions.length > 4) {
-      return NextResponse.json({ error: 'Poll must have between 2 and 4 options' }, { status: 400 })
-    }
 
     const rows = await withDbRetry((db) => db`
         WITH inserted_post AS (
@@ -202,17 +346,18 @@ export async function POST(request: NextRequest) {
 
     if (normalizedPollOptions.length >= 2) {
       try {
-        const pollRows = await withDbRetry((db) => db.unsafe(
-          'INSERT INTO post_polls (post_id) VALUES ($1) RETURNING id',
-          [insertedPost.id as string],
-        ))
+        const pollRows = await withDbRetry((db) => db`
+          INSERT INTO post_polls (post_id)
+          VALUES (${insertedPost.id as string})
+          RETURNING id
+        `)
         const pollId = pollRows[0].id as string
 
         for (const [index, option] of normalizedPollOptions.entries()) {
-          await withDbRetry((db) => db.unsafe(
-            'INSERT INTO post_poll_options (poll_id, label, position) VALUES ($1, $2, $3)',
-            [pollId, option, index],
-          ))
+          await withDbRetry((db) => db`
+            INSERT INTO post_poll_options (poll_id, label, position)
+            VALUES (${pollId}, ${option}, ${index})
+          `)
         }
 
         poll = {
@@ -236,7 +381,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    if (typeof content === 'string' && content.trim().length > 0) {
+    if (content.length > 0) {
       await withDbRetry((db) =>
         createMentionNotifications(db, {
           actorUserId: session.userId,
@@ -249,6 +394,23 @@ export async function POST(request: NextRequest) {
     if (normalizedTags.length > 0) {
       await withDbRetry((db) => insertPostTags(db, insertedPost.id as string, normalizedTags))
     }
+
+    after(async () => {
+      try {
+        await invalidateFeedCachesForUserAndFollowers(session.userId)
+        await invalidateGuestForYouFeedCaches()
+        await invalidateUserProfileCaches({ userIds: [session.userId] })
+      } catch (cacheError) {
+        console.error('Post create cache invalidation error:', cacheError)
+      }
+
+      try {
+        await refreshForYouCandidateSetForUserAndFollowers(session.userId)
+        await refreshForYouCandidateSets([null])
+      } catch (feedRefreshError) {
+        console.error('Post create feed refresh error:', feedRefreshError)
+      }
+    })
 
     return NextResponse.json({
       post: {

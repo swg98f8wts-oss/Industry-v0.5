@@ -1,9 +1,14 @@
 import { after, NextRequest, NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
-import { createMentionNotifications, createNotification } from '@/lib/notifications'
 import { toBool, toInt } from '@/lib/normalize'
+import { getRateLimitPolicies } from '@/lib/server/cache/config'
+import { getBackgroundJobConfig } from '@/lib/server/jobs/config'
+import { enqueueBackgroundJob } from '@/lib/server/jobs/queue'
+import { processPendingBackgroundJobsSafely } from '@/lib/server/jobs/processor'
+import { createRateLimitResponse, enforceRateLimit } from '@/lib/server/rate-limit'
 import { decodeCreatedAtCursor, encodeCreatedAtCursor } from '@/lib/server/pagination'
+import { createCommentPayloadSchema, getPostValidationErrorMessage } from '@/lib/server/validation/posts'
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -87,12 +92,25 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const session = await getSession()
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-    const { id: postId } = await params
-    const { content } = await request.json()
-
-    if (!content || content.trim().length === 0) {
-      return NextResponse.json({ error: 'Content is required' }, { status: 400 })
+    const rateLimit = await enforceRateLimit({
+      request,
+      userId: session.userId,
+      policy: {
+        scope: 'comment_create',
+        ...getRateLimitPolicies().createComment,
+      },
+    })
+    if (rateLimit && !rateLimit.allowed) {
+      return createRateLimitResponse(rateLimit, 'Too many comments')
     }
+
+    const { id: postId } = await params
+    const payload = await request.json().catch(() => null)
+    const parsed = createCommentPayloadSchema.safeParse(payload)
+    if (!parsed.success) {
+      return NextResponse.json({ error: getPostValidationErrorMessage(parsed.error) }, { status: 400 })
+    }
+    const { content } = parsed.data
 
     const rows = await withDbRetry((db) => db`
       WITH target_post AS (
@@ -133,37 +151,22 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const postOwnerId = insertedComment.post_owner_id as string | null
     const commentId = insertedComment.id as string
 
-    after(async () => {
-      if (postOwnerId) {
-        try {
-          await withDbRetry((db) =>
-            createNotification(db, {
-              recipientUserId: postOwnerId,
-              actorUserId: session.userId,
-              type: 'comment',
-              postId,
-              commentId,
-            })
-          )
-        } catch (notificationError) {
-          console.error('Comment notification error:', notificationError)
-        }
-      }
+    try {
+      await enqueueBackgroundJob('comment_create_side_effects', {
+        actorUserId: session.userId,
+        postId,
+        postOwnerId,
+        commentId,
+        content,
+      })
+    } catch (jobError) {
+      console.error('Comment side-effect job enqueue error:', jobError)
+    }
 
-      if (typeof content === 'string' && content.trim().length > 0) {
-        try {
-          await withDbRetry((db) =>
-            createMentionNotifications(db, {
-              actorUserId: session.userId,
-              content,
-              postId,
-              commentId,
-            })
-          )
-        } catch (mentionError) {
-          console.error('Comment mention notification error:', mentionError)
-        }
-      }
+    after(async () => {
+      await processPendingBackgroundJobsSafely({
+        limit: getBackgroundJobConfig().immediateBatchSize,
+      })
     })
 
     return NextResponse.json({

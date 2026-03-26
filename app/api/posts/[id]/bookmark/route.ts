@@ -1,6 +1,8 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
+import { invalidateFeedCachesForUsers, invalidateGuestForYouFeedCaches } from '@/lib/server/cache/invalidation'
+import { refreshForYouCandidateSets } from '@/lib/server/feed/for-you-pipeline'
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -37,6 +39,21 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       )
       SELECT EXISTS (SELECT 1 FROM inserted) as bookmarked
     `)
+
+    after(async () => {
+      try {
+        await invalidateFeedCachesForUsers([session.userId])
+        await invalidateGuestForYouFeedCaches()
+      } catch (cacheError) {
+        console.error('Bookmark cache invalidation error:', cacheError)
+      }
+
+      try {
+        await refreshForYouCandidateSets([session.userId, null])
+      } catch (feedRefreshError) {
+        console.error('Bookmark feed refresh error:', feedRefreshError)
+      }
+    })
 
     return NextResponse.json({ bookmarked: Boolean(rows[0]?.bookmarked) })
   } catch (error) {

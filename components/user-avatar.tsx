@@ -1,6 +1,7 @@
 "use client"
 
 import type { CSSProperties } from "react"
+import { sanitizeRenderableMediaUrl } from "@/lib/media-url"
 
 export default function UserAvatar({
   src,
@@ -17,6 +18,7 @@ export default function UserAvatar({
   alt?: string
   style?: CSSProperties
 }) {
+  const safeSrc = sanitizeRenderableMediaUrl(src)
   const sharedStyle: CSSProperties = {
     width: size,
     height: size,
@@ -29,10 +31,10 @@ export default function UserAvatar({
     ...style,
   }
 
-  if (src) {
+  if (safeSrc) {
     return (
       <img
-        src={src}
+        src={safeSrc}
         alt={alt ?? ""}
         style={{
           ...sharedStyle,

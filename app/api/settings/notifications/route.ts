@@ -2,8 +2,11 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
 import { toBool } from '@/lib/normalize'
-
-const VALID_MODES = new Set(['off', 'all', 'selected'])
+import {
+  getSettingsValidationErrorMessage,
+  notificationModeUpdatePayloadSchema,
+  notificationWatchlistUpdatePayloadSchema,
+} from '@/lib/server/validation/settings'
 type Db = Parameters<Parameters<typeof withDbRetry>[0]>[0]
 
 async function readNotificationSettingsPayload(db: Db, userId: string) {
@@ -56,25 +59,43 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const { mode, targetUserId, enabled } = await request.json()
+    const payload = await request.json().catch(() => null)
+    const hasModeField =
+      typeof payload === 'object' && payload !== null && Object.prototype.hasOwnProperty.call(payload, 'mode')
+    const hasWatchlistFields =
+      typeof payload === 'object'
+      && payload !== null
+      && (
+        Object.prototype.hasOwnProperty.call(payload, 'targetUserId')
+        || Object.prototype.hasOwnProperty.call(payload, 'enabled')
+      )
 
-    if (typeof mode === 'string') {
-      if (!VALID_MODES.has(mode)) {
-        return NextResponse.json({ error: 'Invalid notification mode' }, { status: 400 })
+    if (hasModeField) {
+      const modeParsed = notificationModeUpdatePayloadSchema.safeParse(payload)
+      if (!modeParsed.success) {
+        return NextResponse.json({ error: getSettingsValidationErrorMessage(modeParsed.error) }, { status: 400 })
       }
 
-      await withDbRetry((db) => db.unsafe(
-        'INSERT INTO notification_settings (user_id, mode, updated_at) VALUES ($1, $2, NOW()) ON CONFLICT (user_id) DO UPDATE SET mode = EXCLUDED.mode, updated_at = NOW()',
-        [session.userId, mode],
-      ))
+      await withDbRetry((db) => db`
+        INSERT INTO notification_settings (user_id, mode, updated_at)
+        VALUES (${session.userId}, ${modeParsed.data.mode}, NOW())
+        ON CONFLICT (user_id)
+        DO UPDATE SET mode = EXCLUDED.mode, updated_at = NOW()
+      `)
 
-      const payload = await withDbRetry((db) => readNotificationSettingsPayload(db, session.userId))
-      return NextResponse.json({ success: true, ...payload })
+      const responsePayload = await withDbRetry((db) => readNotificationSettingsPayload(db, session.userId))
+      return NextResponse.json({ success: true, ...responsePayload })
     }
 
-    if (typeof targetUserId !== 'string' || typeof enabled !== 'boolean') {
-      return NextResponse.json({ error: 'Invalid notification account payload' }, { status: 400 })
+    if (!hasWatchlistFields) {
+      return NextResponse.json({ error: 'Invalid notification settings payload' }, { status: 400 })
     }
+
+    const accountParsed = notificationWatchlistUpdatePayloadSchema.safeParse(payload)
+    if (!accountParsed.success) {
+      return NextResponse.json({ error: getSettingsValidationErrorMessage(accountParsed.error) }, { status: 400 })
+    }
+    const { targetUserId, enabled } = accountParsed.data
 
     const followRows = await withDbRetry((db) => db`
       SELECT 1
@@ -88,19 +109,20 @@ export async function PUT(request: NextRequest) {
     }
 
     if (enabled) {
-      await withDbRetry((db) => db.unsafe(
-        'INSERT INTO notification_watchlist (user_id, target_user_id) VALUES ($1, $2) ON CONFLICT (user_id, target_user_id) DO NOTHING',
-        [session.userId, targetUserId],
-      ))
+      await withDbRetry((db) => db`
+        INSERT INTO notification_watchlist (user_id, target_user_id)
+        VALUES (${session.userId}, ${targetUserId})
+        ON CONFLICT (user_id, target_user_id) DO NOTHING
+      `)
     } else {
-      await withDbRetry((db) => db.unsafe(
-        'DELETE FROM notification_watchlist WHERE user_id = $1 AND target_user_id = $2',
-        [session.userId, targetUserId],
-      ))
+      await withDbRetry((db) => db`
+        DELETE FROM notification_watchlist
+        WHERE user_id = ${session.userId} AND target_user_id = ${targetUserId}
+      `)
     }
 
-    const payload = await withDbRetry((db) => readNotificationSettingsPayload(db, session.userId))
-    return NextResponse.json({ success: true, ...payload })
+    const responsePayload = await withDbRetry((db) => readNotificationSettingsPayload(db, session.userId))
+    return NextResponse.json({ success: true, ...responsePayload })
   } catch (error) {
     console.error('Notifications settings update error:', error)
     return NextResponse.json({ error: 'Failed to update notification settings' }, { status: 500 })

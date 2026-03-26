@@ -7,6 +7,7 @@ import Credentials from 'next-auth/providers/credentials'
 import bcrypt from 'bcryptjs'
 import { withDbRetry } from '@/lib/server/db'
 import { getAuthProvider, getAuthSecret, getOAuthCredentials } from '@/lib/server/auth/env'
+import { normalizeEmail } from '@/lib/server/validation/common'
 
 type OAuthProfile = Record<string, unknown>
 type OAuthUser = {
@@ -43,8 +44,10 @@ const buildDisplayName = (profile: OAuthProfile, fallback: string, user?: OAuthU
   return combined || fallback
 }
 
-const buildEmail = (profile: OAuthProfile, user?: OAuthUser) =>
-  pickString(profile.email) || pickString(user?.email)
+const buildEmail = (profile: OAuthProfile, user?: OAuthUser) => {
+  const email = pickString(profile.email) || pickString(user?.email)
+  return email ? normalizeEmail(email) : undefined
+}
 
 const slugify = (value: string) =>
   value
@@ -94,7 +97,11 @@ async function ensureOAuthUser(
   let userId: string | null = null
 
   if (email) {
-    const existing = await withDbRetry((db) => db`SELECT id FROM users WHERE email = ${email}`)
+    const existing = await withDbRetry((db) => db`
+      SELECT id
+      FROM users
+      WHERE lower(email) = ${email}
+    `)
     if (existing.length > 0) {
       userId = existing[0].id as string
     }
@@ -137,20 +144,35 @@ function buildCredentialsProvider() {
       password: { label: 'Password', type: 'password' },
     },
     async authorize(credentials) {
-      const email = pickString(credentials?.email)
+      const rawEmail = pickString(credentials?.email)
       const password = pickString(credentials?.password)
-      if (!email || !password) return null
+      if (!rawEmail || !password) return null
+
+      const email = normalizeEmail(rawEmail)
 
       const rows = await withDbRetry((db) => db`
-        SELECT id, email, display_name, password_hash FROM users WHERE email = ${email}
+        SELECT id, email, display_name, password_hash, session_version
+        FROM users
+        WHERE lower(email) = ${email}
       `)
       if (rows.length === 0) return null
 
-      const user = rows[0] as { id: string; email: string; display_name: string; password_hash: string }
+      const user = rows[0] as {
+        id: string
+        email: string
+        display_name: string
+        password_hash: string
+        session_version: number
+      }
       const valid = await bcrypt.compare(password, user.password_hash)
       if (!valid) return null
 
-      return { id: user.id, email: user.email, name: user.display_name }
+      return {
+        id: user.id,
+        email: user.email,
+        name: user.display_name,
+        sessionVersion: Number(user.session_version ?? 0),
+      }
     },
   })
 }
@@ -184,6 +206,8 @@ async function handleJwtCallback({
 }) {
   if (user?.id) {
     token.uid = user.id
+    const sessionVersion = 'sessionVersion' in user ? Number(user.sessionVersion ?? 0) : 0
+    token.sessionVersion = Number.isFinite(sessionVersion) ? sessionVersion : 0
   }
 
   if (account?.provider && account.providerAccountId) {
@@ -194,6 +218,13 @@ async function handleJwtCallback({
       user,
     )
     token.uid = userId
+    const rows = await withDbRetry((db) => db`
+      SELECT session_version
+      FROM users
+      WHERE id = ${userId}
+      LIMIT 1
+    `)
+    token.sessionVersion = Number(rows[0]?.session_version ?? 0)
   }
 
   return token
@@ -208,6 +239,7 @@ function handleSessionCallback({
 }) {
   if (session.user && token?.uid) {
     session.user.id = token.uid as string
+    ;(session.user as typeof session.user & { sessionVersion?: number }).sessionVersion = Number(token.sessionVersion ?? 0)
   }
 
   return session

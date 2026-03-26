@@ -27,14 +27,45 @@ type FeedPostRow = {
   quoted_avatar_url: string | null
   quoted_avatar_color: string | null
   quoted_avatar_initials: string | null
+  likes_count: number | string
+  comments_count: number | string
+  reposts_count: number | string
+  bookmarks_count: number | string
   liked: boolean | string | number
   reposted: boolean | string | number
   bookmarked: boolean | string | number
 }
 
+type FeedHydrationSeed = {
+  id: string
+  likesCount?: number
+  commentsCount?: number
+  repostsCount?: number
+  bookmarksCount?: number
+}
+
+function resolveCount(value: number | undefined, fallback: number | string) {
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return value
+  }
+
+  if (typeof fallback === 'number' && Number.isFinite(fallback)) {
+    return fallback
+  }
+
+  if (typeof fallback === 'string' && fallback.trim().length > 0) {
+    const parsed = Number(fallback)
+    if (Number.isFinite(parsed)) {
+      return parsed
+    }
+  }
+
+  return 0
+}
+
 function normalizeBasePost(
   row: FeedPostRow,
-  metrics: FeedPostHydrationMetrics,
+  metrics: FeedHydrationSeed,
 ): Post {
   return {
     id: row.id,
@@ -50,10 +81,10 @@ function normalizeBasePost(
     avatar_url: row.avatar_url,
     avatar_color: row.avatar_color,
     avatar_initials: row.avatar_initials,
-    likes_count: metrics.likesCount,
-    comments_count: metrics.commentsCount,
-    reposts_count: metrics.repostsCount,
-    bookmarks_count: metrics.bookmarksCount,
+    likes_count: resolveCount(metrics.likesCount, row.likes_count),
+    comments_count: resolveCount(metrics.commentsCount, row.comments_count),
+    reposts_count: resolveCount(metrics.repostsCount, row.reposts_count),
+    bookmarks_count: resolveCount(metrics.bookmarksCount, row.bookmarks_count),
     liked: toBool(row.liked),
     reposted: toBool(row.reposted),
     bookmarked: toBool(row.bookmarked),
@@ -74,19 +105,19 @@ function normalizeBasePost(
 export async function hydrateFeedPosts(
   db: Db,
   {
-    metrics,
+    items,
     userId,
   }: {
-    metrics: FeedPostHydrationMetrics[]
+    items: Array<FeedPostHydrationMetrics | FeedHydrationSeed>
     userId: string | null
   },
 ) {
-  if (metrics.length === 0) {
+  if (items.length === 0) {
     return [] as Post[]
   }
 
-  const postIds = metrics.map((item) => item.id)
-  const metricsByPostId = new Map(metrics.map((item) => [item.id, item]))
+  const postIds = items.map((item) => item.id)
+  const metricsByPostId = new Map(items.map((item) => [item.id, item]))
   const rows = await db<FeedPostRow[]>`
     WITH target_posts AS (
       SELECT p.id,
@@ -96,7 +127,11 @@ export async function hydrateFeedPosts(
              p.is_repost,
              p.original_post_id,
              p.created_at,
-             p.user_id
+             p.user_id,
+             p.likes_count,
+             p.comments_count,
+             p.reposts_count,
+             p.bookmarks_count
       FROM posts p
       WHERE p.id IN ${db(postIds)}
     ),
@@ -139,6 +174,10 @@ export async function hydrateFeedPosts(
            qu.avatar_url as quoted_avatar_url,
            qu.avatar_color as quoted_avatar_color,
            qu.avatar_initials as quoted_avatar_initials,
+           tp.likes_count,
+           tp.comments_count,
+           tp.reposts_count,
+           tp.bookmarks_count,
            ${userId ? db`(ml.post_id IS NOT NULL)` : db`false`} as liked,
            ${userId ? db`(mr.post_id IS NOT NULL)` : db`false`} as reposted,
            ${userId ? db`(mb.post_id IS NOT NULL)` : db`false`} as bookmarked

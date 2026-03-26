@@ -1,22 +1,98 @@
-import { NextRequest, NextResponse } from 'next/server'
+import { after, NextRequest, NextResponse } from 'next/server'
 import bcrypt from 'bcryptjs'
 import { withDbRetry } from '@/lib/db'
 import { setSession } from '@/lib/auth'
+import { clearFailedLoginAttempts, getFailedLoginLockState, recordFailedLoginAttempt } from '@/lib/server/auth/login-protection'
+import { getRateLimitPolicies } from '@/lib/server/cache/config'
+import { createRateLimitResponse, enforceRateLimit } from '@/lib/server/rate-limit'
+import { logSecurityEventSafely, maskEmail } from '@/lib/server/security-events'
+import { getAuthValidationErrorMessage, loginPayloadSchema } from '@/lib/server/validation/auth'
 
 export async function POST(request: NextRequest) {
   try {
-    const { email, password } = await request.json()
+    const rateLimit = await enforceRateLimit({
+      request,
+      policy: {
+        scope: 'auth_login',
+        ...getRateLimitPolicies().authLogin,
+      },
+    })
+    if (rateLimit && !rateLimit.allowed) {
+      after(async () => {
+        await logSecurityEventSafely({
+          eventType: 'suspicious_repeated_attempt',
+          request,
+          metadata: { scope: 'auth_login_rate_limit' },
+        })
+      })
+      return createRateLimitResponse(rateLimit, 'Too many login attempts')
+    }
 
-    if (!email || !password) {
-      return NextResponse.json({ error: 'Email and password are required' }, { status: 400 })
+    const payload = await request.json().catch(() => null)
+    const parsed = loginPayloadSchema.safeParse(payload)
+    if (!parsed.success) {
+      return NextResponse.json({ error: getAuthValidationErrorMessage(parsed.error) }, { status: 400 })
+    }
+    const { email, password } = parsed.data
+
+    const lockState = await getFailedLoginLockState(email)
+    if (lockState.locked) {
+      after(async () => {
+        await logSecurityEventSafely({
+          eventType: 'suspicious_repeated_attempt',
+          request,
+          metadata: {
+            scope: 'auth_login_lock',
+            email_hint: maskEmail(email),
+          },
+        })
+      })
+
+      return NextResponse.json(
+        { error: 'Too many login attempts. Please try again later.' },
+        {
+          status: 429,
+          headers: {
+            'Retry-After': String(lockState.retryAfterSeconds),
+          },
+        },
+      )
     }
 
     const rows = await withDbRetry((db) => db`
-      SELECT id, username, display_name, email, password_hash, bio, location, avatar_url, avatar_color, avatar_initials, banner_url, created_at
-      FROM users WHERE email = ${email}
+      SELECT id, username, display_name, email, password_hash, bio, location, avatar_url, avatar_color, avatar_initials, banner_url, created_at, session_version
+      FROM users
+      WHERE lower(email) = ${email}
     `)
 
     if (rows.length === 0) {
+      const failureState = await recordFailedLoginAttempt(email)
+      after(async () => {
+        await logSecurityEventSafely({
+          eventType: 'failed_login',
+          request,
+          metadata: {
+            email_hint: maskEmail(email),
+            reason: 'user_not_found',
+          },
+        })
+
+        if (failureState.locked) {
+          await logSecurityEventSafely({
+            eventType: 'suspicious_repeated_attempt',
+            request,
+            metadata: {
+              scope: 'auth_login_lock_triggered',
+              email_hint: maskEmail(email),
+            },
+          })
+        }
+      })
+
+      if (failureState.locked) {
+        return NextResponse.json({ error: 'Too many login attempts. Please try again later.' }, { status: 429 })
+      }
+
       return NextResponse.json({ error: 'Invalid email or password' }, { status: 401 })
     }
 
@@ -24,12 +100,42 @@ export async function POST(request: NextRequest) {
     const valid = await bcrypt.compare(password, user.password_hash)
 
     if (!valid) {
+      const failureState = await recordFailedLoginAttempt(email)
+      after(async () => {
+        await logSecurityEventSafely({
+          eventType: 'failed_login',
+          request,
+          userId: String(user.id),
+          metadata: {
+            email_hint: maskEmail(email),
+            reason: 'password_mismatch',
+          },
+        })
+
+        if (failureState.locked) {
+          await logSecurityEventSafely({
+            eventType: 'suspicious_repeated_attempt',
+            request,
+            userId: String(user.id),
+            metadata: {
+              scope: 'auth_login_lock_triggered',
+              email_hint: maskEmail(email),
+            },
+          })
+        }
+      })
+
+      if (failureState.locked) {
+        return NextResponse.json({ error: 'Too many login attempts. Please try again later.' }, { status: 429 })
+      }
+
       return NextResponse.json({ error: 'Invalid email or password' }, { status: 401 })
     }
 
-    await setSession(user.id)
+    await clearFailedLoginAttempts(email)
+    await setSession(String(user.id), { sessionVersion: Number(user.session_version ?? 0) })
 
-    const { password_hash: _, ...safeUser } = user
+    const { password_hash: _, session_version: __, ...safeUser } = user
     return NextResponse.json({ user: safeUser })
   } catch (error) {
     console.error('Login error:', error)

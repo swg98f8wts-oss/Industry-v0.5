@@ -29,6 +29,7 @@ export default function SettingsScreen({
   passwordNext,
   savingEmail,
   savingPassword,
+  loggingOutAllDevices,
   onBack,
   onSetSettingsTab,
   onSetTheme,
@@ -44,6 +45,7 @@ export default function SettingsScreen({
   onUpdatePassword,
   onEditProfile,
   onLogout,
+  onLogoutAllDevices,
   onDeleteAccount,
   t,
 }: {
@@ -63,6 +65,7 @@ export default function SettingsScreen({
   passwordNext: string
   savingEmail: boolean
   savingPassword: boolean
+  loggingOutAllDevices: boolean
   onBack: () => void
   onSetSettingsTab: (tab: SettingsTab) => void
   onSetTheme: (theme: "dark" | "light") => void
@@ -78,6 +81,7 @@ export default function SettingsScreen({
   onUpdatePassword: () => void
   onEditProfile: () => void
   onLogout: () => void
+  onLogoutAllDevices: () => void
   onDeleteAccount: () => void
   t: (key: string, params?: Record<string, string | number>) => string
 }) {
@@ -703,6 +707,24 @@ export default function SettingsScreen({
                   {t("logout")}
                 </button>
                 <button
+                  onClick={onLogoutAllDevices}
+                  disabled={loggingOutAllDevices}
+                  style={{
+                    padding: "7px 16px",
+                    borderRadius: "100px",
+                    border: "1px solid var(--ui-border-strongest)",
+                    background: "transparent",
+                    color: "var(--ui-text)",
+                    fontFamily: "var(--font-sans)",
+                    fontSize: "13px",
+                    fontWeight: 700,
+                    cursor: loggingOutAllDevices ? "default" : "pointer",
+                    opacity: loggingOutAllDevices ? 0.6 : 1,
+                  }}
+                >
+                  {loggingOutAllDevices ? t("loggingOutDevices") : t("logoutAllDevices")}
+                </button>
+                <button
                   onClick={onDeleteAccount}
                   style={{
                     padding: "7px 16px",
@@ -720,7 +742,7 @@ export default function SettingsScreen({
                 </button>
               </div>
               <div style={{ marginTop: "8px", fontSize: "12px", color: "var(--ui-muted)" }}>
-                {t("deleteAccountDesc")}
+                {t("logoutAllDevicesDesc")} {t("deleteAccountDesc")}
               </div>
             </div>
           </>
