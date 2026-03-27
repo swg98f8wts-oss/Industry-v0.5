@@ -21,6 +21,7 @@ import { createRateLimitResponse, enforceRateLimit } from '@/lib/server/rate-lim
 import { observeRoute } from '@/lib/server/observability/request'
 import { normalizeSearchQuery, normalizeSearchQueryLower } from '@/lib/server/search'
 import { normalizePostRows } from '@/lib/post-row'
+import { attachMediaToPosts, insertPostMediaByPostId, loadPostMediaByPostIds } from '@/lib/post-media-store'
 import { attachPollsToPosts, loadPollsByPostId } from '@/lib/post-polls'
 import { createMentionNotifications } from '@/lib/notifications'
 import { attachTagsToPosts, insertPostTags, loadTagsByPostIds, normalizePostTags } from '@/lib/post-tags'
@@ -165,10 +166,11 @@ export async function GET(request: NextRequest) {
           const normalized = normalizePostRows((rows as Array<Record<string, unknown>>).slice(0, pageSize))
           const postIds = normalized.map((post) => String(post.id))
           const pollsByPostId = await withIsolatedDbRetry((db) => loadPollsByPostId(db, postIds, userId))
+          const mediaByPostId = await withIsolatedDbRetry((db) => loadPostMediaByPostIds(db, postIds))
           const tagsByPostId = await withIsolatedDbRetry((db) => loadTagsByPostIds(db, postIds))
 
           return {
-            posts: attachTagsToPosts(attachPollsToPosts(normalized, pollsByPostId), tagsByPostId),
+            posts: attachTagsToPosts(attachPollsToPosts(attachMediaToPosts(normalized, mediaByPostId), pollsByPostId), tagsByPostId),
             nextCursor: null,
           }
         }
@@ -269,10 +271,11 @@ export async function GET(request: NextRequest) {
         const normalized = normalizePostRows(visibleRows)
         const postIds = normalized.map((post) => String(post.id))
         const pollsByPostId = await withIsolatedDbRetry((db) => loadPollsByPostId(db, postIds, userId))
+        const mediaByPostId = await withIsolatedDbRetry((db) => loadPostMediaByPostIds(db, postIds))
         const tagsByPostId = await withIsolatedDbRetry((db) => loadTagsByPostIds(db, postIds))
 
         return {
-          posts: attachTagsToPosts(attachPollsToPosts(normalized, pollsByPostId), tagsByPostId),
+          posts: attachTagsToPosts(attachPollsToPosts(attachMediaToPosts(normalized, mediaByPostId), pollsByPostId), tagsByPostId),
           nextCursor,
         }
       }
@@ -325,7 +328,7 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) {
       return NextResponse.json({ error: getPostValidationErrorMessage(parsed.error) }, { status: 400 })
     }
-    const { content, imageUrl, quotedPostId, pollOptions, tags } = parsed.data
+    const { content, imageUrl, media, quotedPostId, pollOptions, tags } = parsed.data
     const normalizedPollOptions = pollOptions
     const normalizedTags = normalizePostTags(tags)
 
@@ -381,6 +384,39 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    if (media.length > 0) {
+      try {
+        const mediaInsertResult = await withDbRetry((db) =>
+          insertPostMediaByPostId(db, insertedPost.id as string, media)
+        )
+
+        if (!mediaInsertResult.ok) {
+          const canFallbackToLegacySingleImage =
+            media.length === 1 &&
+            media[0]?.type === 'image' &&
+            Boolean(imageUrl)
+
+          if (!canFallbackToLegacySingleImage) {
+            await withDbRetry((db) => db`
+              DELETE FROM posts
+              WHERE id = ${insertedPost.id as string}
+            `).catch(() => {})
+
+            return NextResponse.json(
+              { error: 'Media storage is not ready yet. Please try again shortly.' },
+              { status: 503 },
+            )
+          }
+        }
+      } catch (error) {
+        await withDbRetry((db) => db`
+          DELETE FROM posts
+          WHERE id = ${insertedPost.id as string}
+        `).catch(() => {})
+        throw error
+      }
+    }
+
     if (content.length > 0) {
       await withDbRetry((db) =>
         createMentionNotifications(db, {
@@ -420,6 +456,7 @@ export async function POST(request: NextRequest) {
         comments_count: 0,
         reposts_count: 0,
         bookmarks_count: 0,
+        media,
         liked: false,
         reposted: false,
         bookmarked: false,

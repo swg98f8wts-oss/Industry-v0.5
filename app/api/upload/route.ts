@@ -3,6 +3,8 @@ import { getSession } from '@/lib/auth'
 import { type StorageScope, uploadUserScopedFile } from '@/lib/server/storage'
 
 const STORAGE_SCOPES: StorageScope[] = ['posts', 'avatars', 'banners']
+const IMAGE_TYPES = new Set(['image/jpeg', 'image/png', 'image/gif', 'image/webp'])
+const VIDEO_TYPES = new Set(['video/mp4', 'video/webm', 'video/quicktime'])
 
 export async function POST(request: NextRequest) {
   try {
@@ -21,14 +23,15 @@ export async function POST(request: NextRequest) {
     }
 
     // Validate file type
-    const allowedTypes = ['image/jpeg', 'image/png', 'image/gif', 'image/webp']
-    if (!allowedTypes.includes(file.type)) {
-      return NextResponse.json({ error: 'Invalid file type. Only JPEG, PNG, GIF, and WebP are allowed.' }, { status: 400 })
+    const isImage = IMAGE_TYPES.has(file.type)
+    const isVideo = VIDEO_TYPES.has(file.type)
+    if (!isImage && !isVideo) {
+      return NextResponse.json({ error: 'Invalid file type. Only supported images and videos are allowed.' }, { status: 400 })
     }
 
-    // Validate file size (max 5MB)
-    if (file.size > 5 * 1024 * 1024) {
-      return NextResponse.json({ error: 'File too large. Max 5MB.' }, { status: 400 })
+    const maxBytes = isVideo ? 25 * 1024 * 1024 : 5 * 1024 * 1024
+    if (file.size > maxBytes) {
+      return NextResponse.json({ error: isVideo ? 'Video too large. Max 25MB.' : 'File too large. Max 5MB.' }, { status: 400 })
     }
 
     const uploadedFile = await uploadUserScopedFile({
@@ -37,7 +40,10 @@ export async function POST(request: NextRequest) {
       file,
     })
 
-    return NextResponse.json({ url: uploadedFile.url })
+    return NextResponse.json({
+      url: uploadedFile.url,
+      mediaType: isVideo ? 'video' : 'image',
+    })
   } catch (error) {
     console.error('Upload error:', error)
     return NextResponse.json({ error: 'Upload failed' }, { status: 500 })

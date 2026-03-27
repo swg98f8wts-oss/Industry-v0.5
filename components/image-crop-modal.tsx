@@ -1,6 +1,7 @@
 "use client"
 
-import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react"
+import { useCallback, useEffect, useState } from "react"
+import Cropper, { type Area } from "react-easy-crop"
 import { XIcon } from "./icons"
 
 type CropMode = "avatar" | "banner"
@@ -13,6 +14,8 @@ type CropLabels = {
   cancel: string
   usePhoto: string
   useBanner: string
+  zoomOut: string
+  zoomIn: string
 }
 
 const CROP_CONFIG = {
@@ -22,6 +25,8 @@ const CROP_CONFIG = {
     outputWidth: 800,
     outputHeight: 800,
     borderRadius: "50%",
+    aspect: 1,
+    cropShape: "round" as const,
   },
   banner: {
     viewportWidth: 320,
@@ -29,21 +34,22 @@ const CROP_CONFIG = {
     outputWidth: 1500,
     outputHeight: 500,
     borderRadius: "20px",
+    aspect: 3,
+    cropShape: "rect" as const,
   },
 } as const
 
-function clampOffset(
-  offset: { x: number; y: number },
-  imageSize: { width: number; height: number },
-  scale: number,
-  viewport: { width: number; height: number },
-) {
-  const halfX = Math.max(0, (imageSize.width * scale - viewport.width) / 2)
-  const halfY = Math.max(0, (imageSize.height * scale - viewport.height) / 2)
+function clampArea(area: Area, width: number, height: number) {
+  const x = Math.max(0, Math.min(width, Math.round(area.x)))
+  const y = Math.max(0, Math.min(height, Math.round(area.y)))
+  const croppedWidth = Math.max(1, Math.min(width - x, Math.round(area.width)))
+  const croppedHeight = Math.max(1, Math.min(height - y, Math.round(area.height)))
 
   return {
-    x: Math.min(halfX, Math.max(-halfX, offset.x)),
-    y: Math.min(halfY, Math.max(-halfY, offset.y)),
+    x,
+    y,
+    width: croppedWidth,
+    height: croppedHeight,
   }
 }
 
@@ -54,21 +60,6 @@ function loadImage(src: string) {
     image.onerror = () => reject(new Error("Failed to load image"))
     image.src = src
   })
-}
-
-function clampScale(value: number, min: number, max: number) {
-  return Math.min(max, Math.max(min, value))
-}
-
-function getDistance(a: { x: number; y: number }, b: { x: number; y: number }) {
-  return Math.hypot(a.x - b.x, a.y - b.y)
-}
-
-function getCenter(a: { x: number; y: number }, b: { x: number; y: number }) {
-  return {
-    x: (a.x + b.x) / 2,
-    y: (a.y + b.y) / 2,
-  }
 }
 
 export default function ImageCropModal({
@@ -85,251 +76,49 @@ export default function ImageCropModal({
   onApply: (file: File) => Promise<void> | void
 }) {
   const config = CROP_CONFIG[mode]
-  const [imageSize, setImageSize] = useState<{ width: number; height: number } | null>(null)
-  const [scale, setScale] = useState(1)
-  const [offset, setOffset] = useState({ x: 0, y: 0 })
+  const minZoom = 1
+  const maxZoom = 4
+  const [crop, setCrop] = useState({ x: 0, y: 0 })
+  const [zoom, setZoom] = useState(minZoom)
+  const [croppedAreaPixels, setCroppedAreaPixels] = useState<Area | null>(null)
+  const [mediaReady, setMediaReady] = useState(false)
   const [applying, setApplying] = useState(false)
-  const viewportRef = useRef<HTMLDivElement | null>(null)
-  const activePointersRef = useRef(new Map<number, { x: number; y: number }>())
-  const gestureRef = useRef<
-    | {
-        type: "pan"
-        pointerId: number
-        startPoint: { x: number; y: number }
-        startOffset: { x: number; y: number }
-      }
-    | {
-        type: "pinch"
-        pointerIds: [number, number]
-        startDistance: number
-        startScale: number
-        anchor: { x: number; y: number }
-      }
-    | null
-  >(null)
-  const scaleRef = useRef(scale)
-  const offsetRef = useRef(offset)
 
   useEffect(() => {
-    let active = true
+    setCrop({ x: 0, y: 0 })
+    setZoom(minZoom)
+    setCroppedAreaPixels(null)
+    setMediaReady(false)
+  }, [minZoom, mode, src])
 
-    void loadImage(src)
-      .then((image) => {
-        if (!active) return
-        setImageSize({ width: image.naturalWidth, height: image.naturalHeight })
-      })
-      .catch(() => {
-        if (!active) return
-        setImageSize(null)
-      })
+  const adjustZoom = useCallback((delta: number) => {
+    setZoom((current) => {
+      const nextZoom = current + delta
+      return Math.min(maxZoom, Math.max(minZoom, Number(nextZoom.toFixed(2))))
+    })
+  }, [maxZoom, minZoom])
 
-    return () => {
-      active = false
-    }
-  }, [src])
-
-  const minScale = useMemo(() => {
-    if (!imageSize) return 1
-    return Math.max(
-      config.viewportWidth / imageSize.width,
-      config.viewportHeight / imageSize.height,
-    )
-  }, [config.viewportHeight, config.viewportWidth, imageSize])
-
-  useEffect(() => {
-    if (!imageSize) return
-    setScale(minScale)
-    setOffset({ x: 0, y: 0 })
-    activePointersRef.current.clear()
-    gestureRef.current = null
-  }, [imageSize, minScale])
-
-  useEffect(() => {
-    if (!imageSize) return
-    setOffset((current) =>
-      clampOffset(current, imageSize, scale, {
-        width: config.viewportWidth,
-        height: config.viewportHeight,
-      }),
-    )
-  }, [config.viewportHeight, config.viewportWidth, imageSize, scale])
-
-  useEffect(() => {
-    scaleRef.current = scale
-  }, [scale])
-
-  useEffect(() => {
-    offsetRef.current = offset
-  }, [offset])
-
-  const displayWidth = imageSize ? imageSize.width * scale : config.viewportWidth
-  const displayHeight = imageSize ? imageSize.height * scale : config.viewportHeight
-  const left = (config.viewportWidth - displayWidth) / 2 + offset.x
-  const top = (config.viewportHeight - displayHeight) / 2 + offset.y
-
-  const maxScale = Math.max(minScale * 4, minScale + 0.75)
-
-  const getLocalPoint = useCallback((clientX: number, clientY: number) => {
-    const rect = viewportRef.current?.getBoundingClientRect()
-
-    if (!rect) {
-      return { x: clientX, y: clientY }
-    }
-
-    return {
-      x: clientX - rect.left,
-      y: clientY - rect.top,
-    }
+  const handleCropAreaChange = useCallback((_croppedArea: Area, nextPixels: Area) => {
+    setCroppedAreaPixels(nextPixels)
   }, [])
 
-  const getPinchOffset = useCallback((params: {
-    center: { x: number; y: number }
-    anchor: { x: number; y: number }
-    nextScale: number
-  }) => {
-    if (!imageSize) return offsetRef.current
-
-    const leftAtScale = params.center.x - params.anchor.x * params.nextScale
-    const topAtScale = params.center.y - params.anchor.y * params.nextScale
-
-    return clampOffset(
-      {
-        x: leftAtScale - (config.viewportWidth - imageSize.width * params.nextScale) / 2,
-        y: topAtScale - (config.viewportHeight - imageSize.height * params.nextScale) / 2,
-      },
-      imageSize,
-      params.nextScale,
-      {
-        width: config.viewportWidth,
-        height: config.viewportHeight,
-      },
-    )
-  }, [config.viewportHeight, config.viewportWidth, imageSize])
-
-  const restartGesture = useCallback(() => {
-    if (!imageSize) {
-      gestureRef.current = null
-      return
-    }
-
-    const activePointers = Array.from(activePointersRef.current.entries())
-
-    if (activePointers.length >= 2) {
-      const [[firstId, firstPoint], [secondId, secondPoint]] = activePointers
-      const center = getCenter(firstPoint, secondPoint)
-      const currentScale = scaleRef.current
-      const currentOffset = offsetRef.current
-      const currentLeft = (config.viewportWidth - imageSize.width * currentScale) / 2 + currentOffset.x
-      const currentTop = (config.viewportHeight - imageSize.height * currentScale) / 2 + currentOffset.y
-
-      gestureRef.current = {
-        type: "pinch",
-        pointerIds: [firstId, secondId],
-        startDistance: Math.max(getDistance(firstPoint, secondPoint), 1),
-        startScale: currentScale,
-        anchor: {
-          x: (center.x - currentLeft) / currentScale,
-          y: (center.y - currentTop) / currentScale,
-        },
-      }
-      return
-    }
-
-    if (activePointers.length === 1) {
-      const [[pointerId, point]] = activePointers
-      gestureRef.current = {
-        type: "pan",
-        pointerId,
-        startPoint: point,
-        startOffset: offsetRef.current,
-      }
-      return
-    }
-
-    gestureRef.current = null
-  }, [config.viewportHeight, config.viewportWidth, imageSize])
-
-  const handlePointerDown = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!imageSize || applying) return
-    if (event.pointerType === "mouse" && event.button !== 0) return
-
-    event.preventDefault()
-    event.currentTarget.setPointerCapture(event.pointerId)
-    activePointersRef.current.set(event.pointerId, getLocalPoint(event.clientX, event.clientY))
-    restartGesture()
-  }, [applying, getLocalPoint, imageSize, restartGesture])
-
-  const handlePointerMove = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!imageSize || applying || !activePointersRef.current.has(event.pointerId)) return
-
-    event.preventDefault()
-    activePointersRef.current.set(event.pointerId, getLocalPoint(event.clientX, event.clientY))
-    const gesture = gestureRef.current
-
-    if (!gesture) return
-
-    if (gesture.type === "pinch") {
-      const first = activePointersRef.current.get(gesture.pointerIds[0])
-      const second = activePointersRef.current.get(gesture.pointerIds[1])
-
-      if (!first || !second) return
-
-      const distance = Math.max(getDistance(first, second), 1)
-      const center = getCenter(first, second)
-      const nextScale = clampScale(
-        gesture.startScale * (distance / gesture.startDistance),
-        minScale,
-        maxScale,
-      )
-      const nextOffset = getPinchOffset({
-        center,
-        anchor: gesture.anchor,
-        nextScale,
-      })
-
-      setScale(nextScale)
-      scaleRef.current = nextScale
-      setOffset(nextOffset)
-      offsetRef.current = nextOffset
-      return
-    }
-
-    const pointer = activePointersRef.current.get(gesture.pointerId)
-    if (!pointer) return
-
-    const nextOffset = clampOffset(
-      {
-        x: gesture.startOffset.x + (pointer.x - gesture.startPoint.x),
-        y: gesture.startOffset.y + (pointer.y - gesture.startPoint.y),
-      },
-      imageSize,
-      scaleRef.current,
-      {
-        width: config.viewportWidth,
-        height: config.viewportHeight,
-      },
-    )
-
-    setOffset(nextOffset)
-    offsetRef.current = nextOffset
-  }, [applying, config.viewportHeight, config.viewportWidth, getLocalPoint, getPinchOffset, imageSize, maxScale, minScale])
-
-  const handlePointerEnd = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
-    activePointersRef.current.delete(event.pointerId)
-
-    if (event.currentTarget.hasPointerCapture(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId)
-    }
-
-    restartGesture()
-  }, [restartGesture])
-
   const handleApply = useCallback(async () => {
-    if (!imageSize || applying) return
+    if (!mediaReady || applying) return
 
     setApplying(true)
     try {
       const image = await loadImage(src)
+      const cropArea = clampArea(
+        croppedAreaPixels ?? {
+          x: 0,
+          y: 0,
+          width: image.naturalWidth,
+          height: image.naturalHeight,
+        },
+        image.naturalWidth,
+        image.naturalHeight,
+      )
+
       const canvas = document.createElement("canvas")
       canvas.width = config.outputWidth
       canvas.height = config.outputHeight
@@ -339,17 +128,12 @@ export default function ImageCropModal({
         throw new Error("Canvas is not supported")
       }
 
-      const sourceX = Math.max(0, (0 - left) / scale)
-      const sourceY = Math.max(0, (0 - top) / scale)
-      const sourceWidth = Math.min(image.naturalWidth - sourceX, config.viewportWidth / scale)
-      const sourceHeight = Math.min(image.naturalHeight - sourceY, config.viewportHeight / scale)
-
       context.drawImage(
         image,
-        sourceX,
-        sourceY,
-        sourceWidth,
-        sourceHeight,
+        cropArea.x,
+        cropArea.y,
+        cropArea.width,
+        cropArea.height,
         0,
         0,
         canvas.width,
@@ -374,7 +158,7 @@ export default function ImageCropModal({
     } finally {
       setApplying(false)
     }
-  }, [applying, config.outputHeight, config.outputWidth, config.viewportHeight, config.viewportWidth, imageSize, left, mode, onApply, scale, src, top])
+  }, [applying, config.outputHeight, config.outputWidth, croppedAreaPixels, mediaReady, mode, onApply, src])
 
   const title = mode === "avatar" ? labels.adjustPhoto : labels.adjustBanner
   const applyLabel = mode === "avatar" ? labels.usePhoto : labels.useBanner
@@ -443,53 +227,118 @@ export default function ImageCropModal({
           }}
         >
           <div
-            ref={viewportRef}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={handlePointerEnd}
-            onPointerCancel={handlePointerEnd}
             style={{
               width: config.viewportWidth,
               height: config.viewportHeight,
               borderRadius: config.borderRadius,
               overflow: "hidden",
               position: "relative",
-              cursor: imageSize ? "grab" : "default",
-              touchAction: "none",
               background: "var(--ui-surface-2)",
               boxShadow: "0 18px 48px rgba(15, 23, 42, 0.22)",
             }}
           >
-            {imageSize ? (
-              <img
-                src={src}
-                alt=""
-                draggable={false}
+            <Cropper
+              image={src}
+              crop={crop}
+              zoom={zoom}
+              aspect={config.aspect}
+              cropShape={config.cropShape}
+              showGrid={false}
+              minZoom={minZoom}
+              maxZoom={maxZoom}
+              zoomWithScroll
+              objectFit="cover"
+              roundCropAreaPixels
+              onCropChange={setCrop}
+              onZoomChange={setZoom}
+              onCropAreaChange={handleCropAreaChange}
+              onMediaLoaded={() => {
+                setMediaReady(true)
+              }}
+              style={{
+                containerStyle: {
+                  background: "var(--ui-surface-2)",
+                },
+                mediaStyle: {
+                  userSelect: "none",
+                },
+                cropAreaStyle: {
+                  border: "none",
+                  boxShadow: "0 0 0 9999px rgba(8, 10, 18, 0.48)",
+                },
+              }}
+            />
+
+            {!mediaReady && (
+              <div
                 style={{
                   position: "absolute",
-                  left,
-                  top,
-                  width: displayWidth,
-                  height: displayHeight,
-                  userSelect: "none",
+                  inset: 0,
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  color: "var(--ui-muted)",
+                  fontSize: "14px",
                   pointerEvents: "none",
                 }}
-              />
-            ) : (
-                <div
-                  style={{
-                    position: "absolute",
-                    inset: 0,
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    color: "var(--ui-muted)",
-                    fontSize: "14px",
-                  }}
-                >
+              >
                 {labels.loading}
               </div>
             )}
+          </div>
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "flex-end",
+            marginTop: "12px",
+          }}
+        >
+          <div style={{ display: "flex", gap: "8px", flexShrink: 0 }}>
+            <button
+              type="button"
+              onClick={() => adjustZoom(-0.25)}
+              disabled={!mediaReady || applying || zoom <= minZoom}
+              aria-label={labels.zoomOut}
+              title={labels.zoomOut}
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: "12px",
+                border: "1px solid var(--ui-border-strongest)",
+                background: "transparent",
+                color: "var(--ui-text)",
+                fontSize: "18px",
+                fontWeight: 700,
+                cursor: "pointer",
+                opacity: !mediaReady || applying || zoom <= minZoom ? 0.5 : 1,
+              }}
+            >
+              -
+            </button>
+            <button
+              type="button"
+              onClick={() => adjustZoom(0.25)}
+              disabled={!mediaReady || applying || zoom >= maxZoom}
+              aria-label={labels.zoomIn}
+              title={labels.zoomIn}
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: "12px",
+                border: "1px solid var(--ui-border-strongest)",
+                background: "transparent",
+                color: "var(--ui-text)",
+                fontSize: "18px",
+                fontWeight: 700,
+                cursor: "pointer",
+                opacity: !mediaReady || applying || zoom >= maxZoom ? 0.5 : 1,
+              }}
+            >
+              +
+            </button>
           </div>
         </div>
 
@@ -516,23 +365,23 @@ export default function ImageCropModal({
           </button>
           <button
             type="button"
-            onClick={() => void handleApply()}
-            disabled={!imageSize || applying}
+            onClick={handleApply}
+            disabled={applying || !mediaReady}
             style={{
               flex: 1,
               padding: "11px 14px",
               borderRadius: "14px",
               border: "none",
               background: "var(--ui-primary)",
-              color: "#fff",
+              color: "var(--ui-primary-contrast, #fff)",
               fontFamily: "var(--font-sans)",
               fontSize: "14px",
-              fontWeight: 700,
+              fontWeight: 800,
               cursor: "pointer",
-              opacity: !imageSize || applying ? 0.6 : 1,
+              opacity: applying || !mediaReady ? 0.6 : 1,
             }}
           >
-            {applying ? "..." : applyLabel}
+            {applying ? labels.loading : applyLabel}
           </button>
         </div>
       </div>

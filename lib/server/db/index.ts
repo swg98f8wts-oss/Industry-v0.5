@@ -45,6 +45,45 @@ const RETRYABLE_DB_ERROR_CODES = new Set([
 
 let databaseAdapter: DatabaseAdapter | null = null
 
+function isLocalDatabaseHost(hostname: string) {
+  return hostname === 'localhost' || hostname === '127.0.0.1'
+}
+
+function isHostedSupabaseHost(hostname: string) {
+  return hostname.endsWith('.supabase.co') || hostname.endsWith('.supabase.in')
+}
+
+function assertRuntimeConnectionStringPolicy() {
+  const databaseUrl = process.env.DATABASE_URL?.trim()
+  const legacySupabaseUrl = process.env.SUPABASE_DB_URL?.trim()
+
+  if (databaseUrl && legacySupabaseUrl && databaseUrl !== legacySupabaseUrl) {
+    throw new Error(
+      'DATABASE_URL and SUPABASE_DB_URL differ. Use one runtime connection string and keep them identical during migration.',
+    )
+  }
+
+  const resolved = databaseUrl || legacySupabaseUrl
+  if (!resolved) {
+    return
+  }
+
+  let parsed: URL
+
+  try {
+    parsed = new URL(resolved)
+  } catch {
+    return
+  }
+
+  const port = parsed.port || '5432'
+  if (!isLocalDatabaseHost(parsed.hostname) && isHostedSupabaseHost(parsed.hostname) && port === '5432') {
+    throw new Error(
+      'Hosted Supabase runtime traffic must use the transaction pooler on :6543. Update DATABASE_URL before starting the server.',
+    )
+  }
+}
+
 function getDbCallerLabel() {
   const stack = new Error().stack?.split('\n') ?? []
   const caller = stack
@@ -59,6 +98,8 @@ function getDbCallerLabel() {
 }
 
 function getConnectionString() {
+  assertRuntimeConnectionStringPolicy()
+
   return requireFirstEnv(
     ['DATABASE_URL', 'SUPABASE_DB_URL'],
     'Missing DATABASE_URL (legacy alias SUPABASE_DB_URL is also supported)',
@@ -176,12 +217,16 @@ function createPostgresDatabaseAdapter(): DatabaseAdapter {
     withRetry: (run, options = {}) =>
       runDbRetry(run, {
         ...options,
-        useSharedOnFirstAttempt: false,
+        // Reuse a single in-process connection for the common path to avoid
+        // saturating Supabase session-mode poolers with connection churn.
+        useSharedOnFirstAttempt: true,
       }),
     withIsolatedRetry: (run, options = {}) =>
       runDbRetry(run, {
         ...options,
-        useSharedOnFirstAttempt: false,
+        // Hydration helpers still get an isolated retry path, but the first
+        // attempt should reuse the shared client to keep connection counts low.
+        useSharedOnFirstAttempt: true,
       }),
   }
 }

@@ -15,7 +15,9 @@ type TrendingItem = {
 
 export default function SearchScreen({
   isRussian,
+  isSearching,
   searchQuery,
+  debouncedSearchQuery,
   searchFilter,
   activeTag,
   searchAccounts,
@@ -47,7 +49,9 @@ export default function SearchScreen({
   t,
 }: {
   isRussian: boolean
+  isSearching: boolean
   searchQuery: string
+  debouncedSearchQuery: string
   searchFilter: SearchFilter
   activeTag: string | null
   searchAccounts: User[]
@@ -78,6 +82,13 @@ export default function SearchScreen({
   onVotePoll: (postId: string, optionId: string) => void
   t: (key: string, params?: Record<string, string | number>) => string
 }) {
+  const hasPendingSearchQuery =
+    searchQuery.trim().length > 0 &&
+    searchQuery.trim() !== debouncedSearchQuery.trim()
+  const searchStatusLabel = isSearching || hasPendingSearchQuery
+    ? t("searching")
+    : t("noResultsFor", { query: searchQuery })
+
   return (
     <>
       <div style={{
@@ -196,7 +207,7 @@ export default function SearchScreen({
         ) : searchFilter === "accounts" ? (
           searchAccounts.length === 0 ? (
             <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
-              {t("noResultsFor", { query: searchQuery })}
+              {searchStatusLabel}
             </div>
           ) : (
             <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
@@ -287,7 +298,7 @@ export default function SearchScreen({
                 posts={tagPosts}
                 emptyState={
                   <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
-                    {t("noResultsFor", { query: activeTag })}
+                    {isSearching ? t("searching") : t("noResultsFor", { query: activeTag })}
                   </div>
                 }
                 currentUserId={currentUserId}
@@ -308,7 +319,7 @@ export default function SearchScreen({
             </div>
           ) : searchTags.length === 0 ? (
             <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
-              {t("noResultsFor", { query: searchQuery })}
+              {searchStatusLabel}
             </div>
           ) : (
             <div>
@@ -343,7 +354,7 @@ export default function SearchScreen({
             posts={searchPosts}
             emptyState={
               <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
-                {t("noResultsFor", { query: searchQuery })}
+                {searchStatusLabel}
               </div>
             }
             currentUserId={currentUserId}

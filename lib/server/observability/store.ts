@@ -195,12 +195,17 @@ export function getObservabilitySnapshot() {
         fallbackRatePercent,
         recomputeSuccess: getCounterValue('feed.for_you.recompute.success'),
         recomputeErrors: getCounterValue('feed.for_you.recompute.error'),
+        recomputeSkippedCacheDegraded:
+          getCounterValue('feed.for_you.recompute.skipped.cache_degraded'),
+        recomputeSkippedJobsBacklog:
+          getCounterValue('feed.for_you.recompute.skipped.jobs_backlog'),
       },
     },
     redis: {
       unavailableEvents: redisUnavailable,
       bypasses: redisBypasses,
       commandErrors: getCounterValue('redis.command.error'),
+      degradedCacheBypasses: getCounterValue('cache.bypass.degraded'),
       bypassRatePercent: redisBypassRatePercent,
     },
     jobs: {
@@ -208,6 +213,14 @@ export function getObservabilitySnapshot() {
       processed: getCounterValue('jobs.processed'),
       retries: getCounterValue('jobs.retry'),
       failed: getCounterValue('jobs.failed'),
+      skippedImmediateCacheDegraded:
+        getCounterValue('jobs.process.skipped.immediate.cache_degraded'),
+      skippedImmediateBacklog:
+        getCounterValue('jobs.process.skipped.immediate.backlog'),
+      throttledSchedulerCacheDegraded:
+        getCounterValue('jobs.process.throttled.scheduler.cache_degraded'),
+      throttledSchedulerBacklog:
+        getCounterValue('jobs.process.throttled.scheduler.backlog'),
     },
     alerts,
   }

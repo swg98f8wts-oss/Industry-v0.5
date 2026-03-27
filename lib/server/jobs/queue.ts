@@ -12,6 +12,11 @@ type BackgroundJobRow = {
   max_attempts: number
 }
 
+type BackgroundJobBacklogRow = {
+  status: 'pending' | 'processing' | 'failed'
+  count: number | string
+}
+
 function normalizePayload(
   payload: unknown,
 ) {
@@ -104,6 +109,24 @@ export async function claimPendingBackgroundJobs(limit = getBackgroundJobConfig(
   `)
 
   return rows.map(toJob)
+}
+
+export async function getBackgroundJobBacklog() {
+  const rows = await withDbRetry((db) => db<BackgroundJobBacklogRow[]>`
+    SELECT status, COUNT(*) as count
+    FROM background_jobs
+    WHERE status IN ('pending', 'processing')
+    GROUP BY status
+  `)
+
+  const pending = Number(rows.find((row) => row.status === 'pending')?.count ?? 0)
+  const processing = Number(rows.find((row) => row.status === 'processing')?.count ?? 0)
+
+  return {
+    pending,
+    processing,
+    total: pending + processing,
+  }
 }
 
 export async function completeBackgroundJob(jobId: string) {

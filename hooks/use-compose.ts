@@ -1,16 +1,33 @@
 "use client"
 
-import { useCallback, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import type { ChangeEvent, KeyboardEvent } from "react"
 
 import type { User } from "@/lib/types"
 import { consumeCompletedHashtags } from "@/lib/tags"
 
+export type ComposeMediaDraft = {
+  file: File
+  previewUrl: string
+  type: "image" | "video"
+}
+
+function resolveComposeMediaType(file: File): ComposeMediaDraft["type"] | null {
+  if (file.type.startsWith("image/")) {
+    return "image"
+  }
+
+  if (file.type.startsWith("video/") || file.type === "video/quicktime") {
+    return "video"
+  }
+
+  return null
+}
+
 export function useCompose() {
   const [draft, setDraft] = useState("")
   const [draftTags, setDraftTags] = useState<string[]>([])
-  const [imageFile, setImageFile] = useState<File | null>(null)
-  const [imagePreview, setImagePreview] = useState<string | null>(null)
+  const [mediaFiles, setMediaFiles] = useState<ComposeMediaDraft[]>([])
   const [showPollBuilder, setShowPollBuilder] = useState(false)
   const [pollOptions, setPollOptions] = useState(["", ""])
   const [mentionQuery, setMentionQuery] = useState("")
@@ -19,6 +36,17 @@ export function useCompose() {
   const [posting, setPosting] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const composeTextareaRef = useRef<HTMLTextAreaElement>(null)
+  const mediaFilesRef = useRef<ComposeMediaDraft[]>([])
+
+  useEffect(() => {
+    mediaFilesRef.current = mediaFiles
+  }, [mediaFiles])
+
+  useEffect(() => () => {
+    mediaFilesRef.current.forEach((item) => {
+      URL.revokeObjectURL(item.previewUrl)
+    })
+  }, [])
 
   const syncMentionState = useCallback((value: string, caretPosition?: number | null) => {
     const caret = typeof caretPosition === "number" ? caretPosition : value.length
@@ -99,15 +127,39 @@ export function useCompose() {
   }, [handleMentionSelect, mentionRange])
 
   const handleFileSelect = useCallback((event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
+    const files = Array.from(event.target.files || [])
     event.target.value = ""
 
-    if (!file) return
+    if (files.length === 0) return
 
-    setImageFile(file)
-    const reader = new FileReader()
-    reader.onload = () => setImagePreview(reader.result as string)
-    reader.readAsDataURL(file)
+    setMediaFiles((current) => {
+      const next = [...current]
+
+      for (const file of files) {
+        if (next.length >= 4) break
+        const type = resolveComposeMediaType(file)
+        if (!type) continue
+
+        next.push({
+          file,
+          type,
+          previewUrl: URL.createObjectURL(file),
+        })
+      }
+
+      return next
+    })
+  }, [])
+
+  const handleRemoveMedia = useCallback((index: number) => {
+    setMediaFiles((current) => {
+      const target = current[index]
+      if (target) {
+        URL.revokeObjectURL(target.previewUrl)
+      }
+
+      return current.filter((_, currentIndex) => currentIndex !== index)
+    })
   }, [])
 
   const handlePollOptionChange = useCallback((index: number, value: string) => {
@@ -140,10 +192,12 @@ export function useCompose() {
   }, [])
 
   const resetCompose = useCallback(() => {
+    mediaFilesRef.current.forEach((item) => {
+      URL.revokeObjectURL(item.previewUrl)
+    })
     setDraft("")
     setDraftTags([])
-    setImageFile(null)
-    setImagePreview(null)
+    setMediaFiles([])
     setShowPollBuilder(false)
     setPollOptions(["", ""])
     setMentionQuery("")
@@ -156,10 +210,8 @@ export function useCompose() {
     setDraft,
     draftTags,
     setDraftTags,
-    imageFile,
-    setImageFile,
-    imagePreview,
-    setImagePreview,
+    mediaFiles,
+    setMediaFiles,
     showPollBuilder,
     setShowPollBuilder,
     pollOptions,
@@ -180,6 +232,7 @@ export function useCompose() {
     handleMentionSelect,
     handleComposeKeyDown,
     handleFileSelect,
+    handleRemoveMedia,
     handlePollOptionChange,
     handleAddPollOption,
     handleRemovePollOption,

@@ -23,7 +23,8 @@ supabase projects create industry-ideas-local \
   --region eu-central-1 \
   --db-password 'CHOOSE_A_STRONG_DB_PASSWORD'
 ```
-4. Put the new pooler connection string into `.env.local` as `SUPABASE_DB_URL`.
+4. Put the new pooler connection string into `.env.local` as `DATABASE_URL`.
+   If you still use `SUPABASE_DB_URL` for older scripts, keep it identical to `DATABASE_URL`.
 5. Apply this repo's migrations:
 ```bash
 pnpm supabase:db:push:test
@@ -47,7 +48,8 @@ supabase start
 ```bash
 supabase status -o env
 ```
-3. Put that URL into `.env.local` as `SUPABASE_DB_URL`.
+3. Put that URL into `.env.local` as `DATABASE_URL`.
+   If you still use `SUPABASE_DB_URL` for older scripts, keep it identical to `DATABASE_URL`.
 
 The default local Postgres URL is typically:
 ```bash

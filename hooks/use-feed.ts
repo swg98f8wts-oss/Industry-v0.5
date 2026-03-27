@@ -15,8 +15,6 @@ import {
 } from "@/components/app/shared"
 import type { Post } from "@/lib/types"
 
-const FOR_YOU_SESSION_REFRESH_MS = 45_000
-
 type UseFeedResult = {
   activeTab: "for-you" | "following"
   setActiveTab: (tab: "for-you" | "following") => void
@@ -58,7 +56,6 @@ export function useFeed({
   const homeHeaderRef = useRef<HTMLDivElement>(null)
   const feedScrollRef = useRef<HTMLDivElement>(null)
   const lastScrollTopRef = useRef(0)
-  const lastForYouSessionRefreshRef = useRef(0)
   const pendingRefreshResolversRef = useRef<Array<() => void>>([])
   const pendingRefreshTimeoutRef = useRef<number | null>(null)
   const pendingForYouRefreshRef = useRef<{
@@ -93,7 +90,6 @@ export function useFeed({
 
   useEffect(() => {
     setForYouSessionKey(0)
-    lastForYouSessionRefreshRef.current = 0
   }, [authed])
 
   const getForYouFeedPageKey = useCallback((pageIndex: number, previousPageData: PostsResponse | null) => {
@@ -119,63 +115,17 @@ export function useFeed({
       refreshInterval: 0,
       revalidateFirstPage: true,
       revalidateAll: false,
+      revalidateOnFocus: false,
     },
   )
-
-  const refreshForYouSession = useCallback((force = false) => {
-    if (authed !== true || page !== "home" || activeTab !== "for-you") {
-      return
-    }
-
-    const now = Date.now()
-    if (!force && now - lastForYouSessionRefreshRef.current < FOR_YOU_SESSION_REFRESH_MS) {
-      return
-    }
-
-    lastForYouSessionRefreshRef.current = now
-    setForYouSessionKey((current) => current + 1)
-  }, [activeTab, authed, page])
-
-  useEffect(() => {
-    refreshForYouSession()
-  }, [refreshForYouSession])
-
-  useEffect(() => {
-    if (authed !== true) {
-      return
-    }
-
-    const handleResume = () => {
-      if (typeof document !== "undefined" && document.visibilityState !== "visible") {
-        return
-      }
-
-      refreshForYouSession()
-    }
-
-    if (typeof window !== "undefined") {
-      window.addEventListener("focus", handleResume)
-    }
-
-    if (typeof document !== "undefined") {
-      document.addEventListener("visibilitychange", handleResume)
-    }
-
-    return () => {
-      if (typeof window !== "undefined") {
-        window.removeEventListener("focus", handleResume)
-      }
-
-      if (typeof document !== "undefined") {
-        document.removeEventListener("visibilitychange", handleResume)
-      }
-    }
-  }, [authed, refreshForYouSession])
 
   const { data: followingData, mutate: mutateFollowingFeed } = useSWR<PostsResponse>(
     authed && activeTab === "following" ? FOLLOWING_FEED_KEY : null,
     fetcher,
-    { refreshInterval: 10000 },
+    {
+      refreshInterval: 0,
+      revalidateOnFocus: false,
+    },
   )
 
   const forYouFeedPages = useMemo(() => forYouData ?? [], [forYouData])
@@ -246,7 +196,6 @@ export function useFeed({
 
       if (activeTab === "for-you") {
         pendingForYouRefreshRef.current = { awaitingValidation: true }
-        lastForYouSessionRefreshRef.current = Date.now()
         setForYouSessionKey((current) => current + 1)
         return
       }

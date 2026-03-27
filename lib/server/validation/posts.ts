@@ -4,6 +4,7 @@ import {
   normalizeTextBlock,
   optionalNullableUrlSchema,
 } from '@/lib/server/validation/common'
+import { getPrimaryImageUrl } from '@/lib/post-media'
 
 const optionalPostTextSchema = z
   .union([z.string(), z.undefined(), z.null()])
@@ -11,6 +12,15 @@ const optionalPostTextSchema = z
   .refine((value) => value.length <= 1000, 'Content exceeds 1000 characters')
 
 const optionalImageUrlSchema = optionalNullableUrlSchema('Image URL').transform((value) => value ?? null)
+
+const postMediaItemSchema = z.object({
+  url: z.string().trim().url('Media URL is invalid'),
+  type: z.enum(['image', 'video']).catch('image'),
+}).strip()
+
+const optionalPostMediaSchema = z
+  .union([z.array(postMediaItemSchema), z.undefined(), z.null()])
+  .transform((value) => (Array.isArray(value) ? value.slice(0, 4) : []))
 
 const optionalQuotedPostIdSchema = z
   .union([z.string().uuid('Invalid quoted post id'), z.undefined(), z.null()])
@@ -37,13 +47,39 @@ const optionalTagsSchema = z
 export const createPostPayloadSchema = z.object({
   content: optionalPostTextSchema,
   imageUrl: optionalImageUrlSchema,
+  media: optionalPostMediaSchema,
   quotedPostId: optionalQuotedPostIdSchema,
   pollOptions: optionalPollOptionsSchema,
   tags: optionalTagsSchema,
-}).strip().refine(
-  (value) => value.content.length > 0 || Boolean(value.imageUrl) || value.pollOptions.length > 0,
-  { message: 'Content, image, or poll is required' },
-)
+}).strip()
+  .transform((value) => {
+    const media = value.media.length > 0
+      ? value.media.map((item, index) => ({
+          ...item,
+          position: index,
+        }))
+      : value.imageUrl
+        ? [{
+            url: value.imageUrl,
+            type: 'image' as const,
+            position: 0,
+          }]
+        : []
+
+    return {
+      ...value,
+      media,
+      imageUrl: getPrimaryImageUrl(media) ?? value.imageUrl,
+    }
+  })
+  .refine(
+    (value) => value.media.length === 0 || value.media.length <= 4,
+    { message: 'Post can have up to 4 media items' },
+  )
+  .refine(
+    (value) => value.content.length > 0 || value.media.length > 0 || value.pollOptions.length > 0,
+    { message: 'Content, media, or poll is required' },
+  )
 
 export const createCommentPayloadSchema = z.object({
   content: z

@@ -5,12 +5,13 @@ import { AnimatePresence, motion } from "motion/react"
 import UserAvatar from "@/components/user-avatar"
 import { ImageIcon, XIcon } from "@/components/icons"
 import type { User } from "@/lib/types"
+import type { ComposeMediaDraft } from "@/hooks/use-compose"
 
 export default function ComposeScreen({
   currentUser,
   draft,
   draftTags,
-  imagePreview,
+  mediaFiles,
   mentionRange,
   mentionUsers,
   showPollBuilder,
@@ -27,7 +28,7 @@ export default function ComposeScreen({
   onDraftClick,
   onComposeKeyDown,
   onRemoveDraftTag,
-  onRemoveImage,
+  onRemoveMedia,
   onMentionSelect,
   onPollOptionChange,
   onRemovePollOption,
@@ -40,7 +41,7 @@ export default function ComposeScreen({
   currentUser: User
   draft: string
   draftTags: string[]
-  imagePreview: string | null
+  mediaFiles: ComposeMediaDraft[]
   mentionRange: { start: number; end: number } | null
   mentionUsers: User[]
   showPollBuilder: boolean
@@ -57,7 +58,7 @@ export default function ComposeScreen({
   onDraftClick: (value: string, caretPosition?: number | null) => void
   onComposeKeyDown: (event: React.KeyboardEvent<HTMLTextAreaElement>) => void
   onRemoveDraftTag: (tag: string) => void
-  onRemoveImage: () => void
+  onRemoveMedia: (index: number) => void
   onMentionSelect: (user: User) => void
   onPollOptionChange: (index: number, value: string) => void
   onRemovePollOption: (index: number) => void
@@ -67,7 +68,7 @@ export default function ComposeScreen({
   onPost: () => void
   t: (key: string, params?: Record<string, string | number>) => string
 }) {
-  const canPost = (draft.trim().length > 0 || imagePreview || trimmedPollOptions.length >= 2) && !overLimit && !incompletePoll && !posting
+  const canPost = (draft.trim().length > 0 || mediaFiles.length > 0 || trimmedPollOptions.length >= 2) && !overLimit && !incompletePoll && !posting
 
   return (
     <>
@@ -196,29 +197,70 @@ export default function ComposeScreen({
                 </motion.div>
               )}
             </AnimatePresence>
-            {imagePreview && (
-              <div style={{ position: "relative", marginTop: "8px" }}>
-                <img src={imagePreview} alt={t("preview")} style={{ width: "100%", borderRadius: "14px", maxHeight: "200px", objectFit: "cover" }} />
-                <button
-                  onClick={onRemoveImage}
-                  style={{
-                    position: "absolute",
-                    top: 8,
-                    right: 8,
-                    width: 28,
-                    height: 28,
-                    borderRadius: "50%",
-                    background: "var(--ui-overlay-strong)",
-                    border: "none",
-                    color: "#fff",
-                    cursor: "pointer",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                  }}
-                >
-                  <XIcon size={14} />
-                </button>
+            {mediaFiles.length > 0 && (
+              <div
+                style={{
+                  marginTop: "8px",
+                  display: "grid",
+                  gap: "8px",
+                  gridTemplateColumns: mediaFiles.length === 1 ? "1fr" : "repeat(2, minmax(0, 1fr))",
+                }}
+              >
+                {mediaFiles.map((media, index) => (
+                  <div
+                    key={`${media.previewUrl}-${index}`}
+                    style={{
+                      position: "relative",
+                      borderRadius: "14px",
+                      overflow: "hidden",
+                      minHeight: mediaFiles.length === 1 ? "220px" : "140px",
+                      background: "var(--ui-surface-1)",
+                    }}
+                  >
+                    {media.type === "video" ? (
+                      <video
+                        src={media.previewUrl}
+                        playsInline
+                        muted
+                        preload="metadata"
+                        style={{
+                          width: "100%",
+                          height: "100%",
+                          maxHeight: "260px",
+                          objectFit: "cover",
+                          display: "block",
+                        }}
+                      />
+                    ) : (
+                      <img
+                        src={media.previewUrl}
+                        alt={t("preview")}
+                        style={{ width: "100%", height: "100%", maxHeight: "260px", objectFit: "cover", display: "block" }}
+                      />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => onRemoveMedia(index)}
+                      style={{
+                        position: "absolute",
+                        top: 8,
+                        right: 8,
+                        width: 28,
+                        height: 28,
+                        borderRadius: "50%",
+                        background: "var(--ui-overlay-strong)",
+                        border: "none",
+                        color: "#fff",
+                        cursor: "pointer",
+                        display: "flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      <XIcon size={14} />
+                    </button>
+                  </div>
+                ))}
               </div>
             )}
             {mentionRange && mentionUsers.length > 0 && (
@@ -365,7 +407,8 @@ export default function ComposeScreen({
             <input
               ref={fileInputRef}
               type="file"
-              accept="image/jpeg,image/png,image/gif,image/webp"
+              accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm,video/quicktime"
+              multiple
               onChange={onFileSelect}
               style={{ display: "none" }}
             />

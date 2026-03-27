@@ -7,12 +7,18 @@ import {
   invalidateUserProfileCaches,
 } from '@/lib/server/cache/invalidation'
 import { getBackgroundJobConfig } from '@/lib/server/jobs/config'
-import { claimPendingBackgroundJobs, completeBackgroundJob, failBackgroundJob } from '@/lib/server/jobs/queue'
+import {
+  claimPendingBackgroundJobs,
+  completeBackgroundJob,
+  failBackgroundJob,
+  getBackgroundJobBacklog,
+} from '@/lib/server/jobs/queue'
 import type { BackgroundJob, BackgroundJobPayloadMap } from '@/lib/server/jobs/types'
 import {
   refreshForYouCandidateSetForUserAndFollowers,
   refreshForYouCandidateSets,
 } from '@/lib/server/feed/for-you-pipeline'
+import { isCacheDegraded } from '@/lib/server/cache/service'
 import { incrementCounter, observeAsync } from '@/lib/server/observability/store'
 
 async function handlePostLikeSideEffects(payload: BackgroundJobPayloadMap['post_like_side_effects']) {
@@ -153,11 +159,121 @@ async function processJob(job: BackgroundJob) {
   }
 }
 
-export async function processPendingBackgroundJobs(options: { limit?: number } = {}) {
-  const limit = options.limit ?? getBackgroundJobConfig().batchSize
+type BackgroundJobProcessingSource = 'manual' | 'scheduler' | 'immediate'
+
+type BackgroundJobProcessingPlan = {
+  source: BackgroundJobProcessingSource
+  requestedLimit: number | null
+  effectiveLimit: number
+  skipped: boolean
+  skipReason: 'cache_degraded' | 'backlog' | null
+  throttled: boolean
+  throttleReason: 'cache_degraded' | 'backlog' | null
+  backlog: {
+    pending: number
+    processing: number
+    total: number
+  }
+  cacheDegraded: boolean
+}
+
+async function getBackgroundJobProcessingPlan(options: {
+  limit?: number
+  source?: BackgroundJobProcessingSource
+} = {}): Promise<BackgroundJobProcessingPlan> {
+  const config = getBackgroundJobConfig()
+  const source = options.source ?? 'manual'
+  const requestedLimit = options.limit ?? null
+  const backlog = await getBackgroundJobBacklog()
+  const cacheDegraded = isCacheDegraded()
+
+  if (source === 'immediate') {
+    if (cacheDegraded) {
+      incrementCounter('jobs.process.skipped.immediate.cache_degraded')
+      return {
+        source,
+        requestedLimit,
+        effectiveLimit: 0,
+        skipped: true,
+        skipReason: 'cache_degraded',
+        throttled: false,
+        throttleReason: null,
+        backlog,
+        cacheDegraded,
+      }
+    }
+
+    if (backlog.total >= config.immediateSkipBacklogThreshold) {
+      incrementCounter('jobs.process.skipped.immediate.backlog')
+      return {
+        source,
+        requestedLimit,
+        effectiveLimit: 0,
+        skipped: true,
+        skipReason: 'backlog',
+        throttled: false,
+        throttleReason: null,
+        backlog,
+        cacheDegraded,
+      }
+    }
+
+    return {
+      source,
+      requestedLimit,
+      effectiveLimit: Math.max(1, Math.min(options.limit ?? config.immediateBatchSize, config.immediateBatchSize)),
+      skipped: false,
+      skipReason: null,
+      throttled: false,
+      throttleReason: null,
+      backlog,
+      cacheDegraded,
+    }
+  }
+
+  let effectiveLimit = Math.max(1, Math.min(options.limit ?? config.batchSize, config.batchSize))
+  let throttleReason: 'cache_degraded' | 'backlog' | null = null
+
+  if (cacheDegraded) {
+    effectiveLimit = Math.min(effectiveLimit, config.degradedBatchSize)
+    throttleReason = 'cache_degraded'
+    incrementCounter('jobs.process.throttled.scheduler.cache_degraded')
+  } else if (backlog.total >= config.recomputeBacklogThreshold) {
+    effectiveLimit = Math.min(effectiveLimit, config.degradedBatchSize)
+    throttleReason = 'backlog'
+    incrementCounter('jobs.process.throttled.scheduler.backlog')
+  }
+
+  return {
+    source,
+    requestedLimit,
+    effectiveLimit,
+    skipped: false,
+    skipReason: null,
+    throttled: throttleReason !== null,
+    throttleReason,
+    backlog,
+    cacheDegraded,
+  }
+}
+
+export async function processPendingBackgroundJobs(options: {
+  limit?: number
+  source?: BackgroundJobProcessingSource
+} = {}) {
+  const plan = await getBackgroundJobProcessingPlan(options)
+
+  if (plan.skipped) {
+    return {
+      claimed: 0,
+      processed: 0,
+      failed: 0,
+      ...plan,
+    }
+  }
 
   return observeAsync('jobs.process.batch', async () => {
-    const jobs = await claimPendingBackgroundJobs(limit)
+    const jobs = await claimPendingBackgroundJobs(plan.effectiveLimit)
     let processed = 0
     let failed = 0
 
@@ -184,11 +300,15 @@ export async function processPendingBackgroundJobs(options: { limit?: number } =
       claimed: jobs.length,
       processed,
       failed,
+      ...plan,
     }
   })
 }
 
-export async function processPendingBackgroundJobsSafely(options: { limit?: number } = {}) {
+export async function processPendingBackgroundJobsSafely(options: {
+  limit?: number
+  source?: BackgroundJobProcessingSource
+} = {}) {
   try {
     return await processPendingBackgroundJobs(options)
   } catch (error) {
@@ -197,6 +317,33 @@ export async function processPendingBackgroundJobsSafely(options: { limit?: numb
       claimed: 0,
       processed: 0,
       failed: 0,
+      source: options.source ?? 'manual',
+      requestedLimit: options.limit ?? null,
+      effectiveLimit: 0,
+      skipped: true,
+      skipReason: null,
+      throttled: false,
+      throttleReason: null,
+      backlog: {
+        pending: 0,
+        processing: 0,
+        total: 0,
+      },
+      cacheDegraded: isCacheDegraded(),
     }
   }
+}
+
+export async function processImmediateBackgroundJobsSafely() {
+  return processPendingBackgroundJobsSafely({
+    limit: getBackgroundJobConfig().immediateBatchSize,
+    source: 'immediate',
+  })
+}
+
+export async function processScheduledBackgroundJobsSafely(options: { limit?: number } = {}) {
+  return processPendingBackgroundJobsSafely({
+    ...options,
+    source: 'scheduler',
+  })
 }

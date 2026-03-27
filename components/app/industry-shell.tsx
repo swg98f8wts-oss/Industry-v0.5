@@ -8,6 +8,7 @@ import PostCard, { type PostLabels } from "@/components/post-card"
 import UserAvatar from "@/components/user-avatar"
 import PostActionsMenu from "@/components/post-actions-menu"
 import PostPollCard from "@/components/post-poll"
+import PostMediaGallery from "@/components/post-media-gallery"
 import CommentActionsMenu from "@/components/comment-actions-menu"
 import ImageCropModal from "@/components/image-crop-modal"
 import TagPill from "@/components/tag-pill"
@@ -28,6 +29,10 @@ import {
   NavHomeIcon, NavSearchIcon, NavComposeIcon, NavHeartIcon, NavProfileIcon,
   XIcon, BackIcon,
   HeartIcon,
+  RepostIcon,
+  ReplyIcon,
+  BookmarkIcon,
+  QuoteIcon,
   MoreIcon,
 } from "@/components/icons"
 import type { Post, User, Comment, SearchTag, AppNotification } from "@/lib/types"
@@ -60,6 +65,10 @@ const fetcher = async (url: string) => {
 type PostsResponse = {
   posts: Post[]
   nextCursor?: string | null
+}
+
+type SocialGraphResponse = {
+  users: User[]
 }
 
 const DEFAULT_PRIVACY = {
@@ -103,10 +112,59 @@ function ProfileBanner({ url }: { url?: string | null }) {
 function ProfileStatItem({
   value,
   label,
+  onClick,
 }: {
   value: number
   label: string
+  onClick?: () => void
 }) {
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        style={{
+          display: "inline-flex",
+          alignItems: "baseline",
+          gap: "5px",
+          fontFamily: "var(--font-sans)",
+          fontSize: "15px",
+          lineHeight: 1.05,
+          letterSpacing: "-0.035em",
+          color: "var(--ui-muted)",
+          whiteSpace: "nowrap",
+          border: "none",
+          background: "transparent",
+          padding: 0,
+          cursor: "pointer",
+        }}
+      >
+        <strong
+          style={{
+            fontFamily: "inherit",
+            color: "var(--ui-text)",
+            fontSize: "16px",
+            fontWeight: 760,
+            lineHeight: 1.05,
+            letterSpacing: "-0.035em",
+          }}
+        >
+          {value}
+        </strong>
+        <span
+          style={{
+            fontFamily: "inherit",
+            fontSize: "15px",
+            fontWeight: 650,
+            letterSpacing: "-0.03em",
+          }}
+        >
+          {label}
+        </span>
+      </button>
+    )
+  }
+
   return (
     <span
       style={{
@@ -144,6 +202,246 @@ function ProfileStatItem({
         {label}
       </span>
     </span>
+  )
+}
+
+function FullPostRepostMenu({
+  post,
+  onRepost,
+  onQuoteRepost,
+  onClose,
+  labels,
+}: {
+  post: Post
+  onRepost: () => void
+  onQuoteRepost: () => void
+  onClose: () => void
+  labels: PostLabels
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const handler = (event: MouseEvent) => {
+      if (ref.current && !ref.current.contains(event.target as Node)) {
+        onClose()
+      }
+    }
+
+    setTimeout(() => document.addEventListener("mousedown", handler), 0)
+    return () => document.removeEventListener("mousedown", handler)
+  }, [onClose])
+
+  return (
+    <div
+      ref={ref}
+      style={{
+        position: "absolute",
+        bottom: "calc(100% + 6px)",
+        left: 0,
+        background: "var(--ui-panel-strong)",
+        border: "1px solid var(--ui-border-stronger)",
+        borderRadius: "16px",
+        overflow: "hidden",
+        minWidth: "160px",
+        boxShadow: "0 8px 32px var(--ui-shadow)",
+        zIndex: 300,
+        animation: "menuIn 0.15s ease",
+      }}
+    >
+      <button
+        type="button"
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "10px",
+          width: "100%",
+          padding: "13px 16px",
+          border: "none",
+          background: "transparent",
+          cursor: "pointer",
+          color: "var(--ui-success)",
+          fontFamily: "var(--font-sans)",
+          fontSize: "14px",
+          fontWeight: 600,
+          textAlign: "left",
+        }}
+        onClick={(event) => {
+          event.stopPropagation()
+          onRepost()
+          onClose()
+        }}
+      >
+        <RepostIcon size={16} />
+        <span>{post.reposted ? labels.undoRepost : labels.repost}</span>
+      </button>
+      <button
+        type="button"
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: "10px",
+          width: "100%",
+          padding: "13px 16px",
+          border: "none",
+          background: "transparent",
+          cursor: "pointer",
+          color: "var(--ui-text)",
+          fontFamily: "var(--font-sans)",
+          fontSize: "14px",
+          fontWeight: 600,
+          textAlign: "left",
+        }}
+        onClick={(event) => {
+          event.stopPropagation()
+          onQuoteRepost()
+          onClose()
+        }}
+      >
+        <QuoteIcon size={16} />
+        <span>{labels.quotePost}</span>
+      </button>
+    </div>
+  )
+}
+
+function SocialListModal({
+  userId,
+  type,
+  currentUserId,
+  onClose,
+  onOpenProfile,
+  t,
+}: {
+  userId: string
+  type: "following" | "followers"
+  currentUserId?: string | null
+  onClose: () => void
+  onOpenProfile: (userId: string, username?: string) => void
+  t: Translator
+}) {
+  const { data } = useSWR<SocialGraphResponse>(
+    `/api/users/${userId}/connections?type=${type}`,
+    fetcher,
+  )
+  const users = data?.users || []
+  const emptyLabel = type === "following" ? t("noFollowingYet") : t("noFollowersYet")
+
+  return (
+    <div
+      data-disable-pull-to-refresh="true"
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 450,
+        background: "var(--ui-bg)",
+      }}
+    >
+      <div style={{ maxWidth: "600px", margin: "0 auto", height: "100%", display: "flex", flexDirection: "column" }}>
+        <div
+          style={{
+            position: "sticky",
+            top: 0,
+            zIndex: 100,
+            background: "var(--ui-bg-glass)",
+            backdropFilter: "blur(18px)",
+            borderBottom: "1px solid var(--ui-border)",
+            padding: "14px 20px",
+            display: "flex",
+            alignItems: "center",
+            gap: "12px",
+          }}
+        >
+          <button
+            type="button"
+            onClick={onClose}
+            style={{
+              width: 32,
+              height: 32,
+              borderRadius: "50%",
+              border: "none",
+              background: "var(--ui-surface)",
+              color: "var(--ui-text)",
+              cursor: "pointer",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <BackIcon size={18} />
+          </button>
+          <span style={{ flex: 1, textAlign: "center", fontSize: "17px", fontWeight: 800, letterSpacing: "-0.5px" }}>
+            {type === "following" ? t("following") : t("followers")}
+          </span>
+          <div style={{ width: 32 }} />
+        </div>
+
+        <div style={{ flex: 1, overflowY: "auto", paddingBottom: "24px" }}>
+          {!data ? (
+            <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
+              {t("loading")}
+            </div>
+          ) : users.length === 0 ? (
+            <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
+              {emptyLabel}
+            </div>
+          ) : (
+            users.map((user) => (
+              <button
+                key={user.id}
+                type="button"
+                onClick={() => {
+                  onClose()
+                  onOpenProfile(user.id, user.username)
+                }}
+                style={{
+                  width: "100%",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: "12px",
+                  padding: "14px 20px",
+                  border: "none",
+                  borderBottom: "1px solid var(--ui-border-subtle)",
+                  background: "transparent",
+                  color: "var(--ui-text)",
+                  textAlign: "left",
+                  cursor: "pointer",
+                }}
+              >
+                <UserAvatar
+                  src={user.avatar_url}
+                  initials={user.avatar_initials}
+                  color={user.avatar_color}
+                  size={42}
+                  alt={user.display_name}
+                />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ fontSize: "15px", fontWeight: 700, letterSpacing: "-0.02em" }}>
+                    {user.display_name}
+                  </div>
+                  <div style={{ fontSize: "13px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)", overflowWrap: "anywhere" }}>
+                    @{user.username}
+                  </div>
+                </div>
+                {user.id !== currentUserId && user.is_following ? (
+                  <span
+                    style={{
+                      padding: "6px 10px",
+                      borderRadius: "999px",
+                      border: "1px solid var(--ui-border-strongest)",
+                      fontSize: "12px",
+                      fontWeight: 700,
+                      color: "var(--ui-text)",
+                    }}
+                  >
+                    {t("following")}
+                  </span>
+                ) : null}
+              </button>
+            ))
+          )}
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -500,6 +798,10 @@ function CommentsModal({
   onClose,
   onCommentCreated,
   onCommentDeleted,
+  onLike,
+  onRepost,
+  onBookmark,
+  onQuoteRepost,
   onOpenTag,
   onShare,
   onHide,
@@ -515,6 +817,10 @@ function CommentsModal({
   onClose: () => void
   onCommentCreated: (postId: string) => void
   onCommentDeleted: (postId: string) => void
+  onLike: (postId: string) => void
+  onRepost: (postId: string) => void
+  onBookmark: (postId: string) => void
+  onQuoteRepost: (post: Post) => void
   onOpenTag: (tag: string) => void
   onShare: (post: Post) => void
   onHide: (postId: string) => void
@@ -526,17 +832,32 @@ function CommentsModal({
   t: Translator
   postLabels: PostLabels
 }) {
-  const { data } = useSWR(`/api/posts/${post.id}/comments`, fetcher, { refreshInterval: 5000 })
+  const { data } = useSWR(`/api/posts/${post.id}/comments`, fetcher, {
+    refreshInterval: 0,
+    revalidateOnFocus: false,
+  })
+  const [activePost, setActivePost] = useState(post)
   const [text, setText] = useState("")
   const [submitting, setSubmitting] = useState(false)
   const [showActionsMenu, setShowActionsMenu] = useState(false)
+  const [showRepostMenu, setShowRepostMenu] = useState(false)
   const [activeCommentMenuId, setActiveCommentMenuId] = useState<string | null>(null)
+  const commentInputRef = useRef<HTMLInputElement>(null)
   const comments: Comment[] = data?.comments || []
-  const canDelete = Boolean(currentUserId && currentUserId === post.user_id)
+  const canDelete = Boolean(currentUserId && currentUserId === activePost.user_id)
+
+  useEffect(() => {
+    setActivePost((current) => current.id === post.id ? current : post)
+  }, [post, post.id])
+
   const tags = useMemo(
-    () => (post.tags && post.tags.length > 0 ? post.tags : extractHashtags(post.content || "")),
-    [post.content, post.tags],
+    () => (activePost.tags && activePost.tags.length > 0 ? activePost.tags : extractHashtags(activePost.content || "")),
+    [activePost.content, activePost.tags],
   )
+
+  const patchActivePost = useCallback((updater: (current: Post) => Post) => {
+    setActivePost((current) => updater(current))
+  }, [])
 
   const handleSubmit = async () => {
     if (!text.trim() || submitting) return
@@ -561,6 +882,10 @@ function CommentsModal({
       }),
       false
     )
+    patchActivePost((current) => ({
+      ...current,
+      comments_count: Number(current.comments_count) + 1,
+    }))
     onCommentCreated(post.id)
   }
 
@@ -578,6 +903,10 @@ function CommentsModal({
       }),
       false,
     )
+    patchActivePost((current) => ({
+      ...current,
+      comments_count: Math.max(0, Number(current.comments_count) - 1),
+    }))
     setActiveCommentMenuId(null)
     onCommentDeleted(post.id)
   }
@@ -627,18 +956,19 @@ function CommentsModal({
     }
   }
 
-  const safePostImageUrl = sanitizeRenderableMediaUrl(post.image_url)
-
   return (
     <div
+      data-ru-font="text"
       style={{
         position: "fixed", inset: 0, zIndex: 500,
         background: "var(--ui-overlay)", backdropFilter: "blur(6px)",
         display: "flex", alignItems: "flex-end",
+        fontFamily: "var(--font-sans)",
       }}
       onClick={onClose}
     >
       <div
+        data-ru-font="text"
         style={{
           width: "100%", maxWidth: "600px", margin: "0 auto",
           background: "var(--ui-panel)",
@@ -647,6 +977,7 @@ function CommentsModal({
           borderBottom: "none",
           maxHeight: "90vh", display: "flex", flexDirection: "column",
           animation: "slideUp 0.25s cubic-bezier(0.34,1.2,0.64,1)",
+          fontFamily: "var(--font-sans)",
         }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -674,24 +1005,24 @@ function CommentsModal({
           <div style={{ width: 32 }} />
         </div>
 
-        <div style={{ flex: 1, overflowY: "auto", padding: "0" }}>
+        <div data-ru-font="text" style={{ flex: 1, overflowY: "auto", padding: "0", fontFamily: "var(--font-sans)" }}>
           {/* Original post */}
-          <div style={{ padding: "16px 18px", borderBottom: "1px solid var(--ui-border)" }}>
+          <div data-ru-font="text" style={{ padding: "16px 18px", borderBottom: "1px solid var(--ui-border)", fontFamily: "var(--font-sans)" }}>
             <div style={{ display: "flex", gap: "12px" }}>
               <UserAvatar
                 src={post.avatar_url}
                 initials={post.avatar_initials}
                 color={post.avatar_color}
                 size={44}
-                alt={post.display_name}
+                alt={activePost.display_name}
               />
                 <div style={{ flex: 1 }}>
                   <div style={{ position: "relative", paddingRight: "38px", marginBottom: "4px" }}>
                     <div style={{ display: "flex", alignItems: "flex-start", gap: "8px" }}>
                       <div style={{ display: "flex", alignItems: "baseline", gap: "6px", flexWrap: "wrap", minWidth: 0, flex: 1 }}>
-                        <span style={{ fontWeight: 700, fontSize: "15px" }}>{post.display_name}</span>
+                        <span style={{ fontWeight: 700, fontSize: "15px" }}>{activePost.display_name}</span>
                         <span style={{ color: "var(--ui-muted)", fontSize: "13px", fontFamily: "var(--font-mono)", overflowWrap: "anywhere" }}>
-                          @{post.username}
+                          @{activePost.username}
                         </span>
                       </div>
                     </div>
@@ -716,10 +1047,10 @@ function CommentsModal({
                     {showActionsMenu && (
                       <PostActionsMenu
                         canDelete={canDelete}
-                        onDelete={canDelete ? () => onDelete(post.id) : undefined}
-                        onShare={() => onShare(post)}
-                        onHide={!canDelete ? () => onHide(post.id) : undefined}
-                        onReport={!canDelete ? () => onReport(post.id) : undefined}
+                        onDelete={canDelete ? () => onDelete(activePost.id) : undefined}
+                        onShare={() => onShare(activePost)}
+                        onHide={!canDelete ? () => onHide(activePost.id) : undefined}
+                        onReport={!canDelete ? () => onReport(activePost.id) : undefined}
                         onClose={() => setShowActionsMenu(false)}
                         labels={postLabels}
                         position="bottom-right"
@@ -727,10 +1058,19 @@ function CommentsModal({
                     )}
                   </div>
                 </div>
-                <div style={{ fontSize: "15px", lineHeight: 1.6, whiteSpace: "pre-wrap", wordBreak: "break-word" }}>
-                  {post.content}
+                <div
+                  data-ru-font="text"
+                  style={{
+                    fontSize: "15px",
+                    lineHeight: 1.6,
+                    whiteSpace: "pre-wrap",
+                    wordBreak: "break-word",
+                    fontFamily: "var(--font-sans)",
+                  }}
+                >
+                  {activePost.content}
                 </div>
-                {!post.poll && tags.length > 0 && (
+                {!activePost.poll && tags.length > 0 && (
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "12px" }}>
                     {tags.map((tag) => (
                       <TagPill
@@ -741,22 +1081,16 @@ function CommentsModal({
                     ))}
                   </div>
                 )}
-                {safePostImageUrl && (
-                  <img
-                    src={safePostImageUrl}
-                    alt={t("post")}
-                    style={{ width: "100%", borderRadius: "14px", marginTop: "10px", maxHeight: "300px", objectFit: "cover" }}
-                  />
-                )}
-                {post.poll && (
+                <PostMediaGallery post={activePost} maxHeight={300} />
+                {activePost.poll && (
                   <PostPollCard
-                    poll={post.poll}
-                    onVote={(optionId) => onVotePoll(post.id, optionId)}
+                    poll={activePost.poll}
+                    onVote={(optionId) => onVotePoll(activePost.id, optionId)}
                     isSubmitting={isPollVotePending}
                     labels={{ vote: t("vote"), votes: t("votes") }}
                   />
                 )}
-                {post.poll && tags.length > 0 && (
+                {activePost.poll && tags.length > 0 && (
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "12px" }}>
                     {tags.map((tag) => (
                       <TagPill
@@ -767,11 +1101,133 @@ function CommentsModal({
                     ))}
                   </div>
                 )}
+                <div style={{ display: "flex", gap: "4px", marginTop: "12px", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      patchActivePost((current) => ({
+                        ...current,
+                        liked: !current.liked,
+                        likes_count: Math.max(0, Number(current.likes_count) + (current.liked ? -1 : 1)),
+                      }))
+                      onLike(activePost.id)
+                    }}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      padding: "6px 10px",
+                      borderRadius: "100px",
+                      border: "none",
+                      background: "transparent",
+                      cursor: "pointer",
+                      fontFamily: "var(--font-mono)",
+                      fontSize: "12px",
+                      fontWeight: 500,
+                      color: activePost.liked ? "var(--ui-danger)" : "var(--ui-muted)",
+                    }}
+                  >
+                    <HeartIcon filled={activePost.liked} /> {formatCompactCount(Number(activePost.likes_count))}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      commentInputRef.current?.focus()
+                    }}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      padding: "6px 10px",
+                      borderRadius: "100px",
+                      border: "none",
+                      background: "transparent",
+                      cursor: "pointer",
+                      fontFamily: "var(--font-mono)",
+                      fontSize: "12px",
+                      fontWeight: 500,
+                      color: "var(--ui-muted)",
+                    }}
+                  >
+                    <ReplyIcon /> {formatCompactCount(Number(activePost.comments_count))}
+                  </button>
+                  <div style={{ position: "relative" }}>
+                    <button
+                      type="button"
+                      onClick={(event) => {
+                        event.stopPropagation()
+                        setShowActionsMenu(false)
+                        setShowRepostMenu((value) => !value)
+                      }}
+                      style={{
+                        display: "flex",
+                        alignItems: "center",
+                        gap: "5px",
+                        padding: "6px 10px",
+                        borderRadius: "100px",
+                        border: "none",
+                        background: "transparent",
+                        cursor: "pointer",
+                        fontFamily: "var(--font-mono)",
+                        fontSize: "12px",
+                        fontWeight: 500,
+                        color: activePost.reposted ? "var(--ui-success)" : "var(--ui-muted)",
+                      }}
+                    >
+                      <RepostIcon /> {formatCompactCount(Number(activePost.reposts_count))}
+                    </button>
+                    {showRepostMenu && (
+                      <FullPostRepostMenu
+                        post={activePost}
+                        onRepost={() => {
+                          patchActivePost((current) => ({
+                            ...current,
+                            reposted: !current.reposted,
+                            reposts_count: Math.max(0, Number(current.reposts_count) + (current.reposted ? -1 : 1)),
+                          }))
+                          onRepost(activePost.id)
+                        }}
+                        onQuoteRepost={() => onQuoteRepost(activePost)}
+                        onClose={() => setShowRepostMenu(false)}
+                        labels={postLabels}
+                      />
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      patchActivePost((current) => ({
+                        ...current,
+                        bookmarked: !current.bookmarked,
+                      }))
+                      onBookmark(activePost.id)
+                    }}
+                    style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: "5px",
+                      padding: "6px 10px",
+                      borderRadius: "100px",
+                      border: "none",
+                      background: "transparent",
+                      cursor: "pointer",
+                      fontFamily: "var(--font-mono)",
+                      fontSize: "12px",
+                      fontWeight: 500,
+                      color: activePost.bookmarked ? "var(--ui-primary)" : "var(--ui-muted)",
+                    }}
+                  >
+                    <BookmarkIcon filled={activePost.bookmarked} />
+                  </button>
+                </div>
                 <div style={{ display: "flex", gap: "16px", marginTop: "12px", fontSize: "12px", fontFamily: "var(--font-mono)", color: "var(--ui-muted)" }}>
-                  <span>{Number(post.comments_count)} {t("replies")}</span>
-                  <span>{Number(post.reposts_count)} {t("reposts")}</span>
-                  <span style={{ color: post.liked ? "var(--ui-danger)" : undefined }}>
-                    {post.liked ? "♥" : "♡"} {Number(post.likes_count)}
+                  <span>{Number(activePost.comments_count)} {t("replies")}</span>
+                  <span>{Number(activePost.reposts_count)} {t("reposts")}</span>
+                  <span style={{ color: activePost.liked ? "var(--ui-danger)" : undefined }}>
+                    {activePost.liked ? "♥" : "♡"} {Number(activePost.likes_count)}
                   </span>
                 </div>
               </div>
@@ -785,7 +1241,17 @@ function CommentsModal({
             </div>
           ) : (
             comments.map((c) => (
-              <div key={c.id} style={{ display: "flex", gap: "12px", padding: "14px 18px", borderBottom: "1px solid var(--ui-border-subtle)" }}>
+              <div
+                key={c.id}
+                data-ru-font="text"
+                style={{
+                  display: "flex",
+                  gap: "12px",
+                  padding: "14px 18px",
+                  borderBottom: "1px solid var(--ui-border-subtle)",
+                  fontFamily: "var(--font-sans)",
+                }}
+              >
                 <UserAvatar
                   src={c.avatar_url}
                   initials={c.avatar_initials}
@@ -843,7 +1309,9 @@ function CommentsModal({
                       </div>
                     </div>
                   </div>
-                  <div style={{ fontSize: "14px", lineHeight: 1.5 }}>{c.content}</div>
+                  <div data-ru-font="text" style={{ fontSize: "14px", lineHeight: 1.5, fontFamily: "var(--font-sans)" }}>
+                    {c.content}
+                  </div>
                   <div style={{ display: "flex", gap: "8px", marginTop: "8px" }}>
                     <button
                       type="button"
@@ -882,6 +1350,7 @@ function CommentsModal({
           }}
         >
           <input
+            ref={commentInputRef}
             type="text"
             placeholder={t("replyPlaceholder")}
             value={text}
@@ -1039,6 +1508,8 @@ function UserProfileModal({
   userId,
   currentUserId,
   onClose,
+  onOpenFollowing,
+  onOpenFollowers,
   onLike,
   onRepost,
   onBookmark,
@@ -1058,6 +1529,8 @@ function UserProfileModal({
   userId: string
   currentUserId: string
   onClose: () => void
+  onOpenFollowing: () => void
+  onOpenFollowers: () => void
   onLike: (id: string) => void
   onRepost: (id: string) => void
   onBookmark: (id: string) => void
@@ -1188,8 +1661,16 @@ function UserProfileModal({
             <span>{t("joined")} {joined}</span>
           </div>
           <div style={{ display: "flex", gap: "18px", flexWrap: "wrap", marginTop: "2px" }}>
-            <ProfileStatItem value={Number(user.following_count)} label={t("following")} />
-            <ProfileStatItem value={Number(user.followers_count)} label={t("followers")} />
+            <ProfileStatItem
+              value={Number(user.following_count)}
+              label={t("following")}
+              onClick={onOpenFollowing}
+            />
+            <ProfileStatItem
+              value={Number(user.followers_count)}
+              label={t("followers")}
+              onClick={onOpenFollowers}
+            />
             <ProfileStatItem value={Number(user.posts_count)} label={t("posts")} />
           </div>
         </div>
@@ -1593,6 +2074,8 @@ function EditProfileModal({
             cancel: t("cancel"),
             usePhoto: t("usePhoto"),
             useBanner: t("useBanner"),
+            zoomOut: t("zoomOut"),
+            zoomIn: t("zoomIn"),
           }}
           onClose={handleCropClose}
           onApply={handleCropApply}
@@ -1663,6 +2146,10 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("appearance")
   const [quoteTarget, setQuoteTarget] = useState<Post | null>(null)
   const [commentsTarget, setCommentsTarget] = useState<Post | null>(null)
+  const [socialListView, setSocialListView] = useState<{
+    userId: string
+    type: "following" | "followers"
+  } | null>(null)
   const [hiddenPostIds, setHiddenPostIds] = useState<string[]>([])
   const [theme, setTheme] = useState<"dark" | "light">("dark")
   const [language, setLanguage] = useState<Locale>("en")
@@ -1691,10 +2178,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
   const {
     draft,
     draftTags,
-    imageFile,
-    setImageFile,
-    imagePreview,
-    setImagePreview,
+    mediaFiles,
     showPollBuilder,
     pollOptions,
     mentionQuery,
@@ -1711,6 +2195,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     handleMentionSelect,
     handleComposeKeyDown,
     handleFileSelect,
+    handleRemoveMedia,
     handlePollOptionChange,
     handleAddPollOption,
     handleRemovePollOption,
@@ -1779,13 +2264,22 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
       : null,
     fetcher
   )
-  const { data: searchAccountsData, mutate: mutateSearchAccounts } = useSWR(
+  const {
+    data: searchAccountsData,
+    mutate: mutateSearchAccounts,
+    isLoading: isSearchAccountsLoading,
+    isValidating: isSearchAccountsValidating,
+  } = useSWR(
     authed && page === "search" && searchFilter === "accounts" && debouncedSearchQuery.trim()
       ? `/api/users/search?q=${encodeURIComponent(debouncedSearchQuery)}&full=1`
       : null,
     fetcher
   )
-  const { data: searchTagsData } = useSWR(
+  const {
+    data: searchTagsData,
+    isLoading: isSearchTagsLoading,
+    isValidating: isSearchTagsValidating,
+  } = useSWR(
     authed && page === "search" && searchFilter === "tags" && debouncedSearchQuery.trim() && !activeTag
       ? `/api/search/tags?q=${encodeURIComponent(debouncedSearchQuery)}`
       : null,
@@ -1796,9 +2290,16 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
       ? "/api/search/trending"
       : null,
     fetcher,
-    { refreshInterval: 60_000 },
+    {
+      refreshInterval: 0,
+      revalidateOnFocus: false,
+    },
   )
-  const { data: tagPostsData } = useSWR(
+  const {
+    data: tagPostsData,
+    isLoading: isTagPostsLoading,
+    isValidating: isTagPostsValidating,
+  } = useSWR(
     authed && page === "search" && searchFilter === "tags" && activeTag
       ? `/api/posts?tag=${encodeURIComponent(normalizeTag(activeTag))}`
       : null,
@@ -2230,7 +2731,11 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     authed && page === "profile" && currentUser ? `/api/posts?userId=${currentUser.id}` : null,
     fetcher
   )
-  const { data: searchData } = useSWR(
+  const {
+    data: searchData,
+    isLoading: isSearchPostsLoading,
+    isValidating: isSearchPostsValidating,
+  } = useSWR(
     authed && page === "search" && searchFilter === "posts" && debouncedSearchQuery.trim()
       ? `/api/posts?search=${encodeURIComponent(debouncedSearchQuery)}`
       : null,
@@ -2253,14 +2758,52 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     () => filterHiddenPosts(searchData?.posts || []),
     [filterHiddenPosts, searchData?.posts],
   )
+  const trimmedSearchQuery = searchQuery.trim()
+  const trimmedDebouncedSearchQuery = debouncedSearchQuery.trim()
+  const isSearchInputPending =
+    page === "search" &&
+    trimmedSearchQuery.length > 0 &&
+    trimmedSearchQuery !== trimmedDebouncedSearchQuery
+  const isSearching =
+    isSearchInputPending ||
+    (page === "search" && (
+      (
+        searchFilter === "accounts" &&
+        trimmedDebouncedSearchQuery.length > 0 &&
+        (searchAccountsData === undefined || isSearchAccountsLoading || isSearchAccountsValidating)
+      ) ||
+      (
+        searchFilter === "posts" &&
+        trimmedDebouncedSearchQuery.length > 0 &&
+        (searchData === undefined || isSearchPostsLoading || isSearchPostsValidating)
+      ) ||
+      (
+        searchFilter === "tags" &&
+        activeTag !== null &&
+        (tagPostsData === undefined || isTagPostsLoading || isTagPostsValidating)
+      ) ||
+      (
+        searchFilter === "tags" &&
+        activeTag === null &&
+        trimmedDebouncedSearchQuery.length > 0 &&
+        (searchTagsData === undefined || isSearchTagsLoading || isSearchTagsValidating)
+      )
+    ))
   const visibleFeedPosts = useMemo(
     () => filterHiddenPosts(feedPosts),
     [feedPosts, filterHiddenPosts],
   )
+  const openSocialList = useCallback((userId: string, type: "following" | "followers") => {
+    setSocialListView({ userId, type })
+  }, [])
+  const closeSocialList = useCallback(() => {
+    setSocialListView(null)
+  }, [])
   const canUsePullToRefresh =
     authed === true &&
     page !== "compose" &&
     !commentsTarget &&
+    !socialListView &&
     !viewingProfile &&
     !editingProfile
 
@@ -2354,6 +2897,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     endpoint: string,
   ) => {
     const previousForYouPages = forYouFeedPages
+    const previousCommentsTarget = commentsTarget?.id === postId ? commentsTarget : null
     const keys = getPostCacheKeys()
     const previousEntries = keys.map((key) => [
       key,
@@ -2376,6 +2920,19 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
         }]
       })
     )
+    setCommentsTarget((current) => {
+      if (current?.id !== postId) {
+        return current
+      }
+
+      return {
+        ...current,
+        [field]: !current[field],
+        ...(countField ? {
+          [countField]: Math.max(0, Number(current[countField]) + (current[field] ? -1 : 1)),
+        } : {}),
+      }
+    })
 
     fetch(endpoint, { method: "POST" })
       .then(async (res) => {
@@ -2385,6 +2942,9 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
         previousEntries.forEach(([key, value]) => {
           mutate(key, value, false)
         })
+        if (previousCommentsTarget) {
+          setCommentsTarget(previousCommentsTarget)
+        }
 
         let message = `Toggle action failed with status ${res.status}`
         try {
@@ -2403,7 +2963,15 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
       .finally(() => {
         schedulePostCollectionsRevalidate()
       })
-  }, [cache, forYouFeedPages, getPostCacheKeys, mutateForYouFeed, patchPostCollections, schedulePostCollectionsRevalidate])
+  }, [
+    cache,
+    commentsTarget,
+    forYouFeedPages,
+    getPostCacheKeys,
+    mutateForYouFeed,
+    patchPostCollections,
+    schedulePostCollectionsRevalidate,
+  ])
 
   const handleLike = useCallback((postId: string) => {
     optimisticToggle(postId, "liked", "likes_count", `/api/posts/${postId}/like`)
@@ -2710,21 +3278,24 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     const finalDraft = finalized.text.trim()
     const finalTags = Array.from(new Set([...draftTags, ...finalized.tags])).slice(0, 12)
 
-    if ((!finalDraft && !imageFile && trimmedPollOptions.length < 2) || incompletePoll || posting) return
+    if ((!finalDraft && mediaFiles.length === 0 && trimmedPollOptions.length < 2) || incompletePoll || posting) return
     setPosting(true)
 
     try {
-      let imageUrl = null
-      if (imageFile) {
+      const media: Array<{ url: string; type: "image" | "video" }> = []
+      for (const item of mediaFiles) {
         const formData = new FormData()
-        formData.append("file", imageFile)
+        formData.append("file", item.file)
         formData.append("scope", "posts")
         const uploadRes = await fetch("/api/upload", { method: "POST", body: formData })
         if (!uploadRes.ok) {
           throw new Error("Upload failed")
         }
         const uploadData = await uploadRes.json()
-        imageUrl = uploadData.url
+        media.push({
+          url: uploadData.url,
+          type: uploadData.mediaType === "video" ? "video" : "image",
+        })
       }
 
       const res = await fetch("/api/posts", {
@@ -2733,7 +3304,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
         body: JSON.stringify({
           content: finalDraft,
           tags: finalTags,
-          imageUrl,
+          media,
           pollOptions: trimmedPollOptions.length >= 2 ? trimmedPollOptions : undefined,
         }),
       })
@@ -3221,7 +3792,9 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
           {page === "search" && (
             <SearchScreen
               isRussian={isRussian}
+              isSearching={isSearching}
               searchQuery={searchQuery}
+              debouncedSearchQuery={debouncedSearchQuery}
               searchFilter={searchFilter}
               activeTag={activeTag}
               searchAccounts={searchAccounts}
@@ -3281,7 +3854,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
               currentUser={currentUser}
               draft={draft}
               draftTags={draftTags}
-              imagePreview={imagePreview}
+              mediaFiles={mediaFiles}
               mentionRange={mentionRange}
               mentionUsers={mentionUsers}
               showPollBuilder={showPollBuilder}
@@ -3298,10 +3871,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
               onDraftClick={syncMentionState}
               onComposeKeyDown={(event) => handleComposeKeyDown(event, mentionUsers)}
               onRemoveDraftTag={handleRemoveDraftTag}
-              onRemoveImage={() => {
-                setImageFile(null)
-                setImagePreview(null)
-              }}
+              onRemoveMedia={handleRemoveMedia}
               onMentionSelect={handleMentionSelect}
               onPollOptionChange={handlePollOptionChange}
               onRemovePollOption={handleRemovePollOption}
@@ -3393,6 +3963,8 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
               postLabels={postLabels}
               onSetProfileTab={setProfileTab}
               onOpenNotifications={handleNotificationOpen}
+              onOpenFollowing={() => openSocialList(currentUser.id, "following")}
+              onOpenFollowers={() => openSocialList(currentUser.id, "followers")}
               onEditProfile={() => setEditingProfile(true)}
               onOpenSettings={() => navigateToPage("settings")}
               onLogout={handleLogout}
@@ -3553,6 +4125,10 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
           onClose={closeComments}
           onCommentCreated={handleCommentCreated}
           onCommentDeleted={handleCommentDeleted}
+          onLike={handleLike}
+          onRepost={handleRepost}
+          onBookmark={handleBookmark}
+          onQuoteRepost={setQuoteTarget}
           onOpenTag={handleOpenTag}
           onShare={handleSharePost}
           onHide={handleHidePost}
@@ -3570,6 +4146,8 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
           userId={viewingProfile}
           currentUserId={currentUser.id}
           onClose={handleCloseViewingProfile}
+          onOpenFollowing={() => openSocialList(viewingProfile, "following")}
+          onOpenFollowers={() => openSocialList(viewingProfile, "followers")}
           onLike={handleLike}
           onRepost={handleRepost}
           onBookmark={handleBookmark}
@@ -3585,6 +4163,18 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
           t={t}
           postLabels={postLabels}
           dateLocale={dateLocale}
+        />
+      )}
+      {socialListView && (
+        <SocialListModal
+          userId={socialListView.userId}
+          type={socialListView.type}
+          currentUserId={currentUser?.id}
+          onClose={closeSocialList}
+          onOpenProfile={(userId, username) => {
+            void openProfileRoute(userId, username, "push")
+          }}
+          t={t}
         />
       )}
       {editingProfile && currentUser && (

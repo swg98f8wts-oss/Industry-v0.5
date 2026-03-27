@@ -57,6 +57,24 @@ const globalForRedis = globalThis as typeof globalThis & {
   __industryRedisUnavailableReason?: string
 }
 
+export function isRedisCacheTemporarilyUnavailable() {
+  return (globalForRedis.__industryRedisUnavailableUntil ?? 0) > Date.now()
+}
+
+function resetSharedRedisClient() {
+  if (!globalForRedis.__industryRedis) {
+    return
+  }
+
+  try {
+    globalForRedis.__industryRedis.disconnect(false)
+  } catch {
+    // Ignore disconnect failures: the goal is to drop the stale client reference.
+  }
+
+  delete globalForRedis.__industryRedis
+}
+
 function getRedisConnectTimeoutMs() {
   return readIntegerEnv('REDIS_CONNECT_TIMEOUT_MS', 2_000) ?? 2_000
 }
@@ -99,13 +117,15 @@ function shouldLogRedisOperationError(error: unknown) {
 
 class RedisCacheAdapter implements CacheAdapter {
   provider: CacheProvider = 'redis'
-  private readonly client: Redis
   private connectPromise: Promise<void> | null = null
   private readonly keyPrefix: string
 
   constructor() {
-    this.client = getSharedRedisClient()
     this.keyPrefix = readEnv('REDIS_KEY_PREFIX') ?? 'industry:'
+  }
+
+  private getClient() {
+    return getSharedRedisClient()
   }
 
   private withKey(key: string) {
@@ -136,12 +156,15 @@ class RedisCacheAdapter implements CacheAdapter {
       console.error('Redis cache temporarily unavailable, bypassing cache:', reason)
     }
 
+    resetSharedRedisClient()
     this.connectPromise = null
   }
 
   private async ensureConnected() {
-    if (this.client.status === 'ready' || this.client.status === 'connect') {
-      return
+    const currentClient = this.getClient()
+
+    if (currentClient.status === 'ready' || currentClient.status === 'connect') {
+      return currentClient
     }
 
     if (this.isUnavailable()) {
@@ -150,7 +173,7 @@ class RedisCacheAdapter implements CacheAdapter {
     }
 
     if (!this.connectPromise) {
-      this.connectPromise = this.client.connect()
+      this.connectPromise = this.getClient().connect()
         .then(() => {
           globalForRedis.__industryRedisUnavailableUntil = 0
           globalForRedis.__industryRedisUnavailableReason = undefined
@@ -162,12 +185,13 @@ class RedisCacheAdapter implements CacheAdapter {
     }
 
     await this.connectPromise
+    return this.getClient()
   }
 
   async get<T>(key: string) {
     try {
-      await this.ensureConnected()
-      const raw = await this.client.get(this.withKey(key))
+      const client = await this.ensureConnected()
+      const raw = await client.get(this.withKey(key))
       if (!raw) {
         return null
       }
@@ -189,8 +213,8 @@ class RedisCacheAdapter implements CacheAdapter {
     }
 
     try {
-      await this.ensureConnected()
-      const values = await this.client.mget(keys.map((key) => this.withKey(key)))
+      const client = await this.ensureConnected()
+      const values = await client.mget(keys.map((key) => this.withKey(key)))
       return values.map((raw) => {
         if (!raw) {
           return null
@@ -215,16 +239,16 @@ class RedisCacheAdapter implements CacheAdapter {
 
   async set<T>(key: string, value: T, options?: { ttlSeconds?: number }) {
     try {
-      await this.ensureConnected()
+      const client = await this.ensureConnected()
       const cacheKey = this.withKey(key)
       const serialized = JSON.stringify(value)
 
       if (options?.ttlSeconds && options.ttlSeconds > 0) {
-        await this.client.set(cacheKey, serialized, 'EX', options.ttlSeconds)
+        await client.set(cacheKey, serialized, 'EX', options.ttlSeconds)
         return
       }
 
-      await this.client.set(cacheKey, serialized)
+      await client.set(cacheKey, serialized)
     } catch (error) {
       this.markUnavailable(error)
       incrementCounter('redis.command.error')
@@ -240,8 +264,8 @@ class RedisCacheAdapter implements CacheAdapter {
     }
 
     try {
-      await this.ensureConnected()
-      const pipeline = this.client.pipeline()
+      const client = await this.ensureConnected()
+      const pipeline = client.pipeline()
 
       for (const entry of entries) {
         const cacheKey = this.withKey(entry.key)
@@ -265,8 +289,8 @@ class RedisCacheAdapter implements CacheAdapter {
 
   async delete(key: string) {
     try {
-      await this.ensureConnected()
-      await this.client.del(this.withKey(key))
+      const client = await this.ensureConnected()
+      await client.del(this.withKey(key))
     } catch (error) {
       this.markUnavailable(error)
       incrementCounter('redis.command.error')
@@ -278,17 +302,17 @@ class RedisCacheAdapter implements CacheAdapter {
 
   async deleteByPrefix(prefix: string) {
     try {
-      await this.ensureConnected()
+      const client = await this.ensureConnected()
 
       let cursor = '0'
       const pattern = `${this.withKey(prefix)}*`
 
       do {
-        const [nextCursor, keys] = await this.client.scan(cursor, 'MATCH', pattern, 'COUNT', 100)
+        const [nextCursor, keys] = await client.scan(cursor, 'MATCH', pattern, 'COUNT', 100)
         cursor = nextCursor
 
         if (keys.length > 0) {
-          await this.client.del(...keys)
+          await client.del(...keys)
         }
       } while (cursor !== '0')
     } catch (error) {
@@ -305,13 +329,13 @@ class RedisCacheAdapter implements CacheAdapter {
     options: { ttlSeconds: number },
   ) {
     try {
-      await this.ensureConnected()
+      const client = await this.ensureConnected()
       const cacheKey = this.withKey(key)
-      const value = await this.client.incr(cacheKey)
-      let ttlSeconds = await this.client.ttl(cacheKey)
+      const value = await client.incr(cacheKey)
+      let ttlSeconds = await client.ttl(cacheKey)
 
       if (ttlSeconds < 0) {
-        await this.client.expire(cacheKey, options.ttlSeconds)
+        await client.expire(cacheKey, options.ttlSeconds)
         ttlSeconds = options.ttlSeconds
       }
 
@@ -351,6 +375,7 @@ function createRedisClient() {
     client.on('error', (error) => {
       if (shouldTripRedisCircuit(error)) {
         globalForRedis.__industryRedisUnavailableUntil = Date.now() + getRedisUnavailableCooldownMs()
+        resetSharedRedisClient()
       }
     })
 
@@ -386,6 +411,7 @@ function createRedisClient() {
   client.on('error', (error) => {
     if (shouldTripRedisCircuit(error)) {
       globalForRedis.__industryRedisUnavailableUntil = Date.now() + getRedisUnavailableCooldownMs()
+      resetSharedRedisClient()
     }
   })
 

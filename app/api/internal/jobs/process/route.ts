@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createInternalApiUnauthorizedResponse, isInternalApiAuthorized } from '@/lib/server/internal-api'
 import { getBackgroundJobConfig } from '@/lib/server/jobs/config'
-import { processPendingBackgroundJobsSafely } from '@/lib/server/jobs/processor'
+import { processScheduledBackgroundJobsSafely } from '@/lib/server/jobs/processor'
 import { observeRoute } from '@/lib/server/observability/request'
 
 async function handleProcessJobs(request: NextRequest) {
@@ -15,7 +15,7 @@ async function handleProcessJobs(request: NextRequest) {
     ? Math.min(requestedLimit, 100)
     : getBackgroundJobConfig().batchSize
 
-  const result = await processPendingBackgroundJobsSafely({ limit })
+  const result = await processScheduledBackgroundJobsSafely({ limit })
 
   return NextResponse.json({
     ok: true,
@@ -30,4 +30,3 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   return observeRoute('api.internal.jobs.process', () => handleProcessJobs(request))
 }
-

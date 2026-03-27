@@ -3,9 +3,8 @@ import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
 import { toBool, toInt } from '@/lib/normalize'
 import { getRateLimitPolicies } from '@/lib/server/cache/config'
-import { getBackgroundJobConfig } from '@/lib/server/jobs/config'
 import { enqueueBackgroundJob } from '@/lib/server/jobs/queue'
-import { processPendingBackgroundJobsSafely } from '@/lib/server/jobs/processor'
+import { processImmediateBackgroundJobsSafely } from '@/lib/server/jobs/processor'
 import { createRateLimitResponse, enforceRateLimit } from '@/lib/server/rate-limit'
 import { decodeCreatedAtCursor, encodeCreatedAtCursor } from '@/lib/server/pagination'
 import { createCommentPayloadSchema, getPostValidationErrorMessage } from '@/lib/server/validation/posts'
@@ -164,9 +163,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
 
     after(async () => {
-      await processPendingBackgroundJobsSafely({
-        limit: getBackgroundJobConfig().immediateBatchSize,
-      })
+      await processImmediateBackgroundJobsSafely()
     })
 
     return NextResponse.json({

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server'
 import { withDbRetry, withIsolatedDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
 import { normalizePostRows } from '@/lib/post-row'
+import { attachMediaToPosts, loadPostMediaByPostIds } from '@/lib/post-media-store'
 import { attachPollsToPosts, loadPollsByPostId } from '@/lib/post-polls'
 import { attachTagsToPosts, loadTagsByPostIds } from '@/lib/post-tags'
 
@@ -54,9 +55,10 @@ export async function GET() {
 
     const postIds = normalized.map((post) => String(post.id))
     const pollsByPostId = await withIsolatedDbRetry((db) => loadPollsByPostId(db, postIds, session.userId))
+    const mediaByPostId = await withIsolatedDbRetry((db) => loadPostMediaByPostIds(db, postIds))
     const tagsByPostId = await withIsolatedDbRetry((db) => loadTagsByPostIds(db, postIds))
 
-    return NextResponse.json({ posts: attachTagsToPosts(attachPollsToPosts(normalized, pollsByPostId), tagsByPostId) })
+    return NextResponse.json({ posts: attachTagsToPosts(attachPollsToPosts(attachMediaToPosts(normalized, mediaByPostId), pollsByPostId), tagsByPostId) })
   } catch (error) {
     console.error('Liked posts error:', error)
     return NextResponse.json({ error: 'Failed to fetch liked posts' }, { status: 500 })

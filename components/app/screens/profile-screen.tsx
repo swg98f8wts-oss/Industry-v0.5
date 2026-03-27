@@ -15,6 +15,7 @@ type ProfileBannerProps = {
 type ProfileStatItemProps = {
   value: number
   label: string
+  onClick?: () => void
 }
 
 const PROFILE_AVATAR_SIZE = 84
@@ -47,7 +48,54 @@ function ProfileBanner({ url }: ProfileBannerProps) {
   )
 }
 
-function ProfileStatItem({ value, label }: ProfileStatItemProps) {
+function ProfileStatItem({ value, label, onClick }: ProfileStatItemProps) {
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        style={{
+          display: "inline-flex",
+          alignItems: "baseline",
+          gap: "5px",
+          fontFamily: "var(--font-sans)",
+          fontSize: "15px",
+          lineHeight: 1.05,
+          letterSpacing: "-0.035em",
+          color: "var(--ui-muted)",
+          whiteSpace: "nowrap",
+          border: "none",
+          background: "transparent",
+          padding: 0,
+          cursor: "pointer",
+        }}
+      >
+        <strong
+          style={{
+            fontFamily: "inherit",
+            color: "var(--ui-text)",
+            fontSize: "16px",
+            fontWeight: 760,
+            lineHeight: 1.05,
+            letterSpacing: "-0.035em",
+          }}
+        >
+          {value}
+        </strong>
+        <span
+          style={{
+            fontFamily: "inherit",
+            fontSize: "15px",
+            fontWeight: 650,
+            letterSpacing: "-0.03em",
+          }}
+        >
+          {label}
+        </span>
+      </button>
+    )
+  }
+
   return (
     <span
       style={{
@@ -134,6 +182,8 @@ export default function ProfileScreen({
   postLabels,
   onSetProfileTab,
   onOpenNotifications,
+  onOpenFollowing,
+  onOpenFollowers,
   onEditProfile,
   onOpenSettings,
   onLogout,
@@ -162,6 +212,8 @@ export default function ProfileScreen({
   postLabels: PostLabels
   onSetProfileTab: (tab: ProfileTab) => void
   onOpenNotifications: () => void
+  onOpenFollowing: () => void
+  onOpenFollowers: () => void
   onEditProfile: () => void
   onOpenSettings: () => void
   onLogout: () => void
@@ -311,8 +363,16 @@ export default function ProfileScreen({
             </span>
           </div>
           <div style={{ display: "flex", gap: "18px", flexWrap: "wrap", marginTop: "2px" }}>
-            <ProfileStatItem value={Number(currentUser.following_count || 0)} label={t("following")} />
-            <ProfileStatItem value={Number(currentUser.followers_count || 0)} label={t("followers")} />
+            <ProfileStatItem
+              value={Number(currentUser.following_count || 0)}
+              label={t("following")}
+              onClick={onOpenFollowing}
+            />
+            <ProfileStatItem
+              value={Number(currentUser.followers_count || 0)}
+              label={t("followers")}
+              onClick={onOpenFollowers}
+            />
             <ProfileStatItem value={Number(currentUser.posts_count || 0)} label={t("posts")} />
           </div>
         </div>

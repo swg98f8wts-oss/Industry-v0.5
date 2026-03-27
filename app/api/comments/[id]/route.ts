@@ -1,9 +1,8 @@
 import { after, NextRequest, NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
-import { getBackgroundJobConfig } from '@/lib/server/jobs/config'
 import { enqueueBackgroundJob } from '@/lib/server/jobs/queue'
-import { processPendingBackgroundJobsSafely } from '@/lib/server/jobs/processor'
+import { processImmediateBackgroundJobsSafely } from '@/lib/server/jobs/processor'
 
 export async function DELETE(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -63,9 +62,7 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
     }
 
     after(async () => {
-      await processPendingBackgroundJobsSafely({
-        limit: getBackgroundJobConfig().immediateBatchSize,
-      })
+      await processImmediateBackgroundJobsSafely()
     })
 
     for (const row of unreadRows) {

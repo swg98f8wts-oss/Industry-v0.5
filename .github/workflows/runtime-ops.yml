@@ -1,0 +1,35 @@
+name: Runtime Ops Scheduler
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: runtime-ops-scheduler
+  cancel-in-progress: false
+
+jobs:
+  runtime-ops:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      APP_BASE_URL: ${{ secrets.APP_BASE_URL }}
+      INTERNAL_API_SECRET: ${{ secrets.INTERNAL_API_SECRET }}
+    steps:
+      - name: Validate required secrets
+        run: |
+          test -n "$APP_BASE_URL"
+          test -n "$INTERNAL_API_SECRET"
+
+      - name: Process background jobs
+        run: |
+          curl --fail --silent --show-error \
+            -H "Authorization: Bearer $INTERNAL_API_SECRET" \
+            "$APP_BASE_URL/api/internal/jobs/process?limit=8"
+
+      - name: Recompute For You candidates
+        run: |
+          curl --fail --silent --show-error \
+            -H "Authorization: Bearer $INTERNAL_API_SECRET" \
+            "$APP_BASE_URL/api/internal/feed/recompute?limit=12&includeGuest=1"

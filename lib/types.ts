@@ -62,11 +62,19 @@ export interface PostPoll {
   options: PollOption[]
 }
 
+export interface PostMedia {
+  id?: string
+  url: string
+  type: "image" | "video"
+  position: number
+}
+
 export interface Post {
   id: string
   content: string
   tags?: string[]
   image_url: string | null
+  media?: PostMedia[]
   quoted_post_id: string | null
   is_repost: boolean
   original_post_id: string | null

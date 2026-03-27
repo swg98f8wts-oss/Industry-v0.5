@@ -11,6 +11,7 @@ import {
   refreshForYouCandidateSets,
 } from '@/lib/server/feed/for-you-pipeline'
 import { normalizePostRow } from '@/lib/post-row'
+import { attachMediaToPosts, loadPostMediaByPostIds } from '@/lib/post-media-store'
 import { attachPollsToPosts, loadPollsByPostId } from '@/lib/post-polls'
 import { attachTagsToPosts, loadTagsByPostIds } from '@/lib/post-tags'
 
@@ -68,9 +69,10 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
     }
 
     const pollsByPostId = await withIsolatedDbRetry((db) => loadPollsByPostId(db, [postId], session?.userId || null))
+    const mediaByPostId = await withIsolatedDbRetry((db) => loadPostMediaByPostIds(db, [postId]))
     const tagsByPostId = await withIsolatedDbRetry((db) => loadTagsByPostIds(db, [postId]))
 
-    return NextResponse.json({ post: attachTagsToPosts(attachPollsToPosts([post], pollsByPostId), tagsByPostId)[0] })
+    return NextResponse.json({ post: attachTagsToPosts(attachPollsToPosts(attachMediaToPosts([post], mediaByPostId), pollsByPostId), tagsByPostId)[0] })
   } catch (error) {
     console.error('Post fetch error:', error)
     return NextResponse.json({ error: 'Failed to fetch post' }, { status: 500 })

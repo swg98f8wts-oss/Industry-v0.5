@@ -1,6 +1,14 @@
-import { getCacheAdapter } from '@/lib/server/cache'
+import { getCacheAdapter, isRedisCacheTemporarilyUnavailable } from '@/lib/server/cache'
 import { isCacheEnabled } from '@/lib/server/cache/config'
 import { incrementCounter } from '@/lib/server/observability/store'
+
+export function isCacheDegraded() {
+  if (!isCacheEnabled()) {
+    return false
+  }
+
+  return getCacheAdapter().provider === 'redis' && isRedisCacheTemporarilyUnavailable()
+}
 
 export async function cacheGet<T>(key: string) {
   if (!isCacheEnabled()) {
@@ -69,6 +77,14 @@ export async function loadThroughCache<T>(
     metric?: string
   },
 ) {
+  if (isCacheDegraded()) {
+    incrementCounter('cache.bypass.degraded')
+    if (options?.metric) {
+      incrementCounter(`cache.bypass.${options.metric}`)
+    }
+    return loader()
+  }
+
   const cached = await cacheGet<T>(key)
   if (cached !== null) {
     if (options?.metric) {

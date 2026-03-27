@@ -36,17 +36,26 @@ export function useNotifications({
   const { data: notificationSettingsData, mutate: mutateNotificationSettings } = useSWR<NotificationSettingsResponse>(
     authed ? "/api/settings/notifications" : null,
     fetcher,
-    { dedupingInterval: 10000 },
+    {
+      dedupingInterval: 10000,
+      revalidateOnFocus: false,
+    },
   )
   const { data: notificationsData, mutate: mutateNotifications } = useSWR<NotificationsResponse>(
     authed && page === "notifications" ? "/api/notifications" : null,
     fetcher,
-    { refreshInterval: page === "notifications" ? 5000 : 0 },
+    {
+      refreshInterval: 0,
+      revalidateOnFocus: false,
+    },
   )
   const { data: unreadNotificationsData, mutate: mutateUnreadNotifications } = useSWR<UnreadNotificationsResponse>(
     authed ? "/api/notifications/unread" : null,
     fetcher,
-    { refreshInterval: page === "notifications" ? 0 : 5000 },
+    {
+      refreshInterval: 0,
+      revalidateOnFocus: false,
+    },
   )
 
   useEffect(() => {

@@ -7,6 +7,7 @@ import { hydrateFeedPosts } from '@/lib/feed/hydrate'
 import { compareRankedFeedCandidates, rankFeedCandidate } from '@/lib/feed/ranking'
 import type { ForYouCursor, ForYouFeedPage, RankedFeedCandidate } from '@/lib/feed/types'
 import { attachPollsToPosts, loadPollsByPostId } from '@/lib/post-polls'
+import { attachMediaToPosts, loadPostMediaByPostIds } from '@/lib/post-media-store'
 import { attachTagsToPosts, loadTagsByPostIds } from '@/lib/post-tags'
 import {
   type PreparedForYouCandidate,
@@ -17,7 +18,10 @@ import {
   storePreparedForYouCandidateSet,
   tryAcquireForYouRecomputeLock,
 } from '@/lib/server/feed/candidate-store'
+import { isCacheDegraded } from '@/lib/server/cache/service'
 import { getFeedPrecomputeConfig, isFeedPrecomputeEnabled } from '@/lib/server/feed/config'
+import { getBackgroundJobConfig } from '@/lib/server/jobs/config'
+import { getBackgroundJobBacklog } from '@/lib/server/jobs/queue'
 import { incrementCounter } from '@/lib/server/observability/store'
 
 function uniqueUserIds(userIds: Array<string | null | undefined>) {
@@ -162,6 +166,7 @@ async function hydratePreparedPage(input: {
 
   const postIds = posts.map((post) => post.id)
   const pollsByPostId = await withIsolatedDbRetry((db) => loadPollsByPostId(db, postIds, input.userId))
+  const mediaByPostId = await withIsolatedDbRetry((db) => loadPostMediaByPostIds(db, postIds))
   const tagsByPostId = await withIsolatedDbRetry((db) => loadTagsByPostIds(db, postIds))
   const lastVisible = visibleCandidates.at(-1)
   const nextCursor =
@@ -176,7 +181,7 @@ async function hydratePreparedPage(input: {
 
   return {
     nextCursor,
-    posts: attachTagsToPosts(attachPollsToPosts(posts, pollsByPostId), tagsByPostId),
+    posts: attachTagsToPosts(attachPollsToPosts(attachMediaToPosts(posts, mediaByPostId), pollsByPostId), tagsByPostId),
   } satisfies ForYouFeedPage
 }
 
@@ -207,7 +212,9 @@ export async function loadForYouFeedPage(input: {
   cursor: ForYouCursor | null
   pageSize: number
 }) {
-  const preparedPage = await loadPreparedPage(input)
+  const preparedPage = isCacheDegraded()
+    ? null
+    : await loadPreparedPage(input)
   if (preparedPage) {
     incrementCounter('feed.for_you.prepared.hit')
     return preparedPage
@@ -218,17 +225,29 @@ export async function loadForYouFeedPage(input: {
   const fallbackPage = await withDbRetry((db) => loadRealtimeFallbackForYouPage(db, input))
   const postIds = fallbackPage.posts.map((post) => post.id)
   const pollsByPostId = await withIsolatedDbRetry((db) => loadPollsByPostId(db, postIds, input.userId))
+  const mediaByPostId = await withIsolatedDbRetry((db) => loadPostMediaByPostIds(db, postIds))
   const tagsByPostId = await withIsolatedDbRetry((db) => loadTagsByPostIds(db, postIds))
 
   return {
     nextCursor: fallbackPage.nextCursor,
-    posts: attachTagsToPosts(attachPollsToPosts(fallbackPage.posts, pollsByPostId), tagsByPostId),
+    posts: attachTagsToPosts(attachPollsToPosts(attachMediaToPosts(fallbackPage.posts, mediaByPostId), pollsByPostId), tagsByPostId),
   }
 }
 
 export async function refreshForYouCandidateSet(userId: string | null) {
   if (!isFeedPrecomputeEnabled()) {
     return null as PreparedForYouCandidateSet | null
+  }
+
+  if (isCacheDegraded()) {
+    incrementCounter('feed.for_you.recompute.skipped.cache_degraded')
+    return null
+  }
+
+  const backlog = await getBackgroundJobBacklog()
+  if (backlog.total >= getBackgroundJobConfig().recomputeBacklogThreshold) {
+    incrementCounter('feed.for_you.recompute.skipped.jobs_backlog')
+    return null
   }
 
   const lockAcquired = await tryAcquireForYouRecomputeLock(userId)

@@ -6,6 +6,7 @@ import { HeartIcon, RepostIcon, ReplyIcon, BookmarkIcon, QuoteIcon, MoreIcon } f
 import UserAvatar from "./user-avatar"
 import PostActionsMenu from "./post-actions-menu"
 import PostPollCard from "./post-poll"
+import PostMediaGallery from "./post-media-gallery"
 import type { Post } from "@/lib/types"
 import { sanitizeRenderableMediaUrl } from "@/lib/media-url"
 
@@ -196,7 +197,6 @@ export default function PostCard({
   const [showRepostMenu, setShowRepostMenu] = useState(false)
   const [showActionsMenu, setShowActionsMenu] = useState(false)
   const cardRef = useRef<HTMLDivElement>(null)
-  const safePostImageUrl = sanitizeRenderableMediaUrl(post.image_url)
   const canDelete = !!onDelete && !!currentUserId && currentUserId === post.user_id
   const shouldTruncate = Boolean(truncateContent && post.content.length > MAX_PREVIEW_CHARS)
   const contentPreview = shouldTruncate ? post.content.slice(0, MAX_PREVIEW_CHARS).trimEnd() : post.content
@@ -329,13 +329,7 @@ export default function PostCard({
               </>
             )}
           </div>
-          {safePostImageUrl && (
-            <img
-              src={safePostImageUrl}
-              alt="Post image"
-              style={{ width: "100%", borderRadius: "14px", marginBottom: "10px", maxHeight: "300px", objectFit: "cover" }}
-            />
-          )}
+          <PostMediaGallery post={post} maxHeight={300} />
           {post.quoted_post && <QuotedPostPreview quoted={post.quoted_post} />}
           {post.poll && onVotePoll && (
             <PostPollCard
