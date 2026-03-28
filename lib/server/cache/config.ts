@@ -28,6 +28,14 @@ export function getRateLimitPolicies() {
       limit: readIntegerEnv('RATE_LIMIT_AUTH_REGISTER_MAX', 5) ?? 5,
       windowSeconds: readIntegerEnv('RATE_LIMIT_AUTH_REGISTER_WINDOW_SECONDS', 3600) ?? 3600,
     },
+    authVerifyEmail: {
+      limit: readIntegerEnv('RATE_LIMIT_AUTH_VERIFY_EMAIL_MAX', 12) ?? 12,
+      windowSeconds: readIntegerEnv('RATE_LIMIT_AUTH_VERIFY_EMAIL_WINDOW_SECONDS', 900) ?? 900,
+    },
+    authResendVerification: {
+      limit: readIntegerEnv('RATE_LIMIT_AUTH_RESEND_VERIFICATION_MAX', 5) ?? 5,
+      windowSeconds: readIntegerEnv('RATE_LIMIT_AUTH_RESEND_VERIFICATION_WINDOW_SECONDS', 3600) ?? 3600,
+    },
     accountSecurity: {
       limit: readIntegerEnv('RATE_LIMIT_ACCOUNT_SECURITY_MAX', 10) ?? 10,
       windowSeconds: readIntegerEnv('RATE_LIMIT_ACCOUNT_SECURITY_WINDOW_SECONDS', 900) ?? 900,

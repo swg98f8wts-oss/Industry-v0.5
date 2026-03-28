@@ -1,11 +1,12 @@
 import { after, NextRequest, NextResponse } from 'next/server'
 import bcrypt from 'bcryptjs'
-import { withDbRetry } from '@/lib/db'
+import { withSharedDbRetry } from '@/lib/db'
 import { setSession } from '@/lib/auth'
 import { clearFailedLoginAttempts, getFailedLoginLockState, recordFailedLoginAttempt } from '@/lib/server/auth/login-protection'
 import { getRateLimitPolicies } from '@/lib/server/cache/config'
 import { createRateLimitResponse, enforceRateLimit } from '@/lib/server/rate-limit'
 import { logSecurityEventSafely, maskEmail } from '@/lib/server/security-events'
+import { getMaskedVerificationEmail, isMissingEmailVerificationSchemaError } from '@/lib/server/auth/email-verification'
 import { getAuthValidationErrorMessage, loginPayloadSchema } from '@/lib/server/validation/auth'
 
 export async function POST(request: NextRequest) {
@@ -59,11 +60,11 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    const rows = await withDbRetry((db) => db`
-      SELECT id, username, display_name, email, password_hash, bio, location, avatar_url, avatar_color, avatar_initials, banner_url, created_at, session_version
+    const rows = await withSharedDbRetry((db) => db`
+      SELECT id, username, display_name, email, password_hash, bio, location, avatar_url, avatar_color, avatar_initials, banner_url, created_at, session_version, email_verified_at
       FROM users
       WHERE lower(email) = ${email}
-    `)
+    `, { attempts: 2, baseDelayMs: 100 })
 
     if (rows.length === 0) {
       const failureState = await recordFailedLoginAttempt(email)
@@ -132,12 +133,28 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid email or password' }, { status: 401 })
     }
 
+    if (!user.email_verified_at) {
+      await clearFailedLoginAttempts(email)
+      return NextResponse.json(
+        {
+          error: 'Verify your email before signing in',
+          code: 'EMAIL_NOT_VERIFIED',
+          email,
+          maskedEmail: getMaskedVerificationEmail(email),
+        },
+        { status: 403 },
+      )
+    }
+
     await clearFailedLoginAttempts(email)
     await setSession(String(user.id), { sessionVersion: Number(user.session_version ?? 0) })
 
     const { password_hash: _, session_version: __, ...safeUser } = user
     return NextResponse.json({ user: safeUser })
   } catch (error) {
+    if (isMissingEmailVerificationSchemaError(error)) {
+      return NextResponse.json({ error: 'Database migration for email verification is not applied yet' }, { status: 503 })
+    }
     console.error('Login error:', error)
     return NextResponse.json({ error: 'Login failed' }, { status: 500 })
   }

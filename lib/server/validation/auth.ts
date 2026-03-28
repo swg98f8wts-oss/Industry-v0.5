@@ -36,6 +36,18 @@ export const updatePasswordPayloadSchema = z.object({
   },
 )
 
+export const verifyEmailCodePayloadSchema = z.object({
+  email: emailSchema,
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'Enter the 6-digit code'),
+}).strip()
+
+export const resendEmailCodePayloadSchema = z.object({
+  email: emailSchema,
+}).strip()
+
 export function getAuthValidationErrorMessage(error: z.ZodError) {
   return getValidationErrorMessage(error)
 }

@@ -5,6 +5,7 @@ import type { ChangeEvent, ReactNode } from "react"
 import useSWR, { mutate, useSWRConfig } from "swr"
 import { usePathname, useRouter } from "next/navigation"
 import PostCard, { type PostLabels } from "@/components/post-card"
+import { PostEmbedsBlock } from "@/components/post-embeds"
 import UserAvatar from "@/components/user-avatar"
 import PostActionsMenu from "@/components/post-actions-menu"
 import PostPollCard from "@/components/post-poll"
@@ -38,6 +39,7 @@ import {
 import type { Post, User, Comment, SearchTag, AppNotification } from "@/lib/types"
 import { getTranslator, type Locale, type Translator } from "@/lib/i18n"
 import { trackPostEvent } from "@/lib/events/track"
+import { extractPostEmbeds } from "@/lib/post-embeds"
 import { consumeCompletedHashtags, extractHashtags, normalizeTag, toDisplayTag } from "@/lib/tags"
 import { signIn } from "next-auth/react"
 import { sanitizeRenderableMediaUrl } from "@/lib/media-url"
@@ -540,13 +542,19 @@ function GoogleAuthButton({
 // ── Auth Screen ──
 function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
   const [mode, setMode] = useState<"login" | "register">("login")
+  const [step, setStep] = useState<"auth" | "verify">("auth")
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [username, setUsername] = useState("")
   const [displayName, setDisplayName] = useState("")
+  const [verificationEmail, setVerificationEmail] = useState("")
+  const [verificationMaskedEmail, setVerificationMaskedEmail] = useState("")
+  const [verificationCode, setVerificationCode] = useState("")
   const [error, setError] = useState("")
+  const [info, setInfo] = useState("")
   const [loading, setLoading] = useState(false)
   const [socialLoading, setSocialLoading] = useState<string | null>(null)
+  const [resendLoading, setResendLoading] = useState(false)
   const { data: providersData } = useSWR("/api/auth/providers", fetcher)
   const socialProviders = {
     google: Boolean(providersData?.google),
@@ -555,10 +563,49 @@ function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
   }
   const hasSocialProviders = socialProviders.google || socialProviders.apple || socialProviders.vk
 
+  const resetAuthStep = useCallback((nextMode: "login" | "register") => {
+    setMode(nextMode)
+    setStep("auth")
+    setError("")
+    setInfo("")
+    setVerificationCode("")
+    setVerificationEmail("")
+    setVerificationMaskedEmail("")
+  }, [])
+
+  const openVerificationStep = useCallback((nextEmail: string, maskedEmail?: string, nextInfo?: string) => {
+    setStep("verify")
+    setVerificationEmail(nextEmail)
+    setVerificationMaskedEmail(maskedEmail || nextEmail)
+    setVerificationCode("")
+    setPassword("")
+    setError("")
+    setInfo(nextInfo || "")
+  }, [])
+
   const handleSubmit = async () => {
     setError("")
+    setInfo("")
     setLoading(true)
     try {
+      if (step === "verify") {
+        const res = await fetch("/api/auth/register/verify", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: verificationEmail || email,
+            code: verificationCode,
+          }),
+        })
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) {
+          setError(data.error || t("somethingWrong"))
+          return
+        }
+        onAuth()
+        return
+      }
+
       const url = mode === "login" ? "/api/auth/login" : "/api/auth/register"
       const body = mode === "login"
         ? { email, password }
@@ -570,7 +617,25 @@ function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
       })
       const data = await res.json()
       if (!res.ok) {
+        if (data?.code === "EMAIL_NOT_VERIFIED" && data?.email) {
+          openVerificationStep(
+            data.email,
+            data.maskedEmail,
+            t("verifyEmailSentTo", { email: data.maskedEmail || data.email }),
+          )
+          return
+        }
         setError(data.error || t("somethingWrong"))
+        return
+      }
+      if (data?.requiresEmailVerification && data?.email) {
+        openVerificationStep(
+          data.email,
+          data.maskedEmail,
+          data.deliveryFailed
+            ? t("verificationSendFailed")
+            : t("verifyEmailSentTo", { email: data.maskedEmail || data.email }),
+        )
         return
       }
       onAuth()
@@ -604,6 +669,36 @@ function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
     }
   }
 
+  const handleResendCode = async () => {
+    const targetEmail = verificationEmail || email
+    if (!targetEmail) {
+      setError(t("emailRequiredForVerification"))
+      return
+    }
+
+    setError("")
+    setInfo("")
+    setResendLoading(true)
+    try {
+      const res = await fetch("/api/auth/register/resend", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: targetEmail }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setError(data.error || t("somethingWrong"))
+        return
+      }
+      setVerificationMaskedEmail(data.maskedEmail || targetEmail)
+      setInfo(t("verificationCodeResent", { email: data.maskedEmail || targetEmail }))
+    } catch {
+      setError(t("networkError"))
+    } finally {
+      setResendLoading(false)
+    }
+  }
+
   return (
     <div style={{
       minHeight: "100vh", background: "var(--ui-bg)", color: "var(--ui-text)",
@@ -621,7 +716,11 @@ function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
           </span>
         </div>
         <p style={{ textAlign: "center", color: "var(--ui-muted)", fontSize: "14px", marginBottom: "20px" }}>
-          {mode === "login" ? t("welcomeBack") : t("createAccount")}
+          {step === "verify"
+            ? t("verifyEmailSubtitle")
+            : mode === "login"
+              ? t("welcomeBack")
+              : t("createAccount")}
         </p>
 
         <form
@@ -631,7 +730,7 @@ function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
           }}
           style={{ display: "flex", flexDirection: "column", gap: "12px" }}
         >
-          {mode === "login" && socialProviders.google && (
+          {step === "auth" && mode === "login" && socialProviders.google && (
             <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginBottom: "2px" }}>
               <GoogleAuthButton
                 loading={socialLoading === "google"}
@@ -645,7 +744,7 @@ function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
               </div>
             </div>
           )}
-          {mode === "register" && hasSocialProviders && (
+          {step === "auth" && mode === "register" && hasSocialProviders && (
             <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginBottom: "2px" }}>
               {socialProviders.google && (
                 <button
@@ -702,7 +801,7 @@ function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
               </div>
             </div>
           )}
-          {mode === "register" && (
+          {step === "auth" && mode === "register" && (
             <>
               <input
                 type="text"
@@ -732,33 +831,72 @@ function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
               />
             </>
           )}
-          <input
-            type="email"
-            autoComplete="email"
-            placeholder={t("email")}
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            style={{
-              width: "100%", padding: "14px 16px", borderRadius: "12px",
-              border: "1px solid var(--ui-border-stronger)", background: "var(--ui-surface-2)",
-              color: "var(--ui-text)", fontSize: "16px", fontFamily: "var(--font-sans)",
-              outline: "none", boxSizing: "border-box",
-            }}
-          />
-          <input
-            type="password"
-            autoComplete={mode === "login" ? "current-password" : "new-password"}
-            placeholder={t("password")}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
-            style={{
-              width: "100%", padding: "14px 16px", borderRadius: "12px",
-              border: "1px solid var(--ui-border-stronger)", background: "var(--ui-surface-2)",
-              color: "var(--ui-text)", fontSize: "16px", fontFamily: "var(--font-sans)",
-              outline: "none", boxSizing: "border-box",
-            }}
-          />
+          {step === "auth" ? (
+            <>
+              <input
+                type="email"
+                autoComplete="email"
+                placeholder={t("email")}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                style={{
+                  width: "100%", padding: "14px 16px", borderRadius: "12px",
+                  border: "1px solid var(--ui-border-stronger)", background: "var(--ui-surface-2)",
+                  color: "var(--ui-text)", fontSize: "16px", fontFamily: "var(--font-sans)",
+                  outline: "none", boxSizing: "border-box",
+                }}
+              />
+              <input
+                type="password"
+                autoComplete={mode === "login" ? "current-password" : "new-password"}
+                placeholder={t("password")}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
+                style={{
+                  width: "100%", padding: "14px 16px", borderRadius: "12px",
+                  border: "1px solid var(--ui-border-stronger)", background: "var(--ui-surface-2)",
+                  color: "var(--ui-text)", fontSize: "16px", fontFamily: "var(--font-sans)",
+                  outline: "none", boxSizing: "border-box",
+                }}
+              />
+            </>
+          ) : (
+            <>
+              <div
+                style={{
+                  padding: "12px 14px",
+                  borderRadius: "12px",
+                  background: "var(--ui-surface-2)",
+                  border: "1px solid var(--ui-border)",
+                  color: "var(--ui-muted)",
+                  fontSize: "14px",
+                  textAlign: "center",
+                }}
+              >
+                {t("verifyEmailSentTo", { email: verificationMaskedEmail || verificationEmail })}
+              </div>
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                maxLength={6}
+                placeholder={t("verificationCode")}
+                value={verificationCode}
+                onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
+                style={{
+                  width: "100%", padding: "14px 16px", borderRadius: "12px",
+                  border: "1px solid var(--ui-border-stronger)", background: "var(--ui-surface-2)",
+                  color: "var(--ui-text)", fontSize: "20px", letterSpacing: "6px", textAlign: "center",
+                  fontFamily: "var(--font-sans)", outline: "none", boxSizing: "border-box",
+                }}
+              />
+            </>
+          )}
+          {info && (
+            <p style={{ color: "var(--ui-muted)", fontSize: "13px", textAlign: "center" }}>{info}</p>
+          )}
           {error && (
             <p style={{ color: "var(--ui-danger)", fontSize: "13px", textAlign: "center" }}>{error}</p>
           )}
@@ -772,21 +910,56 @@ function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
               opacity: loading ? 0.6 : 1,
             }}
           >
-            {loading ? "..." : mode === "login" ? t("signIn") : t("createAccountButton")}
+            {loading ? "..." : step === "verify" ? t("verifyEmailButton") : mode === "login" ? t("signIn") : t("createAccountButton")}
           </button>
+          {step === "verify" && (
+            <>
+              <button
+                type="button"
+                disabled={resendLoading}
+                onClick={() => { void handleResendCode() }}
+                style={{
+                  width: "100%", padding: "14px", borderRadius: "100px",
+                  border: "1px solid var(--ui-border-stronger)",
+                  background: "var(--ui-panel)", color: "var(--ui-text)", fontSize: "14px",
+                  fontWeight: 700, fontFamily: "var(--font-sans)", cursor: "pointer",
+                  opacity: resendLoading ? 0.6 : 1,
+                }}
+              >
+                {resendLoading ? "..." : t("resendVerificationCode")}
+              </button>
+              <button
+                type="button"
+                onClick={() => resetAuthStep("login")}
+                style={{
+                  background: "none",
+                  border: "none",
+                  color: "var(--ui-primary)",
+                  cursor: "pointer",
+                  fontFamily: "var(--font-sans)",
+                  fontSize: "14px",
+                  fontWeight: 600,
+                }}
+              >
+                {t("backToSignIn")}
+              </button>
+            </>
+          )}
         </form>
-        <p style={{ textAlign: "center", marginTop: "20px", fontSize: "14px", color: "var(--ui-muted)" }}>
-          {mode === "login" ? t("dontHaveAccount") : t("alreadyHaveAccount")}
-          <button
-            onClick={() => { setMode(mode === "login" ? "register" : "login"); setError("") }}
-            style={{
-              background: "none", border: "none", color: "var(--ui-primary)", cursor: "pointer",
-              fontFamily: "var(--font-sans)", fontSize: "14px", fontWeight: 600,
-            }}
-          >
-            {mode === "login" ? t("signUp") : t("signInAlt")}
-          </button>
-        </p>
+        {step === "auth" && (
+          <p style={{ textAlign: "center", marginTop: "20px", fontSize: "14px", color: "var(--ui-muted)" }}>
+            {mode === "login" ? t("dontHaveAccount") : t("alreadyHaveAccount")}
+            <button
+              onClick={() => resetAuthStep(mode === "login" ? "register" : "login")}
+              style={{
+                background: "none", border: "none", color: "var(--ui-primary)", cursor: "pointer",
+                fontFamily: "var(--font-sans)", fontSize: "14px", fontWeight: 600,
+              }}
+            >
+              {mode === "login" ? t("signUp") : t("signInAlt")}
+            </button>
+          </p>
+        )}
       </div>
     </div>
   )
@@ -850,9 +1023,10 @@ function CommentsModal({
     setActivePost((current) => current.id === post.id ? current : post)
   }, [post, post.id])
 
+  const parsedActivePostContent = useMemo(() => extractPostEmbeds(activePost.content), [activePost.content])
   const tags = useMemo(
-    () => (activePost.tags && activePost.tags.length > 0 ? activePost.tags : extractHashtags(activePost.content || "")),
-    [activePost.content, activePost.tags],
+    () => (activePost.tags && activePost.tags.length > 0 ? activePost.tags : extractHashtags(parsedActivePostContent.content || "")),
+    [activePost.tags, parsedActivePostContent.content],
   )
 
   const patchActivePost = useCallback((updater: (current: Post) => Post) => {
@@ -1058,18 +1232,29 @@ function CommentsModal({
                     )}
                   </div>
                 </div>
-                <div
-                  data-ru-font="text"
-                  style={{
-                    fontSize: "15px",
-                    lineHeight: 1.6,
-                    whiteSpace: "pre-wrap",
-                    wordBreak: "break-word",
-                    fontFamily: "var(--font-sans)",
+                {parsedActivePostContent.content && (
+                  <div
+                    data-ru-font="text"
+                    style={{
+                      fontSize: "15px",
+                      lineHeight: 1.6,
+                      whiteSpace: "pre-wrap",
+                      wordBreak: "break-word",
+                      fontFamily: "var(--font-sans)",
+                    }}
+                  >
+                    {parsedActivePostContent.content}
+                  </div>
+                )}
+                <PostEmbedsBlock
+                  content={activePost.content}
+                  labels={{
+                    showWidget: postLabels.showWidget,
+                    hideWidget: postLabels.hideWidget,
+                    openSource: postLabels.openSource,
+                    unsupportedWidget: postLabels.unsupportedWidget,
                   }}
-                >
-                  {activePost.content}
-                </div>
+                />
                 {!activePost.poll && tags.length > 0 && (
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", marginTop: "12px" }}>
                     {tags.map((tag) => (
@@ -2183,6 +2368,8 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     pollOptions,
     mentionQuery,
     mentionRange,
+    slashQuery,
+    slashRange,
     pendingPollVotes,
     setPendingPollVotes,
     posting,
@@ -2193,6 +2380,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     handleDraftChange,
     handleRemoveDraftTag,
     handleMentionSelect,
+    handleSlashActionSelect,
     handleComposeKeyDown,
     handleFileSelect,
     handleRemoveMedia,
@@ -2252,6 +2440,10 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     reportPost: t("reportPost"),
     vote: t("vote"),
     votes: t("votes"),
+    showWidget: t("showWidget"),
+    hideWidget: t("hideWidget"),
+    openSource: t("openSource"),
+    unsupportedWidget: t("unsupportedWidget"),
   }
   const dateLocale = language === "ru" ? "ru-RU" : "en-US"
   const debouncedSearchQuery = useDebouncedValue(searchQuery, 300)
@@ -3857,6 +4049,8 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
               mediaFiles={mediaFiles}
               mentionRange={mentionRange}
               mentionUsers={mentionUsers}
+              slashQuery={slashQuery}
+              showSlashMenu={Boolean(slashRange) && !mentionRange}
               showPollBuilder={showPollBuilder}
               pollOptions={pollOptions}
               trimmedPollOptions={trimmedPollOptions}
@@ -3873,6 +4067,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
               onRemoveDraftTag={handleRemoveDraftTag}
               onRemoveMedia={handleRemoveMedia}
               onMentionSelect={handleMentionSelect}
+              onSlashActionSelect={handleSlashActionSelect}
               onPollOptionChange={handlePollOptionChange}
               onRemovePollOption={handleRemovePollOption}
               onAddPollOption={handleAddPollOption}

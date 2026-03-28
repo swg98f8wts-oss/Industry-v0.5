@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react"
 import type { ChangeEvent, KeyboardEvent } from "react"
 
+import { buildFinanceShortcutToken, type FinanceEmbedProvider } from "@/lib/post-embeds"
 import type { User } from "@/lib/types"
 import { consumeCompletedHashtags } from "@/lib/tags"
 
@@ -32,6 +33,8 @@ export function useCompose() {
   const [pollOptions, setPollOptions] = useState(["", ""])
   const [mentionQuery, setMentionQuery] = useState("")
   const [mentionRange, setMentionRange] = useState<{ start: number; end: number } | null>(null)
+  const [slashQuery, setSlashQuery] = useState("")
+  const [slashRange, setSlashRange] = useState<{ start: number; end: number } | null>(null)
   const [pendingPollVotes, setPendingPollVotes] = useState<Record<string, boolean>>({})
   const [posting, setPosting] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
@@ -48,31 +51,53 @@ export function useCompose() {
     })
   }, [])
 
-  const syncMentionState = useCallback((value: string, caretPosition?: number | null) => {
-    const caret = typeof caretPosition === "number" ? caretPosition : value.length
-    const prefix = value.slice(0, caret)
-    const atIndex = prefix.lastIndexOf("@")
+  const resolveTriggerState = useCallback((
+    value: string,
+    caretPosition: number,
+    trigger: "@" | "/",
+  ) => {
+    const prefix = value.slice(0, caretPosition)
+    const triggerIndex = prefix.lastIndexOf(trigger)
 
-    if (atIndex === -1) {
-      setMentionQuery("")
-      setMentionRange(null)
-      return
+    if (triggerIndex === -1) {
+      return null
     }
 
-    const before = prefix.slice(0, atIndex)
-    const rawQuery = prefix.slice(atIndex + 1)
-    const isBoundary = atIndex === 0 || /\s/.test(before.slice(-1))
+    const before = prefix.slice(0, triggerIndex)
+    const rawQuery = prefix.slice(triggerIndex + 1)
+    const isBoundary = triggerIndex === 0 || /\s/.test(before.slice(-1))
     const isValid = isBoundary && !/\s/.test(rawQuery)
 
     if (!isValid) {
-      setMentionQuery("")
-      setMentionRange(null)
-      return
+      return null
     }
 
-    setMentionQuery(rawQuery.toLowerCase())
-    setMentionRange({ start: atIndex, end: caret })
+    return {
+      query: rawQuery.toLowerCase(),
+      range: { start: triggerIndex, end: caretPosition },
+    }
   }, [])
+
+  const syncMentionState = useCallback((value: string, caretPosition?: number | null) => {
+    const caret = typeof caretPosition === "number" ? caretPosition : value.length
+    const mentionState = resolveTriggerState(value, caret, "@")
+    if (!mentionState) {
+      setMentionQuery("")
+      setMentionRange(null)
+    } else {
+      setMentionQuery(mentionState.query)
+      setMentionRange(mentionState.range)
+    }
+
+    const slashState = resolveTriggerState(value, caret, "/")
+    if (!slashState) {
+      setSlashQuery("")
+      setSlashRange(null)
+    } else {
+      setSlashQuery(slashState.query)
+      setSlashRange(slashState.range)
+    }
+  }, [resolveTriggerState])
 
   const handleDraftChange = useCallback((value: string, caretPosition?: number | null) => {
     const consumed = consumeCompletedHashtags(value)
@@ -117,14 +142,53 @@ export function useCompose() {
     })
   }, [draft, mentionRange])
 
+  const insertFinanceShortcut = useCallback((
+    provider: FinanceEmbedProvider,
+    query: string,
+    rangeOverride?: { start: number; end: number } | null,
+  ) => {
+    const activeRange = rangeOverride ?? slashRange
+    if (!activeRange) return false
+
+    const token = buildFinanceShortcutToken(provider, query)
+    if (!token) return
+    const before = draft.slice(0, activeRange.start)
+    const after = draft.slice(activeRange.end)
+    const prefixBreak = before.length > 0 && !before.endsWith("\n") ? "\n" : ""
+    const suffixBreak = after.length > 0 && !after.startsWith("\n") ? "\n" : "\n"
+    const nextDraft = `${before}${prefixBreak}${token}${suffixBreak}${after}`.replace(/\n{3,}/g, "\n\n")
+    const nextCaret = before.length + prefixBreak.length + token.length + suffixBreak.length
+
+    setDraft(nextDraft)
+    setSlashQuery("")
+    setSlashRange(null)
+
+    requestAnimationFrame(() => {
+      if (!composeTextareaRef.current) return
+      composeTextareaRef.current.focus()
+      composeTextareaRef.current.setSelectionRange(nextCaret, nextCaret)
+    })
+    return true
+  }, [draft, slashRange])
+
+  const handleSlashActionSelect = useCallback((provider: FinanceEmbedProvider) => {
+    insertFinanceShortcut(provider, slashQuery, slashRange)
+  }, [insertFinanceShortcut, slashQuery, slashRange])
+
   const handleComposeKeyDown = useCallback((
     event: KeyboardEvent<HTMLTextAreaElement>,
     mentionUsers: User[],
   ) => {
+    if (event.key === " " && slashRange && slashQuery.trim().length > 0) {
+      event.preventDefault()
+      insertFinanceShortcut("tradingview", slashQuery, slashRange)
+      return
+    }
+
     if (event.key !== "Enter" || !mentionUsers.length || !mentionRange) return
     event.preventDefault()
     handleMentionSelect(mentionUsers[0])
-  }, [handleMentionSelect, mentionRange])
+  }, [handleMentionSelect, insertFinanceShortcut, mentionRange, slashQuery, slashRange])
 
   const handleFileSelect = useCallback((event: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(event.target.files || [])
@@ -202,6 +266,8 @@ export function useCompose() {
     setPollOptions(["", ""])
     setMentionQuery("")
     setMentionRange(null)
+    setSlashQuery("")
+    setSlashRange(null)
     setPosting(false)
   }, [])
 
@@ -220,6 +286,10 @@ export function useCompose() {
     setMentionQuery,
     mentionRange,
     setMentionRange,
+    slashQuery,
+    setSlashQuery,
+    slashRange,
+    setSlashRange,
     pendingPollVotes,
     setPendingPollVotes,
     posting,
@@ -230,6 +300,7 @@ export function useCompose() {
     handleDraftChange,
     handleRemoveDraftTag,
     handleMentionSelect,
+    handleSlashActionSelect,
     handleComposeKeyDown,
     handleFileSelect,
     handleRemoveMedia,

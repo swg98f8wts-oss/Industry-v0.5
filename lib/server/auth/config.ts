@@ -120,8 +120,8 @@ async function ensureOAuthUser(
     const emailValue = email ?? `${provider}_${providerAccountId}@oauth.local`
 
     const rows = await withDbRetry((db) => db`
-      INSERT INTO users (username, display_name, email, password_hash, avatar_initials, avatar_color)
-      VALUES (${username}, ${displayName}, ${emailValue}, ${passwordHash}, ${avatarInitials}, ${avatarColor})
+      INSERT INTO users (username, display_name, email, password_hash, email_verified_at, avatar_initials, avatar_color)
+      VALUES (${username}, ${displayName}, ${emailValue}, ${passwordHash}, NOW(), ${avatarInitials}, ${avatarColor})
       RETURNING id
     `)
     userId = rows[0].id as string
@@ -151,7 +151,7 @@ function buildCredentialsProvider() {
       const email = normalizeEmail(rawEmail)
 
       const rows = await withDbRetry((db) => db`
-        SELECT id, email, display_name, password_hash, session_version
+        SELECT id, email, display_name, password_hash, session_version, email_verified_at
         FROM users
         WHERE lower(email) = ${email}
       `)
@@ -163,9 +163,10 @@ function buildCredentialsProvider() {
         display_name: string
         password_hash: string
         session_version: number
+        email_verified_at: string | null
       }
       const valid = await bcrypt.compare(password, user.password_hash)
-      if (!valid) return null
+      if (!valid || !user.email_verified_at) return null
 
       return {
         id: user.id,

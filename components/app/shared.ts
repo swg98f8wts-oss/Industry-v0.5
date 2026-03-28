@@ -10,8 +10,34 @@ export type PostsResponse = {
   nextCursor?: string | null
 }
 
+const CLIENT_FETCH_TIMEOUT_MS = 12_000
+
 export const fetcher = async (url: string) => {
-  const res = await fetch(url)
+  const controller = typeof AbortController !== "undefined" ? new AbortController() : null
+  const timeoutId = typeof window !== "undefined" && controller
+    ? window.setTimeout(() => controller.abort(), CLIENT_FETCH_TIMEOUT_MS)
+    : null
+
+  let res: Response
+
+  try {
+    res = await fetch(url, controller ? { signal: controller.signal } : undefined)
+  } catch (error) {
+    if (
+      controller
+      && error instanceof Error
+      && (error.name === "AbortError" || /aborted|timeout/i.test(error.message))
+    ) {
+      throw new Error("Request timed out", { cause: error })
+    }
+
+    throw error
+  } finally {
+    if (typeof window !== "undefined" && timeoutId !== null) {
+      window.clearTimeout(timeoutId)
+    }
+  }
+
   const data = await res.json().catch(() => null)
 
   if (!res.ok) {

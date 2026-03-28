@@ -1,3 +1,32 @@
+const widgetScriptSources = [
+  'https://s3.tradingview.com',
+  'https://files.coinmarketcap.com',
+  'https://platform.twitter.com',
+  'https://www.threads.net',
+  'https://www.tiktok.com',
+  'https://*.ttwstatic.com',
+]
+
+const widgetFrameSources = [
+  'https://*.tradingview.com',
+  'https://tradingview.com',
+  'https://www.youtube.com',
+  'https://www.youtube-nocookie.com',
+  'https://platform.twitter.com',
+  'https://syndication.twitter.com',
+  'https://*.twitter.com',
+  'https://*.x.com',
+  'https://www.threads.net',
+  'https://threads.net',
+  'https://www.threads.com',
+  'https://threads.com',
+  'https://rutube.ru',
+  'https://www.tiktok.com',
+  'https://*.tiktok.com',
+  'https://vk.com',
+  'https://vkvideo.ru',
+]
+
 const contentSecurityPolicy = [
   "default-src 'self'",
   "base-uri 'self'",
@@ -7,8 +36,9 @@ const contentSecurityPolicy = [
   "img-src 'self' data: blob: https:",
   "media-src 'self' blob: https:",
   "font-src 'self' data: https:",
-  "style-src 'self' 'unsafe-inline'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+  "style-src 'self' 'unsafe-inline' https://*.ttwstatic.com",
+  `script-src 'self' 'unsafe-inline' 'unsafe-eval' ${widgetScriptSources.join(' ')}`,
+  `frame-src 'self' ${widgetFrameSources.join(' ')}`,
   "connect-src 'self' http: https: ws: wss:",
 ].join('; ')
 

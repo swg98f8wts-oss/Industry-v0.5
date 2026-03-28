@@ -6,6 +6,7 @@ create table if not exists users (
   username text not null unique,
   display_name text not null,
   email text not null unique,
+  email_verified_at timestamptz,
   password_hash text not null,
   session_version integer not null default 0,
   bio text,
@@ -97,6 +98,18 @@ create table if not exists security_events (
   created_at timestamptz not null default now()
 );
 
+create table if not exists email_verification_codes (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references users(id) on delete cascade,
+  email text not null,
+  code_hash text not null,
+  attempts integer not null default 0,
+  expires_at timestamptz not null,
+  consumed_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
 create table if not exists background_jobs (
   id uuid primary key default gen_random_uuid(),
   job_type text not null,
@@ -139,5 +152,9 @@ create index if not exists post_events_created_at_idx on post_events(created_at 
 create index if not exists post_events_user_id_created_at_idx on post_events(user_id, created_at desc);
 create index if not exists security_events_user_created_idx on security_events(user_id, created_at desc);
 create index if not exists security_events_type_created_idx on security_events(event_type, created_at desc);
+create index if not exists users_email_verified_at_idx on users(email_verified_at);
+create index if not exists email_verification_codes_user_created_idx on email_verification_codes(user_id, created_at desc);
+create index if not exists email_verification_codes_email_created_idx on email_verification_codes(lower(email), created_at desc);
+create index if not exists email_verification_codes_active_idx on email_verification_codes(user_id, consumed_at, expires_at desc);
 create index if not exists background_jobs_pending_idx on background_jobs(status, available_at, created_at);
 create index if not exists background_jobs_job_type_idx on background_jobs(job_type, status, available_at);

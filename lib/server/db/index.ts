@@ -1,5 +1,5 @@
 import postgres from 'postgres'
-import { requireFirstEnv, resolveProvider } from '@/lib/server/env'
+import { readIntegerEnv, requireFirstEnv, resolveProvider } from '@/lib/server/env'
 import { getObservabilityConfig } from '@/lib/server/observability/config'
 import { incrementCounter, recordTiming } from '@/lib/server/observability/store'
 
@@ -17,6 +17,13 @@ type DatabaseAdapter = {
     },
   ) => Promise<T>
   withIsolatedRetry: <T>(
+    run: (db: DatabaseClient) => Promise<T>,
+    options?: {
+      attempts?: number
+      baseDelayMs?: number
+    },
+  ) => Promise<T>
+  withSharedFirstRetry: <T>(
     run: (db: DatabaseClient) => Promise<T>,
     options?: {
       attempts?: number
@@ -53,6 +60,10 @@ function isHostedSupabaseHost(hostname: string) {
   return hostname.endsWith('.supabase.co') || hostname.endsWith('.supabase.in')
 }
 
+function isLocalRuntime() {
+  return process.env.NODE_ENV !== 'production'
+}
+
 function assertRuntimeConnectionStringPolicy() {
   const databaseUrl = process.env.DATABASE_URL?.trim()
   const legacySupabaseUrl = process.env.SUPABASE_DB_URL?.trim()
@@ -77,7 +88,16 @@ function assertRuntimeConnectionStringPolicy() {
   }
 
   const port = parsed.port || '5432'
-  if (!isLocalDatabaseHost(parsed.hostname) && isHostedSupabaseHost(parsed.hostname) && port === '5432') {
+  const allowLocalSessionMode =
+    isLocalRuntime()
+    && process.env.ALLOW_SUPABASE_SESSION_MODE_LOCAL === 'true'
+
+  if (
+    !allowLocalSessionMode
+    && !isLocalDatabaseHost(parsed.hostname)
+    && isHostedSupabaseHost(parsed.hostname)
+    && port === '5432'
+  ) {
     throw new Error(
       'Hosted Supabase runtime traffic must use the transaction pooler on :6543. Update DATABASE_URL before starting the server.',
     )
@@ -106,11 +126,10 @@ function getConnectionString() {
   )
 }
 
-function createPostgresClient() {
-  return postgres(getConnectionString(), {
+function createPostgresOptions(max = 1) {
+  return {
     ssl: 'require',
-    // Pooled/serverless Postgres endpoints are more reliable with short-lived clients.
-    max: 1,
+    max,
     idle_timeout: 5,
     connect_timeout: 5,
     max_lifetime: 60,
@@ -121,12 +140,22 @@ function createPostgresClient() {
       lock_timeout: 5000,
       idle_in_transaction_session_timeout: 10000,
     },
-  })
+  } satisfies Parameters<typeof postgres>[1]
+}
+
+function createSharedPostgresClient() {
+  const sharedPoolMax = Math.max(1, readIntegerEnv('DB_SHARED_POOL_MAX', 8) ?? 8)
+
+  return postgres(getConnectionString(), createPostgresOptions(sharedPoolMax))
+}
+
+function createIsolatedPostgresClient() {
+  return postgres(getConnectionString(), createPostgresOptions(1))
 }
 
 function getSharedDb() {
   if (!globalForDb.__industrySql) {
-    globalForDb.__industrySql = createPostgresClient()
+    globalForDb.__industrySql = createSharedPostgresClient()
   }
 
   return globalForDb.__industrySql
@@ -158,7 +187,7 @@ async function runDbRetry<T>(
 
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     const useSharedDb = useSharedOnFirstAttempt && attempt === 1
-    const db = useSharedDb ? getSharedDb() : createPostgresClient()
+    const db = useSharedDb ? getSharedDb() : createIsolatedPostgresClient()
     const startedAt = performance.now()
 
     try {
@@ -217,15 +246,23 @@ function createPostgresDatabaseAdapter(): DatabaseAdapter {
     withRetry: (run, options = {}) =>
       runDbRetry(run, {
         ...options,
-        // Reuse a single in-process connection for the common path to avoid
-        // saturating Supabase session-mode poolers with connection churn.
-        useSharedOnFirstAttempt: true,
+        // With Supabase transaction pooling on :6543, fresh short-lived clients
+        // are safer than routing all first attempts through one shared process pool.
+        useSharedOnFirstAttempt: false,
       }),
     withIsolatedRetry: (run, options = {}) =>
       runDbRetry(run, {
         ...options,
-        // Hydration helpers still get an isolated retry path, but the first
-        // attempt should reuse the shared client to keep connection counts low.
+        // Isolated helpers should stay isolated on the first attempt as well,
+        // otherwise several follow-up queries from one request can queue behind
+        // unrelated traffic and make pages look "empty" under next start.
+        useSharedOnFirstAttempt: false,
+      }),
+    withSharedFirstRetry: (run, options = {}) =>
+      runDbRetry(run, {
+        ...options,
+        // Auth and other critical small transactions benefit from one warm
+        // shared-first attempt, then fall back to isolated retries if needed.
         useSharedOnFirstAttempt: true,
       }),
   }
@@ -269,4 +306,14 @@ export async function withIsolatedDbRetry<T>(
   } = {},
 ) {
   return getDatabaseAdapter().withIsolatedRetry(run, options)
+}
+
+export async function withSharedDbRetry<T>(
+  run: (db: DatabaseClient) => Promise<T>,
+  options: {
+    attempts?: number
+    baseDelayMs?: number
+  } = {},
+) {
+  return getDatabaseAdapter().withSharedFirstRetry(run, options)
 }

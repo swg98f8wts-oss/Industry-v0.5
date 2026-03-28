@@ -2,8 +2,10 @@
 
 import { AnimatePresence, motion } from "motion/react"
 
+import { PostEmbedsBlock, type EmbedUiLabels } from "@/components/post-embeds"
 import UserAvatar from "@/components/user-avatar"
 import { ImageIcon, XIcon } from "@/components/icons"
+import type { FinanceEmbedProvider } from "@/lib/post-embeds"
 import type { User } from "@/lib/types"
 import type { ComposeMediaDraft } from "@/hooks/use-compose"
 
@@ -14,6 +16,8 @@ export default function ComposeScreen({
   mediaFiles,
   mentionRange,
   mentionUsers,
+  slashQuery,
+  showSlashMenu,
   showPollBuilder,
   pollOptions,
   trimmedPollOptions,
@@ -30,6 +34,7 @@ export default function ComposeScreen({
   onRemoveDraftTag,
   onRemoveMedia,
   onMentionSelect,
+  onSlashActionSelect,
   onPollOptionChange,
   onRemovePollOption,
   onAddPollOption,
@@ -44,6 +49,8 @@ export default function ComposeScreen({
   mediaFiles: ComposeMediaDraft[]
   mentionRange: { start: number; end: number } | null
   mentionUsers: User[]
+  slashQuery: string
+  showSlashMenu: boolean
   showPollBuilder: boolean
   pollOptions: string[]
   trimmedPollOptions: string[]
@@ -60,6 +67,7 @@ export default function ComposeScreen({
   onRemoveDraftTag: (tag: string) => void
   onRemoveMedia: (index: number) => void
   onMentionSelect: (user: User) => void
+  onSlashActionSelect: (provider: FinanceEmbedProvider) => void
   onPollOptionChange: (index: number, value: string) => void
   onRemovePollOption: (index: number) => void
   onAddPollOption: () => void
@@ -69,6 +77,29 @@ export default function ComposeScreen({
   t: (key: string, params?: Record<string, string | number>) => string
 }) {
   const canPost = (draft.trim().length > 0 || mediaFiles.length > 0 || trimmedPollOptions.length >= 2) && !overLimit && !incompletePoll && !posting
+  const embedLabels: EmbedUiLabels = {
+    showWidget: t("showWidget"),
+    hideWidget: t("hideWidget"),
+    openSource: t("openSource"),
+    unsupportedWidget: t("unsupportedWidget"),
+  }
+  const slashSymbol = slashQuery.trim().toUpperCase()
+  const financeSlashActions: Array<{
+    provider: FinanceEmbedProvider
+    title: string
+    accent: string
+  }> = [
+    {
+      provider: "tradingview",
+      title: t("widgetTradingView"),
+      accent: "#0ea5e9",
+    },
+    {
+      provider: "coinmarketcap",
+      title: t("widgetCoinMarketCap"),
+      accent: "#f59e0b",
+    },
+  ]
 
   return (
     <>
@@ -308,6 +339,70 @@ export default function ComposeScreen({
                 ))}
               </div>
             )}
+            {showSlashMenu && financeSlashActions.length > 0 && (
+              <div
+                style={{
+                  marginTop: "8px",
+                  border: "1px solid var(--ui-border)",
+                  borderRadius: "14px",
+                  background: "var(--ui-panel)",
+                  overflow: "hidden",
+                  boxShadow: "0 10px 28px var(--ui-shadow)",
+                }}
+              >
+                {financeSlashActions.map((action) => (
+                  <button
+                    key={action.provider}
+                    type="button"
+                    onClick={() => onSlashActionSelect(action.provider)}
+                    style={{
+                      width: "100%",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "12px",
+                      padding: "10px 12px",
+                      border: "none",
+                      background: "transparent",
+                      color: "var(--ui-text)",
+                      cursor: "pointer",
+                      textAlign: "left",
+                    }}
+                  >
+                    <span
+                      style={{
+                        fontSize: "13px",
+                        fontWeight: 700,
+                        letterSpacing: "-0.15px",
+                        color: "var(--ui-text-strong)",
+                      }}
+                    >
+                      {action.title}
+                    </span>
+                    {slashSymbol && (
+                      <span
+                        style={{
+                          display: "inline-flex",
+                          alignItems: "center",
+                          minHeight: "24px",
+                          padding: "0 10px",
+                          borderRadius: "999px",
+                          background: `${action.accent}18`,
+                          color: action.accent,
+                          fontSize: "11px",
+                          fontWeight: 700,
+                          letterSpacing: "0.02em",
+                          textTransform: "uppercase",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {slashSymbol}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
             {showPollBuilder && (
               <div style={{
                 marginTop: "12px",
@@ -400,6 +495,7 @@ export default function ComposeScreen({
                 </div>
               </div>
             )}
+            <PostEmbedsBlock content={draft} labels={embedLabels} />
           </div>
         </div>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingTop: "14px" }}>

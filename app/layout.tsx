@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from 'next'
 import { Analytics } from '@vercel/analytics/next'
 import './fonts.css'
 import './globals.css'
+import { AppProviders } from './providers'
 
 export const metadata: Metadata = {
   title: 'Industry',
@@ -28,7 +29,7 @@ export default function RootLayout({
   return (
     <html lang="en" className="bg-background">
       <body className="font-sans antialiased">
-        {children}
+        <AppProviders>{children}</AppProviders>
         <Analytics />
       </body>
     </html>

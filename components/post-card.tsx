@@ -1,7 +1,9 @@
 "use client"
 
-import { useState, useRef, useEffect } from "react"
+import { useState, useRef, useEffect, useMemo } from "react"
+import { PostEmbedsBlock } from "@/components/post-embeds"
 import { trackPostEvent, usePostVisibilityTracking } from "@/lib/events/track"
+import { extractPostEmbeds, summarizePostEmbed } from "@/lib/post-embeds"
 import { HeartIcon, RepostIcon, ReplyIcon, BookmarkIcon, QuoteIcon, MoreIcon } from "./icons"
 import UserAvatar from "./user-avatar"
 import PostActionsMenu from "./post-actions-menu"
@@ -27,6 +29,10 @@ export type PostLabels = {
   reportPost: string
   vote: string
   votes: string
+  showWidget: string
+  hideWidget: string
+  openSource: string
+  unsupportedWidget: string
 }
 
 const MAX_PREVIEW_CHARS = 100
@@ -119,6 +125,8 @@ function RepostMenu({
 }
 
 function QuotedPostPreview({ quoted }: { quoted: Post["quoted_post"] }) {
+  const parsedQuoted = extractPostEmbeds(quoted?.content ?? "")
+  const quotedText = parsedQuoted.content || (parsedQuoted.embeds[0] ? summarizePostEmbed(parsedQuoted.embeds[0]) : "")
   if (!quoted) return null
   const safeQuotedImageUrl = sanitizeRenderableMediaUrl(quoted.image_url)
   return (
@@ -143,9 +151,11 @@ function QuotedPostPreview({ quoted }: { quoted: Post["quoted_post"] }) {
           @{quoted.username}
         </span>
       </div>
-      <div style={{ fontSize: "13px", lineHeight: 1.5, color: "var(--ui-text-strong)" }}>
-        {quoted.content.length > 120 ? quoted.content.slice(0, 120) + "..." : quoted.content}
-      </div>
+      {quotedText && (
+        <div style={{ fontSize: "13px", lineHeight: 1.5, color: "var(--ui-text-strong)" }}>
+          {quotedText.length > 120 ? quotedText.slice(0, 120) + "..." : quotedText}
+        </div>
+      )}
       {safeQuotedImageUrl && (
         <img
           src={safeQuotedImageUrl}
@@ -197,9 +207,11 @@ export default function PostCard({
   const [showRepostMenu, setShowRepostMenu] = useState(false)
   const [showActionsMenu, setShowActionsMenu] = useState(false)
   const cardRef = useRef<HTMLDivElement>(null)
+  const parsedContent = useMemo(() => extractPostEmbeds(post.content), [post.content])
+  const displayContent = parsedContent.content
   const canDelete = !!onDelete && !!currentUserId && currentUserId === post.user_id
-  const shouldTruncate = Boolean(truncateContent && post.content.length > MAX_PREVIEW_CHARS)
-  const contentPreview = shouldTruncate ? post.content.slice(0, MAX_PREVIEW_CHARS).trimEnd() : post.content
+  const shouldTruncate = Boolean(truncateContent && displayContent.length > MAX_PREVIEW_CHARS)
+  const contentPreview = shouldTruncate ? displayContent.slice(0, MAX_PREVIEW_CHARS).trimEnd() : displayContent
   const trackingEnabled = Boolean(currentUserId)
 
   usePostVisibilityTracking(post.id, cardRef, trackingEnabled)
@@ -301,34 +313,45 @@ export default function PostCard({
               </div>
             )}
           </div>
-          <div style={{ fontSize: "15px", lineHeight: 1.6, whiteSpace: "pre-wrap", wordBreak: "break-word", marginBottom: "10px" }}>
-            {contentPreview}
-            {shouldTruncate && (
-              <>
-                {"... "}
-                <button
-                  type="button"
-                  onClick={(event) => {
-                    event.stopPropagation()
-                    onOpenComments(post)
-                  }}
-                  style={{
-                    border: "none",
-                    background: "transparent",
-                    padding: 0,
-                    margin: 0,
-                    color: "var(--ui-primary)",
-                    fontFamily: "var(--font-sans)",
-                    fontSize: "15px",
-                    fontWeight: 700,
-                    cursor: "pointer",
-                  }}
-                >
-                  {labels.readMore}
-                </button>
-              </>
-            )}
-          </div>
+          {contentPreview && (
+            <div style={{ fontSize: "15px", lineHeight: 1.6, whiteSpace: "pre-wrap", wordBreak: "break-word", marginBottom: "10px" }}>
+              {contentPreview}
+              {shouldTruncate && (
+                <>
+                  {"... "}
+                  <button
+                    type="button"
+                    onClick={(event) => {
+                      event.stopPropagation()
+                      onOpenComments(post)
+                    }}
+                    style={{
+                      border: "none",
+                      background: "transparent",
+                      padding: 0,
+                      margin: 0,
+                      color: "var(--ui-primary)",
+                      fontFamily: "var(--font-sans)",
+                      fontSize: "15px",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {labels.readMore}
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+          <PostEmbedsBlock
+            content={post.content}
+            labels={{
+              showWidget: labels.showWidget,
+              hideWidget: labels.hideWidget,
+              openSource: labels.openSource,
+              unsupportedWidget: labels.unsupportedWidget,
+            }}
+          />
           <PostMediaGallery post={post} maxHeight={300} />
           {post.quoted_post && <QuotedPostPreview quoted={post.quoted_post} />}
           {post.poll && onVotePoll && (
