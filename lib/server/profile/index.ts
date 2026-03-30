@@ -4,6 +4,7 @@ import { getCacheTtls } from '@/lib/server/cache/config'
 import { cacheKeys } from '@/lib/server/cache/keys'
 import { cacheSet, loadThroughCache } from '@/lib/server/cache/service'
 import type { User } from '@/lib/types'
+import type { FollowStatus } from '@/lib/server/privacy'
 
 type PublicProfileBase = Pick<
   User,
@@ -20,6 +21,8 @@ type PublicProfileBase = Pick<
   | 'following_count'
   | 'followers_count'
   | 'posts_count'
+  | 'is_private'
+  | 'allow_messages'
 >
 
 type PrivateProfileBase = PublicProfileBase & Pick<User, 'email'>
@@ -39,6 +42,8 @@ function normalizePublicProfile(row: Record<string, unknown>): PublicProfileBase
     following_count: toInt(row.following_count),
     followers_count: toInt(row.followers_count),
     posts_count: toInt(row.posts_count),
+    is_private: toBool(row.is_private),
+    allow_messages: toBool(row.allow_messages),
   }
 }
 
@@ -55,8 +60,9 @@ async function loadPublicProfileFromDb(where: { userId?: string; username?: stri
       return db`
         SELECT u.id, u.username, u.display_name, u.bio, u.location,
                u.avatar_url, u.avatar_color, u.avatar_initials, u.banner_url, u.created_at,
-               (SELECT COUNT(*) FROM follows WHERE follower_id = u.id) as following_count,
-               (SELECT COUNT(*) FROM follows WHERE following_id = u.id) as followers_count,
+               u.is_private, u.allow_messages,
+               (SELECT COUNT(*) FROM follows WHERE follower_id = u.id AND status = 'accepted') as following_count,
+               (SELECT COUNT(*) FROM follows WHERE following_id = u.id AND status = 'accepted') as followers_count,
                (SELECT COUNT(*) FROM posts WHERE user_id = u.id AND is_repost = false) as posts_count
         FROM users u
         WHERE u.id = ${where.userId}
@@ -67,8 +73,9 @@ async function loadPublicProfileFromDb(where: { userId?: string; username?: stri
     return db`
       SELECT u.id, u.username, u.display_name, u.bio, u.location,
              u.avatar_url, u.avatar_color, u.avatar_initials, u.banner_url, u.created_at,
-             (SELECT COUNT(*) FROM follows WHERE follower_id = u.id) as following_count,
-             (SELECT COUNT(*) FROM follows WHERE following_id = u.id) as followers_count,
+             u.is_private, u.allow_messages,
+             (SELECT COUNT(*) FROM follows WHERE follower_id = u.id AND status = 'accepted') as following_count,
+             (SELECT COUNT(*) FROM follows WHERE following_id = u.id AND status = 'accepted') as followers_count,
              (SELECT COUNT(*) FROM posts WHERE user_id = u.id AND is_repost = false) as posts_count
       FROM users u
       WHERE lower(u.username) = lower(${where.username ?? ''})
@@ -124,8 +131,9 @@ export async function loadCachedPrivateProfile(userId: string) {
       const rows = await withDbRetry((db) => db`
         SELECT u.id, u.username, u.display_name, u.email, u.bio, u.location,
                u.avatar_url, u.avatar_color, u.avatar_initials, u.banner_url, u.created_at,
-               (SELECT COUNT(*) FROM follows WHERE follower_id = u.id) as following_count,
-               (SELECT COUNT(*) FROM follows WHERE following_id = u.id) as followers_count,
+               u.is_private, u.allow_messages,
+               (SELECT COUNT(*) FROM follows WHERE follower_id = u.id AND status = 'accepted') as following_count,
+               (SELECT COUNT(*) FROM follows WHERE following_id = u.id AND status = 'accepted') as followers_count,
                (SELECT COUNT(*) FROM posts WHERE user_id = u.id AND is_repost = false) as posts_count
         FROM users u
         WHERE u.id = ${userId}
@@ -140,6 +148,8 @@ export async function loadCachedPrivateProfile(userId: string) {
           display_name: profile.display_name,
           bio: profile.bio,
           location: profile.location,
+          is_private: profile.is_private,
+          allow_messages: profile.allow_messages,
           avatar_url: profile.avatar_url,
           avatar_color: profile.avatar_color,
           avatar_initials: profile.avatar_initials,
@@ -155,6 +165,8 @@ export async function loadCachedPrivateProfile(userId: string) {
           display_name: profile.display_name,
           bio: profile.bio,
           location: profile.location,
+          is_private: profile.is_private,
+          allow_messages: profile.allow_messages,
           avatar_url: profile.avatar_url,
           avatar_color: profile.avatar_color,
           avatar_initials: profile.avatar_initials,
@@ -181,8 +193,21 @@ export async function loadIsFollowing(viewerUserId: string, targetUserId: string
       FROM follows
       WHERE follower_id = ${viewerUserId}
         AND following_id = ${targetUserId}
+        AND status = 'accepted'
     ) as is_following
   `)
 
   return toBool(rows[0]?.is_following)
+}
+
+export async function loadFollowStatus(viewerUserId: string, targetUserId: string) {
+  const rows = await withDbRetry((db) => db<{ status: FollowStatus }[]>`
+    SELECT status
+    FROM follows
+    WHERE follower_id = ${viewerUserId}
+      AND following_id = ${targetUserId}
+    LIMIT 1
+  `)
+
+  return rows[0]?.status ?? 'none'
 }

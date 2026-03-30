@@ -24,17 +24,35 @@ type UnreadNotificationsResponse = {
 export function useNotifications({
   authed,
   page,
+  deferUnreadUntilSettled = false,
 }: {
   authed: boolean | null
   page: "home" | "search" | "compose" | "likes" | "profile" | "notifications" | "settings"
+  deferUnreadUntilSettled?: boolean
 }) {
   const [isClearingNotifications, setIsClearingNotifications] = useState(false)
   const [savingNotificationMode, setSavingNotificationMode] = useState<NotificationMode | null>(null)
   const [pendingNotificationAccounts, setPendingNotificationAccounts] = useState<Record<string, boolean>>({})
+  const [homeUnreadReady, setHomeUnreadReady] = useState(!deferUnreadUntilSettled)
   const notificationsReadInFlightRef = useRef(false)
+  const shouldLoadNotificationSettings = authed && page === "settings"
+  const shouldLoadUnreadNotifications = authed && (page !== "home" || homeUnreadReady)
+  const shouldLoadNotificationsPage = authed && page === "notifications"
+
+  useEffect(() => {
+    if (page !== "home" || !deferUnreadUntilSettled) {
+      setHomeUnreadReady(true)
+      return
+    }
+
+    if (authed !== true) {
+      setHomeUnreadReady(false)
+      return
+    }
+  }, [authed, deferUnreadUntilSettled, page])
 
   const { data: notificationSettingsData, mutate: mutateNotificationSettings } = useSWR<NotificationSettingsResponse>(
-    authed ? "/api/settings/notifications" : null,
+    shouldLoadNotificationSettings ? "/api/settings/notifications" : null,
     fetcher,
     {
       dedupingInterval: 10000,
@@ -42,7 +60,7 @@ export function useNotifications({
     },
   )
   const { data: notificationsData, mutate: mutateNotifications } = useSWR<NotificationsResponse>(
-    authed && page === "notifications" ? "/api/notifications" : null,
+    shouldLoadNotificationsPage ? "/api/notifications" : null,
     fetcher,
     {
       refreshInterval: 0,
@@ -50,7 +68,7 @@ export function useNotifications({
     },
   )
   const { data: unreadNotificationsData, mutate: mutateUnreadNotifications } = useSWR<UnreadNotificationsResponse>(
-    authed ? "/api/notifications/unread" : null,
+    shouldLoadUnreadNotifications ? "/api/notifications/unread" : null,
     fetcher,
     {
       refreshInterval: 0,

@@ -48,6 +48,13 @@ export const resendEmailCodePayloadSchema = z.object({
   email: emailSchema,
 }).strip()
 
+export const verifyAccountSecurityCodePayloadSchema = z.object({
+  code: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, 'Enter the 6-digit code'),
+}).strip()
+
 export function getAuthValidationErrorMessage(error: z.ZodError) {
   return getValidationErrorMessage(error)
 }

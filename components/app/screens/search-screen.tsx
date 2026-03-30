@@ -254,8 +254,8 @@ export default function SearchScreen({
                       style={{
                         padding: "8px 14px",
                         borderRadius: "999px",
-                        border: user.is_following ? "1px solid var(--ui-border-strongest)" : "none",
-                        background: user.is_following ? "transparent" : "var(--ui-primary)",
+                        border: user.follow_status === "accepted" || user.follow_status === "pending" ? "1px solid var(--ui-border-strongest)" : "none",
+                        background: user.follow_status === "accepted" || user.follow_status === "pending" ? "transparent" : "var(--ui-primary)",
                         color: "var(--ui-text)",
                         fontFamily: "var(--font-sans)",
                         fontSize: "12px",
@@ -264,7 +264,7 @@ export default function SearchScreen({
                         whiteSpace: "nowrap",
                       }}
                     >
-                      {user.is_following ? t("following") : t("follow")}
+                      {user.follow_status === "pending" ? t("requested") : user.is_following ? t("following") : t("follow")}
                     </button>
                   )}
                 </div>

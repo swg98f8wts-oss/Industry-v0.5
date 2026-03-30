@@ -188,6 +188,19 @@ export async function hydrateFeedPosts(
     LEFT JOIN my_likes ml ON ml.post_id = tp.id
     LEFT JOIN my_reposts mr ON mr.post_id = tp.id
     LEFT JOIN my_bookmarks mb ON mb.post_id = tp.id
+    WHERE (
+      COALESCE(u.is_private, false) = false
+      OR ${userId ? db`tp.user_id = ${userId}` : db`false`}
+      OR ${userId ? db`
+        EXISTS (
+          SELECT 1
+          FROM follows vf
+          WHERE vf.follower_id = ${userId}
+            AND vf.following_id = tp.user_id
+            AND vf.status = 'accepted'
+        )
+      ` : db`false`}
+    )
   `
 
   const rowsById = new Map(rows.map((row) => [row.id, row]))

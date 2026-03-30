@@ -15,4 +15,4 @@ export type SearchFilter = "posts" | "tags" | "accounts"
 
 export type ProfileTab = "posts" | "bookmarks"
 
-export type NotificationMode = "off" | "all" | "selected"
+export type NotificationMode = "off" | "enabled" | "all" | "selected"

@@ -207,6 +207,47 @@ async function loadPreparedPage(input: {
   })
 }
 
+async function loadLiveCandidatePage(input: {
+  userId: string | null
+  cursor: ForYouCursor | null
+  pageSize: number
+}) {
+  const snapshotAt = input.cursor?.snapshotAt ?? new Date().toISOString()
+  const liveTargetCandidates = Math.max(input.pageSize * 4, 45)
+  const candidateSizingPage = Math.max(Math.ceil(liveTargetCandidates / 4), 15)
+
+  const rawCandidates = await withDbRetry((db) => loadForYouCandidates(db, {
+    userId: input.userId,
+    snapshotAt,
+    pageSize: candidateSizingPage,
+  }))
+
+  const ranked = diversifyRankedCandidates(
+    rawCandidates
+      .map((candidate) => rankFeedCandidate(candidate, snapshotAt))
+      .sort(compareRankedFeedCandidates),
+  )
+
+  const prepared = {
+    version: 1,
+    generatedAt: new Date().toISOString(),
+    snapshotAt,
+    userId: input.userId,
+    candidates: pickMixedCandidates(ranked, liveTargetCandidates),
+  } satisfies PreparedForYouCandidateSet
+
+  if (prepared.candidates.length === 0) {
+    return null
+  }
+
+  return hydratePreparedPage({
+    userId: input.userId,
+    prepared,
+    cursor: input.cursor,
+    pageSize: input.pageSize,
+  })
+}
+
 export async function loadForYouFeedPage(input: {
   userId: string | null
   cursor: ForYouCursor | null
@@ -221,16 +262,33 @@ export async function loadForYouFeedPage(input: {
   }
 
   incrementCounter('feed.for_you.prepared.miss')
+  try {
+    const liveCandidatePage = await loadLiveCandidatePage(input)
+    if (liveCandidatePage) {
+      incrementCounter('feed.for_you.live_candidates.hit')
+      return liveCandidatePage
+    }
+  } catch (error) {
+    incrementCounter('feed.for_you.live_candidates.error')
+    console.warn('For You live candidate fallback failed:', error)
+  }
+
   incrementCounter('feed.for_you.fallback')
-  const fallbackPage = await withDbRetry((db) => loadRealtimeFallbackForYouPage(db, input))
+  const legacyFallbackInput =
+    input.userId
+      ? {
+          ...input,
+          userId: null,
+        }
+      : input
+  const fallbackPage = await withDbRetry((db) => loadRealtimeFallbackForYouPage(db, legacyFallbackInput))
   const postIds = fallbackPage.posts.map((post) => post.id)
-  const pollsByPostId = await withIsolatedDbRetry((db) => loadPollsByPostId(db, postIds, input.userId))
   const mediaByPostId = await withIsolatedDbRetry((db) => loadPostMediaByPostIds(db, postIds))
   const tagsByPostId = await withIsolatedDbRetry((db) => loadTagsByPostIds(db, postIds))
 
   return {
     nextCursor: fallbackPage.nextCursor,
-    posts: attachTagsToPosts(attachPollsToPosts(attachMediaToPosts(fallbackPage.posts, mediaByPostId), pollsByPostId), tagsByPostId),
+    posts: attachTagsToPosts(attachMediaToPosts(fallbackPage.posts, mediaByPostId), tagsByPostId),
   }
 }
 

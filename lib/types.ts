@@ -3,6 +3,8 @@ export interface User {
   username: string
   display_name: string
   email?: string
+  is_private?: boolean
+  allow_messages?: boolean
   bio: string
   location: string
   avatar_url?: string | null
@@ -14,6 +16,7 @@ export interface User {
   followers_count?: number
   posts_count?: number
   is_following?: boolean
+  follow_status?: "none" | "pending" | "accepted"
   enabled?: boolean
 }
 

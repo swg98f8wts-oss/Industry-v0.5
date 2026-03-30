@@ -24,6 +24,7 @@ async function readNotificationSettingsPayload(db: Db, userId: string) {
       LEFT JOIN notification_watchlist nw
         ON nw.user_id = ${userId} AND nw.target_user_id = u.id
       WHERE f.follower_id = ${userId}
+        AND f.status = 'accepted'
       ORDER BY u.display_name ASC, u.username ASC
     `,
   ])
@@ -100,7 +101,9 @@ export async function PUT(request: NextRequest) {
     const followRows = await withDbRetry((db) => db`
       SELECT 1
       FROM follows
-      WHERE follower_id = ${session.userId} AND following_id = ${targetUserId}
+      WHERE follower_id = ${session.userId}
+        AND following_id = ${targetUserId}
+        AND status = 'accepted'
       LIMIT 1
     `)
 

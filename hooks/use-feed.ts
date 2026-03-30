@@ -36,6 +36,7 @@ type UseFeedResult = {
   followingData?: PostsResponse
   feedPosts: Post[]
   isFeedLoading: boolean
+  hasFeedError: boolean
   hasForYouMore: boolean
   isForYouLoadingMore: boolean
   isForYouValidating: boolean
@@ -108,6 +109,7 @@ export function useFeed({
     setSize: setForYouSize,
     mutate: mutateForYouFeed,
     isValidating: isForYouValidating,
+    error: forYouError,
   } = useSWRInfinite<PostsResponse>(
     getForYouFeedPageKey,
     fetcher,
@@ -119,7 +121,7 @@ export function useFeed({
     },
   )
 
-  const { data: followingData, mutate: mutateFollowingFeed } = useSWR<PostsResponse>(
+  const { data: followingData, mutate: mutateFollowingFeed, error: followingError } = useSWR<PostsResponse>(
     authed && activeTab === "following" ? FOLLOWING_FEED_KEY : null,
     fetcher,
     {
@@ -148,6 +150,10 @@ export function useFeed({
     activeTab === "for-you"
       ? isForYouLoadingInitial
       : authed === true && activeTab === "following" && !followingData
+  const hasFeedError =
+    activeTab === "for-you"
+      ? Boolean(forYouError)
+      : Boolean(followingError)
 
   useEffect(() => {
     const pending = pendingForYouRefreshRef.current
@@ -253,6 +259,7 @@ export function useFeed({
     followingData,
     feedPosts,
     isFeedLoading,
+    hasFeedError,
     hasForYouMore,
     isForYouLoadingMore,
     isForYouValidating,

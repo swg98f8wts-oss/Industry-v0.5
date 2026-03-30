@@ -52,6 +52,7 @@ export async function GET(request: NextRequest) {
             u.avatar_url,
             u.avatar_color,
             u.avatar_initials,
+            u.is_private,
             CASE
               WHEN lower(u.username) = ${query} THEN 4
               WHEN lower(u.username) LIKE ${prefixPattern} THEN 3
@@ -79,7 +80,9 @@ export async function GET(request: NextRequest) {
           cu.avatar_url,
           cu.avatar_color,
           cu.avatar_initials,
-          ${full ? db`(f.following_id IS NOT NULL)` : db`false`} as is_following
+          cu.is_private,
+          ${full ? db`COALESCE(f.status, 'none')` : db`'none'`} as follow_status,
+          ${full ? db`(f.status = 'accepted')` : db`false`} as is_following
         FROM candidate_users cu
         ${full
           ? db`
@@ -95,6 +98,8 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({
         users: rows.map((row) => ({
           ...row,
+          is_private: toBool(row.is_private),
+          follow_status: String(row.follow_status ?? 'none'),
           is_following: toBool(row.is_following),
         })),
       })

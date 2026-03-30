@@ -1,5 +1,7 @@
 "use client"
 
+import type { ReactNode } from "react"
+
 import UserAvatar from "@/components/user-avatar"
 import { BellIcon } from "@/components/icons"
 import type { PostLabels } from "@/components/post-card"
@@ -16,10 +18,21 @@ type ProfileStatItemProps = {
   value: number
   label: string
   onClick?: () => void
+  borderLeft?: boolean
+}
+
+type ProfileActionButtonProps = {
+  children: ReactNode
+  onClick: () => void
+  tone?: "ghost" | "primary" | "danger"
+  iconOnly?: boolean
+  stretch?: boolean
+  title?: string
 }
 
 const PROFILE_AVATAR_SIZE = 84
-const PROFILE_AVATAR_LIFT = -36
+const PROFILE_BANNER_HEIGHT = 132
+const PROFILE_HERO_OVERLAP = -42
 
 function ProfileBanner({ url }: ProfileBannerProps) {
   const safeUrl = sanitizeRenderableMediaUrl(url)
@@ -31,7 +44,7 @@ function ProfileBanner({ url }: ProfileBannerProps) {
         alt=""
         style={{
           width: "100%",
-          height: "100px",
+          height: `${PROFILE_BANNER_HEIGHT}px`,
           objectFit: "cover",
           display: "block",
         }}
@@ -40,99 +53,106 @@ function ProfileBanner({ url }: ProfileBannerProps) {
   }
 
   return (
-    <div style={{
-      height: "100px",
-      background: "linear-gradient(135deg, var(--ui-primary-tint) 0%, var(--ui-accent-tint) 100%)",
-    }}
-    />
+    <div
+      style={{
+        position: "relative",
+        height: `${PROFILE_BANNER_HEIGHT}px`,
+        overflow: "hidden",
+        background: "linear-gradient(135deg, rgba(9, 12, 18, 1) 0%, rgba(18, 22, 32, 1) 48%, rgba(23, 15, 31, 1) 100%)",
+      }}
+    >
+      <div
+        style={{
+          position: "absolute",
+          inset: 0,
+          background: [
+            "radial-gradient(circle at 16% 24%, rgba(29, 155, 240, 0.28) 0%, rgba(29, 155, 240, 0.12) 18%, transparent 42%)",
+            "radial-gradient(circle at 82% 18%, rgba(124, 58, 237, 0.26) 0%, rgba(124, 58, 237, 0.12) 20%, transparent 44%)",
+            "linear-gradient(120deg, transparent 0%, rgba(255, 255, 255, 0.08) 22%, transparent 28%)",
+          ].join(", "),
+          opacity: 0.9,
+        }}
+      />
+      <div
+        style={{
+          position: "absolute",
+          inset: "auto 0 0 0",
+          height: "48px",
+          background: "linear-gradient(180deg, transparent 0%, rgba(10, 10, 10, 0.7) 100%)",
+        }}
+      />
+    </div>
   )
 }
 
-function ProfileStatItem({ value, label, onClick }: ProfileStatItemProps) {
-  if (onClick) {
-    return (
-      <button
-        type="button"
-        onClick={onClick}
-        style={{
-          display: "inline-flex",
-          alignItems: "baseline",
-          gap: "5px",
-          fontFamily: "var(--font-sans)",
-          fontSize: "15px",
-          lineHeight: 1.05,
-          letterSpacing: "-0.035em",
-          color: "var(--ui-muted)",
-          whiteSpace: "nowrap",
-          border: "none",
-          background: "transparent",
-          padding: 0,
-          cursor: "pointer",
-        }}
-      >
-        <strong
-          style={{
-            fontFamily: "inherit",
-            color: "var(--ui-text)",
-            fontSize: "16px",
-            fontWeight: 760,
-            lineHeight: 1.05,
-            letterSpacing: "-0.035em",
-          }}
-        >
-          {value}
-        </strong>
-        <span
-          style={{
-            fontFamily: "inherit",
-            fontSize: "15px",
-            fontWeight: 650,
-            letterSpacing: "-0.03em",
-          }}
-        >
-          {label}
-        </span>
-      </button>
-    )
+function ProfileStatItem({ value, label, onClick, borderLeft = false }: ProfileStatItemProps) {
+  const sharedStyle = {
+    width: "100%",
+    minWidth: 0,
+    display: "flex",
+    flexDirection: "column" as const,
+    gap: "3px",
+    padding: "0 12px",
+    border: "none",
+    borderLeft: borderLeft ? "1px solid var(--ui-border)" : "none",
+    background: "transparent",
+    boxShadow: "none",
+    textAlign: "center" as const,
+    alignItems: "center" as const,
   }
 
-  return (
-    <span
-      style={{
-        display: "inline-flex",
-        alignItems: "baseline",
-        gap: "5px",
-        fontFamily: "var(--font-sans)",
-        fontSize: "15px",
-        lineHeight: 1.05,
-        letterSpacing: "-0.035em",
-        color: "var(--ui-muted)",
-        whiteSpace: "nowrap",
-      }}
-    >
+  const content = (
+    <>
       <strong
         style={{
-          fontFamily: "inherit",
+          fontFamily: "var(--font-sans)",
           color: "var(--ui-text)",
-          fontSize: "16px",
-          fontWeight: 760,
-          lineHeight: 1.05,
-          letterSpacing: "-0.035em",
+          fontSize: "20px",
+          fontWeight: 800,
+          lineHeight: 1,
+          letterSpacing: "-0.05em",
         }}
       >
         {value}
       </strong>
       <span
         style={{
-          fontFamily: "inherit",
-          fontSize: "15px",
-          fontWeight: 650,
-          letterSpacing: "-0.03em",
+          fontFamily: "var(--font-sans)",
+          color: "var(--ui-text-strong)",
+          fontSize: "12px",
+          fontWeight: 700,
+          lineHeight: 1.2,
+          letterSpacing: "-0.02em",
         }}
       >
         {label}
       </span>
-    </span>
+    </>
+  )
+
+  if (onClick) {
+    return (
+      <button
+        type="button"
+        onClick={onClick}
+        style={{
+          ...sharedStyle,
+          cursor: "pointer",
+        }}
+      >
+        {content}
+      </button>
+    )
+  }
+
+  return (
+    <div
+      style={{
+        ...sharedStyle,
+      }}
+    >
+      {content}
+    </div>
   )
 }
 
@@ -166,6 +186,95 @@ function NotificationBadge({ count }: { count: number }) {
     >
       {count > 99 ? "99+" : String(count)}
     </span>
+  )
+}
+
+function ProfileMetaChip({ label }: { label: string }) {
+  return (
+    <span
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "6px",
+        padding: "8px 12px",
+        borderRadius: "999px",
+        border: "1px solid var(--ui-border)",
+        background: "rgba(255, 255, 255, 0.04)",
+        color: "var(--ui-text-strong)",
+        fontFamily: "var(--font-sans)",
+        fontSize: "12px",
+        fontWeight: 700,
+        lineHeight: 1.1,
+        letterSpacing: "-0.02em",
+      }}
+    >
+      {label}
+    </span>
+  )
+}
+
+function ProfileActionButton({
+  children,
+  onClick,
+  tone = "ghost",
+  iconOnly = false,
+  stretch = false,
+  title,
+}: ProfileActionButtonProps) {
+  const sharedStyle = {
+    border: tone === "primary" ? "none" : "1px solid var(--ui-border-strongest)",
+    color:
+      tone === "primary"
+        ? "#fff"
+        : tone === "danger"
+          ? "var(--ui-danger)"
+          : "var(--ui-text)",
+    cursor: "pointer",
+    boxShadow: tone === "primary" ? "0 22px 34px -24px var(--ui-primary-shadow)" : "none",
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      title={title}
+      aria-label={title}
+      style={{
+        ...(iconOnly
+          ? {
+              width: 40,
+              height: 40,
+              borderRadius: "50%",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }
+          : {
+              minHeight: 40,
+              padding: tone === "primary" ? "11px 18px" : "9px 14px",
+              borderRadius: "999px",
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              width: stretch ? "100%" : undefined,
+              gap: "8px",
+              whiteSpace: "nowrap" as const,
+              fontFamily: "var(--font-sans)",
+              fontSize: tone === "primary" ? "14px" : "13px",
+              fontWeight: tone === "primary" ? 800 : 700,
+              letterSpacing: "-0.02em",
+            }),
+        ...sharedStyle,
+        background:
+          tone === "primary"
+            ? "linear-gradient(135deg, rgba(29, 155, 240, 0.96) 0%, rgba(56, 121, 255, 0.96) 100%)"
+            : tone === "danger"
+              ? "rgba(224, 36, 94, 0.08)"
+              : "var(--ui-panel-strong)",
+      }}
+    >
+      {children}
+    </button>
   )
 }
 
@@ -231,6 +340,14 @@ export default function ProfileScreen({
   t: (key: string, params?: Record<string, string | number>) => string
 }) {
   const posts = profileTab === "posts" ? profilePosts : bookmarkedPosts
+  const joinedLabel = new Date(currentUser.created_at).toLocaleDateString(language === "ru" ? "ru-RU" : "en-US", {
+    month: "long",
+    year: "numeric",
+  })
+  const metaChips = [
+    ...(currentUser.location ? [currentUser.location] : []),
+    `${t("joined")} ${joinedLabel}`,
+  ]
 
   return (
     <>
@@ -255,168 +372,251 @@ export default function ProfileScreen({
       </div>
       <div>
         <ProfileBanner url={currentUser.banner_url} />
-        <div style={{ padding: "0 20px 16px" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginTop: `${PROFILE_AVATAR_LIFT}px`, marginBottom: "12px" }}>
-            <UserAvatar
-              src={currentUser.avatar_url}
-              initials={currentUser.avatar_initials}
-              color={currentUser.avatar_color}
-              size={PROFILE_AVATAR_SIZE}
-              alt={currentUser.display_name}
-              style={{ border: "3px solid var(--ui-bg)" }}
-            />
-            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", justifyContent: "flex-end", overflow: "visible" }}>
-              <div style={{ position: "relative", overflow: "visible" }}>
-                <button
-                  onClick={onOpenNotifications}
-                  style={{
-                    width: 36,
-                    height: 36,
-                    borderRadius: "50%",
-                    border: "1px solid var(--ui-border-strongest)",
-                    background: "transparent",
-                    color: "var(--ui-text)",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    cursor: "pointer",
-                    position: "relative",
-                  }}
-                  aria-label={t("notifications")}
-                  title={t("notifications")}
-                >
-                  <BellIcon size={18} />
-                </button>
-                <NotificationBadge count={unreadNotificationsCount} />
-              </div>
-              <button
-                onClick={onEditProfile}
-                style={{
-                  padding: isRussian ? "7px 12px" : "7px 16px",
-                  borderRadius: "100px",
-                  border: "1px solid var(--ui-border-strongest)",
-                  background: "transparent",
-                  color: "var(--ui-text)",
-                  fontFamily: "var(--font-sans)",
-                  fontSize: "13px",
-                  fontWeight: 700,
-                  cursor: "pointer",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {t("editProfile")}
-              </button>
-              <button
-                onClick={onOpenSettings}
-                style={{
-                  padding: isRussian ? "7px 12px" : "7px 16px",
-                  borderRadius: "100px",
-                  border: "1px solid var(--ui-border-strongest)",
-                  background: "transparent",
-                  color: "var(--ui-text)",
-                  fontFamily: "var(--font-sans)",
-                  fontSize: "13px",
-                  fontWeight: 700,
-                  cursor: "pointer",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {t("settings")}
-              </button>
-              <button
-                onClick={onLogout}
-                style={{
-                  padding: isRussian ? "7px 12px" : "7px 16px",
-                  borderRadius: "100px",
-                  border: "1px solid var(--ui-border-strongest)",
-                  background: "transparent",
-                  color: "var(--ui-danger)",
-                  fontFamily: "var(--font-sans)",
-                  fontSize: "13px",
-                  fontWeight: 700,
-                  cursor: "pointer",
-                  whiteSpace: "nowrap",
-                }}
-              >
-                {t("logout")}
-              </button>
-            </div>
-          </div>
+        <div style={{ padding: "0 16px 18px" }}>
           <div
-            data-ru-font="display"
-            style={{ fontFamily: "var(--font-sans)", fontSize: "19px", fontWeight: 800, letterSpacing: "-0.4px" }}
+            style={{
+              position: "relative",
+              marginTop: `${PROFILE_HERO_OVERLAP}px`,
+            }}
           >
-            {currentUser.display_name}
-          </div>
-          <div style={{ fontSize: "13px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)", margin: "2px 0 8px" }}>
-            @{currentUser.username}
-          </div>
-          {currentUser.bio && <div style={{ fontSize: "14px", lineHeight: 1.55, marginBottom: "10px" }}>{currentUser.bio}</div>}
-          <div style={{ display: "flex", gap: "14px", flexWrap: "wrap", fontSize: "12px", color: "var(--ui-muted)", marginBottom: "12px" }}>
-            {currentUser.location && <span>{currentUser.location}</span>}
-            <span>
-              {t("joined")}{" "}
-              {new Date(currentUser.created_at).toLocaleDateString(language === "ru" ? "ru-RU" : "en-US", {
-                month: "long",
-                year: "numeric",
-              })}
-            </span>
-          </div>
-          <div style={{ display: "flex", gap: "18px", flexWrap: "wrap", marginTop: "2px" }}>
-            <ProfileStatItem
-              value={Number(currentUser.following_count || 0)}
-              label={t("following")}
-              onClick={onOpenFollowing}
-            />
-            <ProfileStatItem
-              value={Number(currentUser.followers_count || 0)}
-              label={t("followers")}
-              onClick={onOpenFollowers}
-            />
-            <ProfileStatItem value={Number(currentUser.posts_count || 0)} label={t("posts")} />
-          </div>
-        </div>
-        <div style={{ display: "flex", borderBottom: "1px solid var(--ui-border)" }}>
-          {([["posts", t("posts")], ["bookmarks", t("saved")]] as const).map(([key, label]) => (
-            <button
-              key={key}
-              onClick={() => onSetProfileTab(key)}
+            <div
               style={{
-                flex: 1,
-                padding: "14px",
-                textAlign: "center",
-                fontSize: "14px",
-                fontWeight: 700,
-                cursor: "pointer",
-                border: "none",
-                background: "transparent",
-                color: profileTab === key ? "var(--ui-text)" : "var(--ui-muted)",
-                position: "relative",
+                display: "flex",
+                alignItems: "flex-end",
+                justifyContent: "space-between",
+                gap: "12px",
+                marginBottom: "14px",
               }}
             >
-              {label}
-              {profileTab === key && (
-                <div style={{
-                  position: "absolute",
-                  bottom: "-1px",
-                  left: "50%",
-                  transform: "translateX(-50%)",
-                  width: "40px",
-                  height: "2px",
-                  borderRadius: "2px",
-                  background: "var(--ui-primary)",
+              <div
+                style={{
+                  position: "relative",
+                  flexShrink: 0,
+                  padding: "6px",
+                  borderRadius: "999px",
+                  background: "linear-gradient(135deg, var(--ui-primary-tint) 0%, var(--ui-accent-tint) 100%)",
+                  boxShadow: "0 16px 34px -24px var(--ui-primary-shadow)",
                 }}
+              >
+                <UserAvatar
+                  src={currentUser.avatar_url}
+                  initials={currentUser.avatar_initials}
+                  color={currentUser.avatar_color}
+                  size={PROFILE_AVATAR_SIZE}
+                  alt={currentUser.display_name}
+                  style={{
+                    border: "3px solid var(--ui-bg)",
+                    boxShadow: "0 16px 34px -24px var(--ui-shadow)",
+                  }}
                 />
+              </div>
+              <div
+                style={{
+                  display: "flex",
+                  justifyContent: "flex-end",
+                  alignItems: "flex-start",
+                  gap: "8px",
+                  flexWrap: "wrap",
+                  flex: "1 1 auto",
+                }}
+              >
+                <div style={{ position: "relative", overflow: "visible" }}>
+                  <ProfileActionButton
+                    onClick={onOpenNotifications}
+                    iconOnly
+                    title={t("notifications")}
+                  >
+                    <BellIcon size={18} />
+                  </ProfileActionButton>
+                  <NotificationBadge count={unreadNotificationsCount} />
+                </div>
+                <ProfileActionButton onClick={onOpenSettings}>
+                  {t("settings")}
+                </ProfileActionButton>
+              </div>
+            </div>
+            <div>
+              <div
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  padding: "7px 12px",
+                  borderRadius: "999px",
+                  border: "1px solid var(--ui-border)",
+                  background: "rgba(255, 255, 255, 0.03)",
+                  color: "var(--ui-text-strong)",
+                  fontFamily: "var(--font-mono)",
+                  fontSize: "12px",
+                  fontWeight: 500,
+                  marginBottom: "12px",
+                }}
+              >
+                @{currentUser.username}
+              </div>
+              <div
+                data-ru-font="display"
+                style={{
+                  fontFamily: "var(--font-sans)",
+                  fontSize: "24px",
+                  fontWeight: 800,
+                  letterSpacing: "-0.05em",
+                  lineHeight: 1.05,
+                  marginBottom: currentUser.bio ? "10px" : "12px",
+                }}
+              >
+                {currentUser.display_name}
+              </div>
+              {currentUser.bio && (
+                <div
+                  style={{
+                    fontSize: "14px",
+                    lineHeight: 1.6,
+                    color: "var(--ui-text-strong)",
+                    maxWidth: "36ch",
+                    marginBottom: "14px",
+                  }}
+                >
+                  {currentUser.bio}
+                </div>
               )}
-            </button>
-          ))}
+              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "16px" }}>
+                {metaChips.map((chip) => (
+                  <ProfileMetaChip key={chip} label={chip} />
+                ))}
+              </div>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                  gap: "0",
+                  padding: "12px 0 14px",
+                  borderTop: "1px solid var(--ui-border)",
+                  borderBottom: "1px solid var(--ui-border)",
+                }}
+              >
+                <ProfileStatItem
+                  value={Number(currentUser.following_count || 0)}
+                  label={t("following")}
+                  onClick={onOpenFollowing}
+                />
+                <ProfileStatItem
+                  value={Number(currentUser.followers_count || 0)}
+                  label={t("followers")}
+                  onClick={onOpenFollowers}
+                  borderLeft
+                />
+                <ProfileStatItem value={Number(currentUser.posts_count || 0)} label={t("posts")} borderLeft />
+              </div>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "minmax(0, 1fr) auto",
+                  gap: "10px",
+                  alignItems: "stretch",
+                  marginTop: "16px",
+                }}
+              >
+                <div>
+                  <ProfileActionButton onClick={onEditProfile} tone="primary" stretch>
+                    {t("editProfile")}
+                  </ProfileActionButton>
+                </div>
+                <ProfileActionButton onClick={onLogout} tone="danger">
+                  {t("logout")}
+                </ProfileActionButton>
+              </div>
+            </div>
+          </div>
         </div>
-        <div>
+        <div style={{ padding: "0 16px 16px" }}>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+              gap: "8px",
+              padding: "6px",
+              borderRadius: "22px",
+              border: "1px solid var(--ui-border)",
+              background: "var(--ui-surface)",
+            }}
+          >
+            {([["posts", t("posts")], ["bookmarks", t("saved")]] as const).map(([key, label]) => (
+              <button
+                key={key}
+                onClick={() => onSetProfileTab(key)}
+                style={{
+                  minHeight: 44,
+                  borderRadius: "16px",
+                  border: profileTab === key ? "1px solid var(--ui-border-stronger)" : "1px solid transparent",
+                  background: profileTab === key ? "var(--ui-panel)" : "transparent",
+                  color: profileTab === key ? "var(--ui-text)" : "var(--ui-muted-strong)",
+                  fontFamily: "var(--font-sans)",
+                  fontSize: "14px",
+                  fontWeight: 700,
+                  letterSpacing: "-0.02em",
+                  cursor: "pointer",
+                  boxShadow: profileTab === key ? "0 14px 24px -22px var(--ui-shadow)" : "none",
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div style={{ paddingBottom: "12px" }}>
           <PostStream
             posts={posts}
             emptyState={
-              <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
-                {profileTab === "posts" ? t("noPostsProfile") : t("nothingSaved")}
+              <div style={{ padding: "20px 16px 68px" }}>
+                <div
+                  style={{
+                    borderRadius: "24px",
+                    border: "1px solid var(--ui-border)",
+                    background: "linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.02) 100%)",
+                    boxShadow: "0 28px 60px -44px var(--ui-shadow)",
+                    padding: "28px 22px",
+                  }}
+                >
+                  <div
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      padding: "7px 11px",
+                      borderRadius: "999px",
+                      background: "var(--ui-surface)",
+                      color: "var(--ui-text-strong)",
+                      fontFamily: "var(--font-mono)",
+                      fontSize: "11px",
+                      fontWeight: 500,
+                      marginBottom: "14px",
+                    }}
+                  >
+                    @{currentUser.username}
+                  </div>
+                  <div
+                    data-ru-font="display"
+                    style={{
+                      fontFamily: "var(--font-sans)",
+                      fontSize: "20px",
+                      fontWeight: 800,
+                      lineHeight: 1.1,
+                      letterSpacing: "-0.04em",
+                      color: "var(--ui-text)",
+                      marginBottom: "8px",
+                    }}
+                  >
+                    {profileTab === "posts" ? t("noPostsProfile") : t("nothingSaved")}
+                  </div>
+                  <div style={{ color: "var(--ui-muted)", fontSize: "13px", lineHeight: 1.5, maxWidth: "30ch" }}>
+                    {profileTab === "posts"
+                      ? (isRussian
+                          ? "Здесь со временем появятся мысли, заметки и важные обновления профиля."
+                          : "Thoughts, notes, and key updates will start to collect here over time.")
+                      : (isRussian
+                          ? "Сохраненные посты будут собираться здесь как личная полка референсов."
+                          : "Saved posts will collect here as a personal reference shelf once you bookmark them.")}
+                  </div>
+                </div>
               </div>
             }
             currentUserId={currentUserId}

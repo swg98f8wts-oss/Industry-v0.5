@@ -22,6 +22,7 @@ export async function GET(
           LEFT JOIN follows viewer_follows
             ON viewer_follows.follower_id = ${session.userId}
            AND viewer_follows.following_id = u.id
+           AND viewer_follows.status = 'accepted'
         `
         : db``
 
@@ -43,6 +44,7 @@ export async function GET(
           JOIN users u ON u.id = f.following_id
           ${viewerJoin}
           WHERE f.follower_id = ${userId}
+            AND f.status = 'accepted'
           ORDER BY f.created_at DESC, u.id DESC
           LIMIT 100
         `
@@ -61,6 +63,7 @@ export async function GET(
         JOIN users u ON u.id = f.follower_id
         ${viewerJoin}
         WHERE f.following_id = ${userId}
+          AND f.status = 'accepted'
         ORDER BY f.created_at DESC, u.id DESC
         LIMIT 100
       `

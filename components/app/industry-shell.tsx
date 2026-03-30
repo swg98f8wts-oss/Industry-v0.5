@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import type { ChangeEvent, ReactNode } from "react"
+import { motion } from "motion/react"
 import useSWR, { mutate, useSWRConfig } from "swr"
 import { usePathname, useRouter } from "next/navigation"
 import PostCard, { type PostLabels } from "@/components/post-card"
@@ -75,8 +76,98 @@ type SocialGraphResponse = {
 
 const DEFAULT_PRIVACY = {
   privateAccount: false,
-  showActivityStatus: true,
   allowMessages: true,
+}
+
+function AppEntrySplash({ t }: { t: Translator }) {
+  return (
+    <div
+      aria-label={t("loading")}
+      style={{
+        minHeight: "100dvh",
+        background: "var(--ui-bg)",
+        color: "var(--ui-text)",
+        display: "grid",
+        placeItems: "center",
+        overflow: "hidden",
+        position: "relative",
+      }}
+    >
+      <motion.div
+        aria-hidden
+        initial={{ opacity: 0, scale: 0.82 }}
+        animate={{ opacity: 1, scale: 1 }}
+        transition={{ duration: 0.7, ease: [0.22, 1, 0.36, 1] }}
+        style={{
+          position: "absolute",
+          left: "50%",
+          top: "50%",
+          width: 320,
+          height: 320,
+          borderRadius: "50%",
+          transform: "translate(-50%, -50%)",
+          background: "radial-gradient(circle, var(--ui-primary-tint) 0%, transparent 70%)",
+          pointerEvents: "none",
+        }}
+      />
+      <motion.div
+        initial={{ opacity: 0, y: 18 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.65, ease: [0.22, 1, 0.36, 1] }}
+        style={{
+          position: "relative",
+          zIndex: 1,
+          width: 188,
+          height: 48,
+        }}
+      >
+        <motion.span
+          initial={{ opacity: 0, scale: 0.72, x: 67, y: -3, rotate: -12 }}
+          animate={{ opacity: 1, scale: 1, x: 0, y: -3, rotate: 0 }}
+          transition={{
+            opacity: { duration: 0.24, ease: "easeOut" },
+            scale: { duration: 0.38, ease: [0.22, 1, 0.36, 1] },
+            x: { delay: 0.34, duration: 0.62, ease: [0.22, 1, 0.36, 1] },
+            rotate: { duration: 0.38, ease: [0.22, 1, 0.36, 1] },
+          }}
+          style={{
+            position: "absolute",
+            left: 18,
+            top: "50%",
+            transform: "translateY(-50%)",
+            fontSize: "40px",
+            fontWeight: 900,
+            color: "var(--ui-primary)",
+            letterSpacing: "-4px",
+            lineHeight: 0.9,
+            fontFamily: "var(--font-syne)",
+          }}
+        >
+          /
+        </motion.span>
+        <motion.span
+          initial={{ opacity: 0, x: 18, y: -1, filter: "blur(8px)" }}
+          animate={{ opacity: 1, x: 0, y: -1, filter: "blur(0px)" }}
+          transition={{ delay: 0.48, duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
+          style={{
+            position: "absolute",
+            left: 46,
+            top: "50%",
+            transform: "translateY(-50%)",
+            fontSize: "28px",
+            fontWeight: 800,
+            letterSpacing: "-1.2px",
+            color: "var(--ui-text)",
+            fontFamily: "var(--font-syne)",
+            lineHeight: 1,
+            whiteSpace: "nowrap",
+          }}
+        >
+          Industry
+        </motion.span>
+      </motion.div>
+    </div>
+  )
 }
 
 function formatCompactCount(value: number) {
@@ -1742,24 +1833,43 @@ function UserProfileModal({
   const isOwnProfile = userId === currentUserId
 
   const handleFollow = () => {
-    // Optimistically flip the is_following flag and follower count
-    mutateUser(
-      (prev: { user: User } | undefined) => {
-        if (!prev?.user) return prev
-        const u = prev.user
-        return {
-          ...prev,
-          user: {
-            ...u,
-            is_following: !u.is_following,
-            followers_count: Number(u.followers_count) + (u.is_following ? -1 : 1),
-          },
+    fetch(`/api/users/${userId}/follow`, { method: "POST" })
+      .then(async (res) => {
+        if (!res.ok) {
+          return
         }
-      },
-      false
-    )
-    // Fire request in background, then revalidate
-    fetch(`/api/users/${userId}/follow`, { method: "POST" }).then(() => mutateUser())
+
+        const data = await res.json().catch(() => null)
+        mutateUser(
+          (prev: { user: User } | undefined) => {
+            if (!prev?.user) return prev
+            const previousStatus = prev.user.follow_status || (prev.user.is_following ? "accepted" : "none")
+            const nextStatus = String(
+              data?.followStatus || data?.follow_status || (data?.pending ? "pending" : data?.following ? "accepted" : "none"),
+            ) as User["follow_status"]
+            const followerDelta =
+              previousStatus === "accepted" && nextStatus !== "accepted"
+                ? -1
+                : previousStatus !== "accepted" && nextStatus === "accepted"
+                  ? 1
+                  : 0
+
+            return {
+              ...prev,
+              user: {
+                ...prev.user,
+                is_following: Boolean(data?.following),
+                follow_status: nextStatus,
+                followers_count: Math.max(0, Number(prev.user.followers_count || 0) + followerDelta),
+              },
+            }
+          },
+          false,
+        )
+      })
+      .finally(() => {
+        void mutateUser()
+      })
   }
 
   if (!user) return null
@@ -1820,14 +1930,14 @@ function UserProfileModal({
                 onClick={handleFollow}
                 style={{
                   padding: "7px 16px", borderRadius: "100px",
-                  border: user.is_following ? "1px solid var(--ui-border-strongest)" : "none",
-                  background: user.is_following ? "transparent" : "var(--ui-primary)",
+                  border: user.follow_status === "accepted" || user.follow_status === "pending" ? "1px solid var(--ui-border-strongest)" : "none",
+                  background: user.follow_status === "accepted" || user.follow_status === "pending" ? "transparent" : "var(--ui-primary)",
                   color: "var(--ui-text)",
                   fontFamily: "var(--font-sans)", fontSize: "13px", fontWeight: 700,
                   cursor: "pointer",
                 }}
               >
-                {user.is_following ? t("following") : t("follow")}
+                {user.follow_status === "pending" ? t("requested") : user.is_following ? t("following") : t("follow")}
               </button>
             )}
           </div>
@@ -2327,6 +2437,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
   const router = useRouter()
   const pathname = usePathname() || "/"
   const [authed, setAuthed] = useState<boolean | null>(null)
+  const [allowInitialReveal, setAllowInitialReveal] = useState(false)
   const [page, setPage] = useState<AppPage>("home")
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("appearance")
   const [quoteTarget, setQuoteTarget] = useState<Post | null>(null)
@@ -2346,9 +2457,21 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
   const [emailCurrentPassword, setEmailCurrentPassword] = useState("")
   const [passwordCurrent, setPasswordCurrent] = useState("")
   const [passwordNext, setPasswordNext] = useState("")
+  const [emailVerificationPending, setEmailVerificationPending] = useState(false)
+  const [emailVerificationMaskedEmail, setEmailVerificationMaskedEmail] = useState("")
+  const [emailVerificationCode, setEmailVerificationCode] = useState("")
+  const [verifyingEmailChange, setVerifyingEmailChange] = useState(false)
+  const [resendingEmailChange, setResendingEmailChange] = useState(false)
+  const [passwordVerificationPending, setPasswordVerificationPending] = useState(false)
+  const [passwordVerificationMaskedEmail, setPasswordVerificationMaskedEmail] = useState("")
+  const [passwordVerificationCode, setPasswordVerificationCode] = useState("")
+  const [verifyingPasswordChange, setVerifyingPasswordChange] = useState(false)
+  const [resendingPasswordChange, setResendingPasswordChange] = useState(false)
   const [savingEmail, setSavingEmail] = useState(false)
   const [savingPassword, setSavingPassword] = useState(false)
   const [loggingOutAllDevices, setLoggingOutAllDevices] = useState(false)
+  const [isSavingPrivacy, setSavingPrivacy] = useState(false)
+  const [resolvingFollowRequests, setResolvingFollowRequests] = useState<Record<string, boolean>>({})
   const {
     viewingProfile,
     setViewingProfile,
@@ -2403,6 +2526,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     mutateForYouFeed,
     feedPosts,
     isFeedLoading,
+    hasFeedError,
     isForYouLoadingMore,
     refreshActiveFeed,
   } = useFeed({ authed, page })
@@ -2420,7 +2544,22 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     toggleNotificationAccount,
     mutateNotifications,
     mutateUnreadNotifications,
-  } = useNotifications({ authed, page })
+  } = useNotifications({
+    authed,
+    page,
+    deferUnreadUntilSettled: page === "home" && isFeedLoading && !hasFeedError,
+  })
+  const {
+    data: privacySettingsData,
+    mutate: mutatePrivacySettings,
+  } = useSWR(
+    authed && page === "settings" ? "/api/settings/privacy" : null,
+    fetcher,
+    {
+      dedupingInterval: 10_000,
+      revalidateOnFocus: false,
+    },
+  )
   const t = getTranslator(language)
   const isRussian = language === "ru"
   const postLabels = {
@@ -2505,20 +2644,21 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
   }, [meData])
 
   useEffect(() => {
+    const timerId = window.setTimeout(() => {
+      setAllowInitialReveal(true)
+    }, 950)
+
+    return () => {
+      window.clearTimeout(timerId)
+    }
+  }, [])
+
+  useEffect(() => {
     if (typeof window === "undefined") return
     const savedTheme = localStorage.getItem("theme")
     if (savedTheme === "light" || savedTheme === "dark") setTheme(savedTheme)
     const savedLang = localStorage.getItem("lang")
     if (savedLang === "ru" || savedLang === "en") setLanguage(savedLang)
-    const savedPrivacy = localStorage.getItem("privacy")
-    if (savedPrivacy) {
-      try {
-        const parsed = JSON.parse(savedPrivacy) as Partial<typeof DEFAULT_PRIVACY>
-        setPrivacy({ ...DEFAULT_PRIVACY, ...parsed })
-      } catch {
-        setPrivacy(DEFAULT_PRIVACY)
-      }
-    }
   }, [])
 
   useEffect(() => {
@@ -2534,9 +2674,15 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
   }, [language])
 
   useEffect(() => {
-    if (typeof window === "undefined") return
-    localStorage.setItem("privacy", JSON.stringify(privacy))
-  }, [privacy])
+    if (!privacySettingsData) {
+      return
+    }
+
+    setPrivacy({
+      privateAccount: Boolean(privacySettingsData.privateAccount),
+      allowMessages: Boolean(privacySettingsData.allowMessages),
+    })
+  }, [privacySettingsData])
 
   const currentUser: User | null = meData?.user || null
   useEffect(() => {
@@ -3041,6 +3187,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     } else if (page === "settings") {
       tasks.push(mutate("/api/auth/me"))
       tasks.push(mutate("/api/settings/notifications"))
+      tasks.push(mutate("/api/settings/privacy"))
     }
 
     if (tasks.length > 0) {
@@ -3608,28 +3755,29 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
   const handleSearchFollow = useCallback(async (userId: string) => {
     if (!currentUser) return
 
-    const previous = searchAccountsData
+    const res = await fetch(`/api/users/${userId}/follow`, { method: "POST" })
+    if (!res.ok) {
+      return
+    }
+
+    const data = await res.json().catch(() => null)
     mutateSearchAccounts(
       (prev: { users: User[] } | undefined) =>
         prev ? {
           ...prev,
           users: prev.users.map((user) =>
             user.id === userId
-              ? { ...user, is_following: !user.is_following }
-              : user
+              ? {
+                  ...user,
+                  is_following: Boolean(data?.following),
+                  follow_status: String(data?.followStatus || data?.follow_status || (data?.pending ? "pending" : data?.following ? "accepted" : "none")) as User["follow_status"],
+                }
+              : user,
           ),
         } : prev,
-      false
+      false,
     )
-
-    const res = await fetch(`/api/users/${userId}/follow`, { method: "POST" })
-    if (!res.ok) {
-      mutateSearchAccounts(previous, false)
-      return
-    }
-
-    void mutateSearchAccounts()
-  }, [currentUser, mutateSearchAccounts, searchAccountsData])
+  }, [currentUser, mutateSearchAccounts])
 
   const navigateToPage = useCallback((
     nextPage: "home" | "search" | "compose" | "likes" | "profile" | "notifications" | "settings",
@@ -3726,6 +3874,92 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     void openProfileRoute(notification.actor.id, notification.actor.username, "push")
   }, [clearViewingProfile, openPostById, openProfileRoute, pushPath])
 
+  const handleSetPrivacy = useCallback(async (
+    value: typeof DEFAULT_PRIVACY | ((current: typeof DEFAULT_PRIVACY) => typeof DEFAULT_PRIVACY),
+  ) => {
+    if (isSavingPrivacy) {
+      return
+    }
+
+    const nextPrivacy = typeof value === "function" ? value(privacy) : value
+    const previousPrivacy = privacy
+
+    setPrivacy(nextPrivacy)
+    setSavingPrivacy(true)
+
+    try {
+      const res = await fetch("/api/settings/privacy", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          privateAccount: nextPrivacy.privateAccount,
+          allowMessages: nextPrivacy.allowMessages,
+        }),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || t("somethingWrong"))
+      }
+
+      await mutatePrivacySettings(data, false)
+      await mutateMe(
+        (prev: { user: User | null } | undefined) =>
+          prev?.user
+            ? {
+                user: {
+                  ...prev.user,
+                  is_private: Boolean(data?.privateAccount),
+                  allow_messages: Boolean(data?.allowMessages),
+                },
+              }
+            : prev,
+        false,
+      )
+    } catch (error) {
+      setPrivacy(previousPrivacy)
+      if (typeof window !== "undefined") {
+        window.alert(error instanceof Error ? error.message : t("somethingWrong"))
+      }
+    } finally {
+      setSavingPrivacy(false)
+    }
+  }, [isSavingPrivacy, mutateMe, mutatePrivacySettings, privacy, t])
+
+  const handleResolveFollowRequest = useCallback(async (userId: string, action: "approve" | "decline") => {
+    if (resolvingFollowRequests[userId]) {
+      return
+    }
+
+    setResolvingFollowRequests((current) => ({ ...current, [userId]: true }))
+
+    try {
+      const res = await fetch("/api/settings/privacy/follow-requests", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ followerUserId: userId, action }),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || t("somethingWrong"))
+      }
+
+      await Promise.all([
+        mutatePrivacySettings(),
+        mutateMe(),
+      ])
+    } catch (error) {
+      if (typeof window !== "undefined") {
+        window.alert(error instanceof Error ? error.message : t("somethingWrong"))
+      }
+    } finally {
+      setResolvingFollowRequests((current) => {
+        const next = { ...current }
+        delete next[userId]
+        return next
+      })
+    }
+  }, [mutateMe, mutatePrivacySettings, resolvingFollowRequests, t])
+
   const handleUpdateEmail = useCallback(async () => {
     if (!emailDraft.trim() || !emailCurrentPassword) return
     setSavingEmail(true)
@@ -3744,13 +3978,13 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
         throw new Error(data?.error || t("somethingWrong"))
       }
 
-      mutateMe((prev: { user: User | null } | undefined) => (
-        prev?.user
-          ? { user: { ...prev.user, email: emailDraft.trim() } }
-          : prev
-      ), false)
+      setEmailVerificationPending(Boolean(data?.requiresVerification))
+      setEmailVerificationMaskedEmail(String(data?.maskedEmail || emailDraft.trim()))
+      setEmailVerificationCode("")
       setEmailCurrentPassword("")
-      if (typeof window !== "undefined") window.alert(t("emailUpdated"))
+      if (typeof window !== "undefined") {
+        window.alert(t("emailChangeRequested", { email: String(data?.maskedEmail || emailDraft.trim()) }))
+      }
     } catch (error) {
       if (typeof window !== "undefined") {
         window.alert(error instanceof Error ? error.message : t("somethingWrong"))
@@ -3758,7 +3992,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     } finally {
       setSavingEmail(false)
     }
-  }, [emailCurrentPassword, emailDraft, mutateMe, t])
+  }, [emailCurrentPassword, emailDraft, t])
 
   const handleUpdatePassword = useCallback(async () => {
     if (!passwordCurrent || !passwordNext) return
@@ -3778,9 +4012,14 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
         throw new Error(data?.error || t("somethingWrong"))
       }
 
+      setPasswordVerificationPending(Boolean(data?.requiresVerification))
+      setPasswordVerificationMaskedEmail(String(data?.maskedEmail || currentUser?.email || ""))
+      setPasswordVerificationCode("")
       setPasswordCurrent("")
       setPasswordNext("")
-      if (typeof window !== "undefined") window.alert(t("passwordUpdated"))
+      if (typeof window !== "undefined") {
+        window.alert(t("passwordChangeRequested", { email: String(data?.maskedEmail || currentUser?.email || "") }))
+      }
     } catch (error) {
       if (typeof window !== "undefined") {
         window.alert(error instanceof Error ? error.message : t("somethingWrong"))
@@ -3788,7 +4027,123 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     } finally {
       setSavingPassword(false)
     }
-  }, [passwordCurrent, passwordNext, t])
+  }, [currentUser?.email, passwordCurrent, passwordNext, t])
+
+  const handleVerifyEmailChange = useCallback(async () => {
+    if (emailVerificationCode.trim().length !== 6) return
+    setVerifyingEmailChange(true)
+
+    try {
+      const res = await fetch("/api/auth/account/email/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: emailVerificationCode.trim() }),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || t("somethingWrong"))
+      }
+
+      await mutateMe(
+        (prev: { user: User | null } | undefined) =>
+          prev?.user
+            ? { user: { ...prev.user, email: String(data?.user?.email || emailDraft.trim()) } }
+            : prev,
+        false,
+      )
+      setEmailVerificationPending(false)
+      setEmailVerificationCode("")
+      setEmailVerificationMaskedEmail("")
+      setEmailDraft(String(data?.user?.email || emailDraft.trim()))
+      if (typeof window !== "undefined") {
+        window.alert(t("emailUpdated"))
+      }
+    } catch (error) {
+      if (typeof window !== "undefined") {
+        window.alert(error instanceof Error ? error.message : t("somethingWrong"))
+      }
+    } finally {
+      setVerifyingEmailChange(false)
+    }
+  }, [emailDraft, emailVerificationCode, mutateMe, t])
+
+  const handleResendEmailChange = useCallback(async () => {
+    setResendingEmailChange(true)
+
+    try {
+      const res = await fetch("/api/auth/account/email/resend", { method: "POST" })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || t("somethingWrong"))
+      }
+
+      const maskedEmail = String(data?.maskedEmail || emailVerificationMaskedEmail)
+      setEmailVerificationMaskedEmail(maskedEmail)
+      if (typeof window !== "undefined") {
+        window.alert(t("verificationCodeResent", { email: maskedEmail }))
+      }
+    } catch (error) {
+      if (typeof window !== "undefined") {
+        window.alert(error instanceof Error ? error.message : t("somethingWrong"))
+      }
+    } finally {
+      setResendingEmailChange(false)
+    }
+  }, [emailVerificationMaskedEmail, t])
+
+  const handleVerifyPasswordChange = useCallback(async () => {
+    if (passwordVerificationCode.trim().length !== 6) return
+    setVerifyingPasswordChange(true)
+
+    try {
+      const res = await fetch("/api/auth/account/password/verify", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ code: passwordVerificationCode.trim() }),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || t("somethingWrong"))
+      }
+
+      setPasswordVerificationPending(false)
+      setPasswordVerificationCode("")
+      setPasswordVerificationMaskedEmail("")
+      if (typeof window !== "undefined") {
+        window.alert(t("passwordUpdated"))
+      }
+    } catch (error) {
+      if (typeof window !== "undefined") {
+        window.alert(error instanceof Error ? error.message : t("somethingWrong"))
+      }
+    } finally {
+      setVerifyingPasswordChange(false)
+    }
+  }, [passwordVerificationCode, t])
+
+  const handleResendPasswordChange = useCallback(async () => {
+    setResendingPasswordChange(true)
+
+    try {
+      const res = await fetch("/api/auth/account/password/resend", { method: "POST" })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || t("somethingWrong"))
+      }
+
+      const maskedEmail = String(data?.maskedEmail || passwordVerificationMaskedEmail)
+      setPasswordVerificationMaskedEmail(maskedEmail)
+      if (typeof window !== "undefined") {
+        window.alert(t("verificationCodeResent", { email: maskedEmail }))
+      }
+    } catch (error) {
+      if (typeof window !== "undefined") {
+        window.alert(error instanceof Error ? error.message : t("somethingWrong"))
+      }
+    } finally {
+      setResendingPasswordChange(false)
+    }
+  }, [passwordVerificationMaskedEmail, t])
 
   const handleDeleteAccount = async () => {
     if (typeof window !== "undefined" && !window.confirm(t("deleteAccountConfirm"))) return
@@ -3807,16 +4162,8 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     replacePath("/")
   }
 
-  if (authed === null) {
-    return (
-      <div style={{
-        minHeight: "100dvh", background: "var(--ui-bg)", color: "var(--ui-text)",
-        display: "flex", alignItems: "center", justifyContent: "center",
-        fontFamily: "var(--font-sans)",
-      }}>
-        <div style={{ fontSize: "15px", color: "var(--ui-muted)" }}>{t("loading")}</div>
-      </div>
-    )
+  if (authed === null || !allowInitialReveal) {
+    return <AppEntrySplash t={t} />
   }
 
   if (!authed) {
@@ -3961,6 +4308,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
               homeHeaderRef={homeHeaderRef}
               feedPosts={visibleFeedPosts}
               isFeedLoading={isFeedLoading}
+              hasFeedError={hasFeedError}
               isForYouLoadingMore={isForYouLoadingMore}
               currentUserId={currentUser?.id}
               pendingPollVotes={pendingPollVotes}
@@ -4191,10 +4539,22 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
               notificationAccounts={notificationAccounts}
               savingNotificationMode={savingNotificationMode}
               pendingNotificationAccounts={pendingNotificationAccounts}
+              pendingFollowRequests={privacySettingsData?.pendingFollowers || []}
+              resolvingFollowRequests={resolvingFollowRequests}
               emailDraft={emailDraft}
               emailCurrentPassword={emailCurrentPassword}
               passwordCurrent={passwordCurrent}
               passwordNext={passwordNext}
+              emailVerificationPending={emailVerificationPending}
+              emailVerificationMaskedEmail={emailVerificationMaskedEmail}
+              emailVerificationCode={emailVerificationCode}
+              verifyingEmailChange={verifyingEmailChange}
+              resendingEmailChange={resendingEmailChange}
+              passwordVerificationPending={passwordVerificationPending}
+              passwordVerificationMaskedEmail={passwordVerificationMaskedEmail}
+              passwordVerificationCode={passwordVerificationCode}
+              verifyingPasswordChange={verifyingPasswordChange}
+              resendingPasswordChange={resendingPasswordChange}
               savingEmail={savingEmail}
               savingPassword={savingPassword}
               loggingOutAllDevices={loggingOutAllDevices}
@@ -4208,18 +4568,36 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
               onToggleNotificationAccount={(userId, enabled) => {
                 void toggleNotificationAccount(userId, enabled)
               }}
-              onSetPrivacy={setPrivacy}
+              onSetPrivacy={(value) => {
+                void handleSetPrivacy(value)
+              }}
+              onResolveFollowRequest={(userId, action) => {
+                void handleResolveFollowRequest(userId, action)
+              }}
               onSetEmailDraft={setEmailDraft}
               onSetEmailCurrentPassword={setEmailCurrentPassword}
               onSetPasswordCurrent={setPasswordCurrent}
               onSetPasswordNext={setPasswordNext}
+              onSetEmailVerificationCode={setEmailVerificationCode}
+              onVerifyEmailChange={() => {
+                void handleVerifyEmailChange()
+              }}
+              onResendEmailChange={() => {
+                void handleResendEmailChange()
+              }}
+              onSetPasswordVerificationCode={setPasswordVerificationCode}
+              onVerifyPasswordChange={() => {
+                void handleVerifyPasswordChange()
+              }}
+              onResendPasswordChange={() => {
+                void handleResendPasswordChange()
+              }}
               onUpdateEmail={() => {
                 void handleUpdateEmail()
               }}
               onUpdatePassword={() => {
                 void handleUpdatePassword()
               }}
-              onEditProfile={() => setEditingProfile(true)}
               onLogout={handleLogout}
               onLogoutAllDevices={() => {
                 void handleLogoutAllDevices()

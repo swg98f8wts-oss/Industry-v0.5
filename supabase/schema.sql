@@ -9,6 +9,8 @@ create table if not exists users (
   email_verified_at timestamptz,
   password_hash text not null,
   session_version integer not null default 0,
+  is_private boolean not null default false,
+  allow_messages boolean not null default true,
   bio text,
   location text,
   avatar_color text,
@@ -74,9 +76,11 @@ create table if not exists follows (
   id uuid primary key default gen_random_uuid(),
   follower_id uuid not null references users(id) on delete cascade,
   following_id uuid not null references users(id) on delete cascade,
+  status text not null default 'accepted',
   created_at timestamptz not null default now(),
   unique (follower_id, following_id),
-  check (follower_id <> following_id)
+  check (follower_id <> following_id),
+  constraint follows_status_check check (status in ('accepted', 'pending'))
 );
 
 create table if not exists post_events (
@@ -110,6 +114,21 @@ create table if not exists email_verification_codes (
   updated_at timestamptz not null default now()
 );
 
+create table if not exists account_security_verifications (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references users(id) on delete cascade,
+  verification_type text not null,
+  target_email text,
+  pending_password_hash text,
+  code_hash text not null,
+  attempts integer not null default 0,
+  expires_at timestamptz not null,
+  consumed_at timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint account_security_verifications_type_check check (verification_type in ('email_change', 'password_change'))
+);
+
 create table if not exists background_jobs (
   id uuid primary key default gen_random_uuid(),
   job_type text not null,
@@ -137,15 +156,19 @@ create index if not exists likes_user_id_created_at_post_id_idx on likes(user_id
 create index if not exists bookmarks_user_id_created_at_post_id_idx on bookmarks(user_id, created_at desc, post_id);
 create index if not exists reposts_user_id_created_at_post_id_idx on reposts(user_id, created_at desc, post_id);
 create index if not exists follows_follower_id_idx on follows(follower_id);
+create index if not exists follows_follower_status_created_idx on follows(follower_id, status, created_at desc);
+create index if not exists follows_following_status_created_idx on follows(following_id, status, created_at desc);
 create index if not exists oauth_accounts_user_id_idx on oauth_accounts(user_id);
 create index if not exists users_email_lower_idx on users(lower(email));
 create index if not exists users_username_lower_idx on users(lower(username));
+create index if not exists users_is_private_idx on users(is_private);
 create index if not exists users_username_lower_trgm_idx on users using gin (lower(username) gin_trgm_ops);
 create index if not exists users_display_name_lower_trgm_idx on users using gin (lower(display_name) gin_trgm_ops);
 create index if not exists posts_content_search_tsv_idx on posts using gin (to_tsvector('simple', coalesce(content, ''))) where is_repost = false;
 create index if not exists posts_content_lower_trgm_idx on posts using gin (lower(content) gin_trgm_ops) where is_repost = false;
 create index if not exists post_tags_tag_prefix_idx on post_tags (tag text_pattern_ops);
 create index if not exists post_events_user_id_post_id_idx on post_events(user_id, post_id);
+create index if not exists post_events_user_event_post_id_idx on post_events(user_id, event_type, post_id);
 create index if not exists post_events_post_id_idx on post_events(post_id);
 create index if not exists post_events_event_type_idx on post_events(event_type);
 create index if not exists post_events_created_at_idx on post_events(created_at desc);
@@ -156,5 +179,7 @@ create index if not exists users_email_verified_at_idx on users(email_verified_a
 create index if not exists email_verification_codes_user_created_idx on email_verification_codes(user_id, created_at desc);
 create index if not exists email_verification_codes_email_created_idx on email_verification_codes(lower(email), created_at desc);
 create index if not exists email_verification_codes_active_idx on email_verification_codes(user_id, consumed_at, expires_at desc);
+create index if not exists account_security_verifications_active_idx on account_security_verifications(user_id, verification_type, consumed_at, expires_at desc);
+create index if not exists account_security_verifications_user_created_idx on account_security_verifications(user_id, created_at desc);
 create index if not exists background_jobs_pending_idx on background_jobs(status, available_at, created_at);
 create index if not exists background_jobs_job_type_idx on background_jobs(job_type, status, available_at);

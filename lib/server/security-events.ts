@@ -4,7 +4,9 @@ import { withDbRetry } from '@/lib/server/db'
 export type SecurityEventType =
   | 'failed_login'
   | 'suspicious_repeated_attempt'
+  | 'email_change_requested'
   | 'email_changed'
+  | 'password_change_requested'
   | 'password_changed'
   | 'logout_all_devices'
 

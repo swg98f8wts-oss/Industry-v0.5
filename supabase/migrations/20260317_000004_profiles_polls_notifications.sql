@@ -3,7 +3,7 @@ alter table users
 
 create table if not exists notification_settings (
   user_id uuid primary key references users(id) on delete cascade,
-  mode text not null default 'all' check (mode in ('off', 'all', 'selected')),
+  mode text not null default 'all' check (mode in ('off', 'enabled', 'all', 'selected')),
   updated_at timestamptz not null default now()
 );
 

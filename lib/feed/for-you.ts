@@ -125,6 +125,7 @@ export async function loadForYouFeedPage(
                  FROM follows f
                  WHERE f.follower_id = ${userId}
                    AND f.following_id = p.user_id
+                   AND f.status = 'accepted'
                )
              ` : db`false`} as from_followed
       FROM posts p
@@ -132,6 +133,19 @@ export async function loadForYouFeedPage(
       LEFT JOIN posts qp ON qp.id = p.quoted_post_id
       LEFT JOIN users qu ON qu.id = qp.user_id
       WHERE p.created_at <= ${snapshotAt}
+        AND (
+          COALESCE(u.is_private, false) = false
+          OR ${userId ? db`p.user_id = ${userId}` : db`false`}
+          OR ${userId ? db`
+            EXISTS (
+              SELECT 1
+              FROM follows vf
+              WHERE vf.follower_id = ${userId}
+                AND vf.following_id = p.user_id
+                AND vf.status = 'accepted'
+            )
+          ` : db`false`}
+        )
         ${cursor ? db`
           AND (
             p.created_at < ${cursor.createdAt}

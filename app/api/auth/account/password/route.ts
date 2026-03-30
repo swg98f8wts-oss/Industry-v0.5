@@ -1,11 +1,18 @@
 import { after, NextRequest, NextResponse } from 'next/server'
 import bcrypt from 'bcryptjs'
-import { withDbRetry } from '@/lib/db'
-import { getSession, setSession } from '@/lib/auth'
-import { createSecurityNotification } from '@/lib/notifications'
+import { getSession } from '@/lib/auth'
+import { withIsolatedDbRetry, withSharedDbRetry } from '@/lib/db'
+import {
+  createAccountSecurityChallenge,
+  createPasswordChangeHash,
+  getMaskedAccountSecurityEmail,
+  isMissingAccountSecuritySchemaError,
+  replacePendingAccountSecurityVerification,
+  sendAccountSecurityVerificationCode,
+} from '@/lib/server/auth/account-security-verification'
 import { getRateLimitPolicies } from '@/lib/server/cache/config'
 import { createRateLimitResponse, enforceRateLimit } from '@/lib/server/rate-limit'
-import { logSecurityEventSafely } from '@/lib/server/security-events'
+import { logSecurityEventSafely, maskEmail } from '@/lib/server/security-events'
 import { getAuthValidationErrorMessage, updatePasswordPayloadSchema } from '@/lib/server/validation/auth'
 
 export async function PUT(request: NextRequest) {
@@ -29,7 +36,7 @@ export async function PUT(request: NextRequest) {
           eventType: 'suspicious_repeated_attempt',
           request,
           userId: session.userId,
-          metadata: { scope: 'account_security_rate_limit', action: 'change_password' },
+          metadata: { scope: 'account_security_rate_limit', action: 'request_password_change' },
         })
       })
       return createRateLimitResponse(rateLimit, 'Too many account security attempts')
@@ -40,60 +47,66 @@ export async function PUT(request: NextRequest) {
     if (!parsed.success) {
       return NextResponse.json({ error: getAuthValidationErrorMessage(parsed.error) }, { status: 400 })
     }
-    const { currentPassword, newPassword } = parsed.data
 
-    const rows = await withDbRetry((db) => db`
-      SELECT password_hash
+    const { currentPassword, newPassword } = parsed.data
+    const rows = await withSharedDbRetry((db) => db`
+      SELECT email, display_name, password_hash
       FROM users
       WHERE id = ${session.userId}
-    `)
+      LIMIT 1
+    `, { attempts: 2, baseDelayMs: 100 })
 
     if (rows.length === 0) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 })
     }
 
-    const isValid = await bcrypt.compare(currentPassword, rows[0].password_hash as string)
+    const user = rows[0]
+    const isValid = await bcrypt.compare(currentPassword, String(user.password_hash))
     if (!isValid) {
       return NextResponse.json({ error: 'Current password is incorrect' }, { status: 401 })
     }
 
-    const passwordHash = await bcrypt.hash(newPassword, 12)
-    const updatedRows = await withDbRetry((db) => db`
-      UPDATE users
-      SET password_hash = ${passwordHash},
-          session_version = COALESCE(session_version, 0) + 1,
-          updated_at = NOW()
-      WHERE id = ${session.userId}
-      RETURNING session_version
-    `)
-    const sessionVersion = Number(updatedRows[0]?.session_version ?? 0)
-    await setSession(session.userId, { sessionVersion })
+    const pendingPasswordHash = await createPasswordChangeHash(newPassword)
+    const challenge = createAccountSecurityChallenge(session.userId, 'password_change')
+    await withIsolatedDbRetry(async (db) => {
+      await replacePendingAccountSecurityVerification(db, {
+        userId: session.userId,
+        type: 'password_change',
+        pendingPasswordHash,
+        codeHash: challenge.codeHash,
+        expiresAt: challenge.expiresAt,
+      })
+      return null
+    }, { attempts: 2, baseDelayMs: 100 })
+
+    await sendAccountSecurityVerificationCode({
+      deliveryEmail: String(user.email),
+      displayName: String(user.display_name ?? ''),
+      code: challenge.code,
+      type: 'password_change',
+      expiresInSeconds: challenge.expiresInSeconds,
+    })
 
     after(async () => {
       await logSecurityEventSafely({
-        eventType: 'password_changed',
+        eventType: 'password_change_requested',
         request,
         userId: session.userId,
         metadata: {
-          invalidated_other_sessions: true,
+          email_hint: maskEmail(String(user.email ?? '')),
         },
       })
-
-      try {
-        await withDbRetry((db) =>
-          createSecurityNotification(db, {
-            recipientUserId: session.userId,
-            type: 'security_password_changed',
-          })
-        )
-      } catch (notificationError) {
-        console.error('Password change notification error:', notificationError)
-      }
     })
 
-    return NextResponse.json({ success: true })
+    return NextResponse.json({
+      requiresVerification: true,
+      maskedEmail: getMaskedAccountSecurityEmail(String(user.email)),
+    })
   } catch (error) {
-    console.error('Password update error:', error)
-    return NextResponse.json({ error: 'Failed to update password' }, { status: 500 })
+    if (isMissingAccountSecuritySchemaError(error)) {
+      return NextResponse.json({ error: 'Database migration for account security is not applied yet' }, { status: 503 })
+    }
+    console.error('Password change request error:', error)
+    return NextResponse.json({ error: 'Failed to request password change' }, { status: 500 })
   }
 }

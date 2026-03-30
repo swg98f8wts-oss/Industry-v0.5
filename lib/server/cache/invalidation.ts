@@ -26,6 +26,7 @@ async function loadFollowerIds(userId: string) {
     SELECT follower_id
     FROM follows
     WHERE following_id = ${userId}
+      AND status = 'accepted'
   `)
 
   return rows.map((row) => row.follower_id)

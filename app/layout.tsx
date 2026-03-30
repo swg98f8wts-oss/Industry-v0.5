@@ -26,11 +26,13 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode
 }>) {
+  const showAnalytics = process.env.VERCEL === "1"
+
   return (
     <html lang="en" className="bg-background">
       <body className="font-sans antialiased">
         <AppProviders>{children}</AppProviders>
-        <Analytics />
+        {showAnalytics ? <Analytics /> : null}
       </body>
     </html>
   )

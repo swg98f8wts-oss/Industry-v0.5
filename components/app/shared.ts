@@ -84,7 +84,6 @@ export function buildForYouFeedKey(
 
 export const DEFAULT_PRIVACY = {
   privateAccount: false,
-  showActivityStatus: true,
   allowMessages: true,
 }
 

@@ -1,4 +1,5 @@
 import postgres from 'postgres'
+import { withIsolatedDbRetry } from '@/lib/db'
 import { toInt } from '@/lib/normalize'
 import type { CandidateBucket, FeedCandidate, FeedCandidateMetrics, ViewerAuthorSignals } from '@/lib/feed/types'
 
@@ -28,6 +29,19 @@ type CandidateBaseRow = {
   comments_count: number | string
   reposts_count: number | string
   bookmarks_count: number | string
+}
+
+function isForYouDebugEnabled() {
+  return process.env.NODE_ENV !== 'production'
+    || process.env.DEBUG_FOR_YOU === 'true'
+}
+
+function logForYouDebug(stage: string, payload?: Record<string, unknown>) {
+  if (!isForYouDebugEnabled()) {
+    return
+  }
+
+  console.info('[for-you]', stage, payload ?? {})
 }
 
 function subtractDays(timestamp: string, days: number) {
@@ -115,15 +129,25 @@ async function loadFollowedAuthorIds(db: Db, userId: string | null) {
     SELECT following_id
     FROM follows
     WHERE follower_id = ${userId}
+      AND status = 'accepted'
   `
 
   return rows.map((row) => row.following_id)
 }
 
-async function loadViewerAuthorSignals(db: Db, userId: string | null, snapshotAt: string) {
+async function loadViewerAuthorSignals(
+  db: Db,
+  userId: string | null,
+  snapshotAt: string,
+  authorIds?: string[],
+) {
   const signals = new Map<string, ViewerAuthorSignals>()
 
   if (!userId) {
+    return signals
+  }
+
+  if (authorIds && authorIds.length === 0) {
     return signals
   }
 
@@ -142,6 +166,7 @@ async function loadViewerAuthorSignals(db: Db, userId: string | null, snapshotAt
         AND l.created_at >= ${lookbackStart}
         AND l.created_at <= ${snapshotAt}
         AND p.user_id <> ${userId}
+        ${authorIds && authorIds.length > 0 ? db`AND p.user_id IN ${db(authorIds)}` : db``}
 
       UNION ALL
 
@@ -152,6 +177,7 @@ async function loadViewerAuthorSignals(db: Db, userId: string | null, snapshotAt
         AND c.created_at >= ${lookbackStart}
         AND c.created_at <= ${snapshotAt}
         AND p.user_id <> ${userId}
+        ${authorIds && authorIds.length > 0 ? db`AND p.user_id IN ${db(authorIds)}` : db``}
 
       UNION ALL
 
@@ -162,6 +188,7 @@ async function loadViewerAuthorSignals(db: Db, userId: string | null, snapshotAt
         AND r.created_at >= ${lookbackStart}
         AND r.created_at <= ${snapshotAt}
         AND p.user_id <> ${userId}
+        ${authorIds && authorIds.length > 0 ? db`AND p.user_id IN ${db(authorIds)}` : db``}
 
       UNION ALL
 
@@ -172,6 +199,7 @@ async function loadViewerAuthorSignals(db: Db, userId: string | null, snapshotAt
         AND b.created_at >= ${lookbackStart}
         AND b.created_at <= ${snapshotAt}
         AND p.user_id <> ${userId}
+        ${authorIds && authorIds.length > 0 ? db`AND p.user_id IN ${db(authorIds)}` : db``}
     ) author_events
     GROUP BY author_id
   `
@@ -205,10 +233,12 @@ async function loadRecentCandidatePool(
   {
     snapshotAt,
     userId,
+    followedAuthorIds,
     limit,
   }: {
     snapshotAt: string
     userId: string | null
+    followedAuthorIds: string[]
     limit: number
   },
 ) {
@@ -224,23 +254,52 @@ async function loadRecentCandidatePool(
            p.reposts_count,
            p.bookmarks_count
     FROM posts p
+    JOIN users u ON u.id = p.user_id
     WHERE p.created_at >= ${recentStart}
       AND p.created_at <= ${snapshotAt}
+      AND (
+        COALESCE(u.is_private, false) = false
+        OR ${userId ? db`p.user_id = ${userId}` : db`false`}
+        OR ${
+          followedAuthorIds.length > 0
+            ? db`p.user_id IN ${db(followedAuthorIds)}`
+            : db`false`
+        }
+      )
       ${userId ? db`AND p.user_id <> ${userId}` : db``}
-      ${userId ? db`
-        AND NOT EXISTS (
-          SELECT 1
-          FROM post_events pe
-          WHERE pe.user_id = ${userId}
-            AND pe.post_id = p.id
-            AND pe.event_type = 'hide_post'
-        )
-      ` : db``}
     ORDER BY p.created_at DESC, p.id DESC
     LIMIT ${limit}
   `
 
   return attachCountsToCandidateRows(rows)
+}
+
+async function loadHiddenPostIds(
+  db: Db,
+  {
+    userId,
+    postIds,
+  }: {
+    userId: string | null
+    postIds: string[]
+  },
+) {
+  if (!userId || postIds.length === 0) {
+    return new Set<string>()
+  }
+
+  const rows = await db<{ post_id: string, event_type: string }[]>`
+    SELECT DISTINCT post_id, event_type
+    FROM post_events
+    WHERE user_id = ${userId}
+      AND post_id IN ${db(postIds)}
+  `
+
+  return new Set(
+    rows
+      .filter((row) => row.event_type === 'hide_post')
+      .map((row) => row.post_id),
+  )
 }
 
 export async function loadForYouCandidates(
@@ -255,29 +314,66 @@ export async function loadForYouCandidates(
     pageSize: number
   },
 ) {
+  const startedAt = Date.now()
   const followedAuthorIds = await loadFollowedAuthorIds(db, userId)
+  logForYouDebug('followed-authors.loaded', {
+    ms: Date.now() - startedAt,
+    count: followedAuthorIds.length,
+    userId,
+  })
+  const followedAuthorSet = new Set(followedAuthorIds)
+  const followedLimit = Math.max(pageSize * 2, 30)
+  const personalizedLimit = Math.max(pageSize * 2, 30)
+  const highQualityLimit = Math.max(pageSize * 3, 45)
+  const explorationLimit = Math.max(pageSize, 15)
+  const poolLimit = Math.max(pageSize * 8, 120)
+  let recentPool = await loadRecentCandidatePool(db, {
+    snapshotAt,
+    userId,
+    followedAuthorIds,
+    limit: poolLimit,
+  })
+  logForYouDebug('recent-pool.loaded', {
+    ms: Date.now() - startedAt,
+    count: recentPool.length,
+    limit: poolLimit,
+    userId,
+  })
+
+  const hiddenPostIds = await withIsolatedDbRetry((isolatedDb) => loadHiddenPostIds(isolatedDb, {
+    userId,
+    postIds: recentPool.map((candidate) => candidate.id),
+  }))
+  logForYouDebug('hidden-posts.loaded', {
+    ms: Date.now() - startedAt,
+    count: hiddenPostIds.size,
+    userId,
+  })
+
+  if (hiddenPostIds.size > 0) {
+    recentPool = recentPool.filter((candidate) => !hiddenPostIds.has(candidate.id))
+  }
+
   let viewerSignals = new Map<string, ViewerAuthorSignals>()
+  const candidateAuthorIds = [...new Set(recentPool.map((candidate) => candidate.userId))]
 
   try {
-    viewerSignals = await loadViewerAuthorSignals(db, userId, snapshotAt)
+    viewerSignals = await withIsolatedDbRetry((isolatedDb) =>
+      loadViewerAuthorSignals(isolatedDb, userId, snapshotAt, candidateAuthorIds),
+    )
+    logForYouDebug('viewer-signals.loaded', {
+      ms: Date.now() - startedAt,
+      count: viewerSignals.size,
+      candidateAuthors: candidateAuthorIds.length,
+      userId,
+    })
   } catch (error) {
     if (process.env.NODE_ENV !== 'production') {
       console.warn('For You personalization fallback:', error)
     }
   }
 
-  const followedAuthorSet = new Set(followedAuthorIds)
   const personalizedAuthorIds = [...viewerSignals.keys()].filter((authorId) => !followedAuthorSet.has(authorId))
-  const followedLimit = Math.max(pageSize * 2, 30)
-  const personalizedLimit = Math.max(pageSize * 2, 30)
-  const highQualityLimit = Math.max(pageSize * 3, 45)
-  const explorationLimit = Math.max(pageSize, 15)
-  const poolLimit = Math.max(pageSize * 8, 120)
-  const recentPool = await loadRecentCandidatePool(db, {
-    snapshotAt,
-    userId,
-    limit: poolLimit,
-  })
 
   const followed = recentPool
     .filter((candidate) =>
@@ -325,6 +421,15 @@ export async function loadForYouCandidates(
   mergeBucketCandidates('personalized', personalized, followedAuthorSet, viewerSignals, merged)
   mergeBucketCandidates('high_quality', highQuality, followedAuthorSet, viewerSignals, merged)
   mergeBucketCandidates('exploration', exploration, followedAuthorSet, viewerSignals, merged)
+  logForYouDebug('candidates.merged', {
+    ms: Date.now() - startedAt,
+    merged: merged.size,
+    followed: followed.length,
+    personalized: personalized.length,
+    highQuality: highQuality.length,
+    exploration: exploration.length,
+    userId,
+  })
 
   return [...merged.values()]
 }

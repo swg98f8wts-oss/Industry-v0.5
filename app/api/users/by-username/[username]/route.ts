@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server"
 import { getSession } from "@/lib/auth"
-import { loadCachedPublicProfileByUsername, loadIsFollowing } from "@/lib/server/profile"
+import { loadCachedPublicProfileByUsername, loadFollowStatus } from "@/lib/server/profile"
 
 export async function GET(
   _request: NextRequest,
@@ -15,11 +15,12 @@ export async function GET(
       return NextResponse.json({ error: "User not found" }, { status: 404 })
     }
 
-    const isFollowing = session ? await loadIsFollowing(session.userId, profile.id) : false
+    const followStatus = session ? await loadFollowStatus(session.userId, profile.id) : "none"
     return NextResponse.json({
       user: {
         ...profile,
-        is_following: isFollowing,
+        is_following: followStatus === "accepted",
+        follow_status: followStatus,
       },
     })
   } catch (error) {

@@ -14,6 +14,7 @@ import { normalizePostRow } from '@/lib/post-row'
 import { attachMediaToPosts, loadPostMediaByPostIds } from '@/lib/post-media-store'
 import { attachPollsToPosts, loadPollsByPostId } from '@/lib/post-polls'
 import { attachTagsToPosts, loadTagsByPostIds } from '@/lib/post-tags'
+import { canViewerAccessUserPosts } from '@/lib/server/privacy'
 
 async function getPostById(postId: string, userId: string | null) {
   const rows = await withDbRetry((db) => {
@@ -65,6 +66,11 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
 
     const post = await getPostById(postId, session?.userId || null)
     if (!post) {
+      return NextResponse.json({ error: 'Post not found' }, { status: 404 })
+    }
+
+    const canViewPost = await canViewerAccessUserPosts(session?.userId || null, post.user_id)
+    if (!canViewPost) {
       return NextResponse.json({ error: 'Post not found' }, { status: 404 })
     }
 

@@ -25,6 +25,7 @@ import { attachMediaToPosts, insertPostMediaByPostId, loadPostMediaByPostIds } f
 import { attachPollsToPosts, loadPollsByPostId } from '@/lib/post-polls'
 import { createMentionNotifications } from '@/lib/notifications'
 import { attachTagsToPosts, insertPostTags, loadTagsByPostIds, normalizePostTags } from '@/lib/post-tags'
+import { canViewerAccessUserPosts } from '@/lib/server/privacy'
 import { createPostPayloadSchema, getPostValidationErrorMessage } from '@/lib/server/validation/posts'
 
 export async function GET(request: NextRequest) {
@@ -51,6 +52,13 @@ export async function GET(request: NextRequest) {
       const decodedForYouCursor = isRankedForYou ? decodeForYouCursor(cursorParam) : null
       const decodedCollectionCursor = isRankedForYou || normalizedSearch ? null : decodeCreatedAtCursor(cursorParam)
 
+      if (profileUserId) {
+        const canViewProfilePosts = await canViewerAccessUserPosts(userId, profileUserId)
+        if (!canViewProfilePosts) {
+          return NextResponse.json({ posts: [], nextCursor: null })
+        }
+      }
+
       if (normalizedSearch.length > 120) {
         return NextResponse.json({ error: 'Search query is too long' }, { status: 400 })
       }
@@ -60,11 +68,26 @@ export async function GET(request: NextRequest) {
       }
 
       if (isRankedForYou) {
-        const page = await loadServerForYouFeedPage({
-          userId,
-          cursor: decodedForYouCursor,
-          pageSize,
-        })
+        let page
+
+        try {
+          page = await loadServerForYouFeedPage({
+            userId,
+            cursor: decodedForYouCursor,
+            pageSize,
+          })
+        } catch (error) {
+          if (!userId) {
+            throw error
+          }
+
+          console.warn('Personalized For You failed, using guest fallback:', error)
+          page = await loadServerForYouFeedPage({
+            userId: null,
+            cursor: decodedForYouCursor,
+            pageSize,
+          })
+        }
 
         if (!decodedForYouCursor) {
           after(async () => {
@@ -149,6 +172,19 @@ export async function GET(request: NextRequest) {
                 LEFT JOIN posts qp ON qp.id = p.quoted_post_id
                 LEFT JOIN users qu ON qu.id = qp.user_id
                 WHERE p.is_repost = false
+                  AND (
+                    COALESCE(u.is_private, false) = false
+                    OR ${userId ? db`p.user_id = ${userId}` : db`false`}
+                    OR ${userId ? db`
+                      EXISTS (
+                        SELECT 1
+                        FROM follows vf
+                        WHERE vf.follower_id = ${userId}
+                          AND vf.following_id = p.user_id
+                          AND vf.status = 'accepted'
+                      )
+                    ` : db`false`}
+                  )
                   AND ${searchPredicate}
                 ORDER BY search_rank DESC, contains_match DESC, p.created_at DESC, p.id DESC
                 LIMIT ${pageSize + 1}
@@ -198,12 +234,30 @@ export async function GET(request: NextRequest) {
             whereClause = db`
               WHERE p.user_id = ${profileUserId}
                 AND p.is_repost = false
+                AND (
+                  COALESCE(u.is_private, false) = false
+                  OR ${userId ? db`p.user_id = ${userId}` : db`false`}
+                  OR ${userId ? db`
+                    EXISTS (
+                      SELECT 1
+                      FROM follows vf
+                      WHERE vf.follower_id = ${userId}
+                        AND vf.following_id = p.user_id
+                        AND vf.status = 'accepted'
+                    )
+                  ` : db`false`}
+                )
                 ${cursorFilter}
             `
           } else if (tab === 'following' && userId) {
             whereClause = db`
               WHERE (
-                p.user_id IN (SELECT following_id FROM follows WHERE follower_id = ${userId})
+                p.user_id IN (
+                  SELECT following_id
+                  FROM follows
+                  WHERE follower_id = ${userId}
+                    AND status = 'accepted'
+                )
                 OR p.user_id = ${userId}
               )
                 ${cursorFilter}
@@ -245,6 +299,23 @@ export async function GET(request: NextRequest) {
               LEFT JOIN posts qp ON qp.id = p.quoted_post_id
               LEFT JOIN users qu ON qu.id = qp.user_id
               ${whereClause}
+              ${(profileUserId || (tab === 'following' && userId))
+                ? db``
+                : db`
+                  AND (
+                    COALESCE(u.is_private, false) = false
+                    OR ${userId ? db`p.user_id = ${userId}` : db`false`}
+                    OR ${userId ? db`
+                      EXISTS (
+                        SELECT 1
+                        FROM follows vf
+                        WHERE vf.follower_id = ${userId}
+                          AND vf.following_id = p.user_id
+                          AND vf.status = 'accepted'
+                      )
+                    ` : db`false`}
+                  )
+                `}
               ORDER BY p.created_at DESC, p.id DESC
               LIMIT ${pageSize + 1}
             )

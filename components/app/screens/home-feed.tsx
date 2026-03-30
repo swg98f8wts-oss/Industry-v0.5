@@ -14,6 +14,7 @@ export default function HomeFeed({
   homeHeaderRef,
   feedPosts,
   isFeedLoading,
+  hasFeedError,
   isForYouLoadingMore,
   currentUserId,
   pendingPollVotes,
@@ -38,6 +39,7 @@ export default function HomeFeed({
   homeHeaderRef: RefObject<HTMLDivElement | null>
   feedPosts: Post[]
   isFeedLoading: boolean
+  hasFeedError: boolean
   isForYouLoadingMore: boolean
   currentUserId?: string | null
   pendingPollVotes: Record<string, boolean>
@@ -152,7 +154,7 @@ export default function HomeFeed({
               posts={feedPosts}
               emptyState={
                 <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
-                  {t("noPostsFeed")}
+                  {hasFeedError ? t("feedLoadFailed") : t("noPostsFeed")}
                 </div>
               }
               currentUserId={currentUserId}

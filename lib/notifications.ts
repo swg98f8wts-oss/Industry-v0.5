@@ -91,7 +91,14 @@ async function canReceiveNotification(db: Db, recipientUserId: string, actorUser
              FROM notification_watchlist nw
              WHERE nw.user_id = ${recipientUserId}
                AND nw.target_user_id = ${actorUserId}
-           ) as enabled
+           ) as enabled,
+           EXISTS (
+             SELECT 1
+             FROM follows f
+             WHERE f.follower_id = ${recipientUserId}
+               AND f.following_id = ${actorUserId}
+               AND f.status = 'accepted'
+           ) as follows_actor
     FROM users u
     LEFT JOIN notification_settings ns ON ns.user_id = u.id
     WHERE u.id = ${recipientUserId}
@@ -103,15 +110,15 @@ async function canReceiveNotification(db: Db, recipientUserId: string, actorUser
   }
 
   const mode = String(rows[0].mode ?? 'all')
-  if (mode === 'off') {
-    return false
-  }
+  const followsActor = toBool(rows[0].follows_actor)
+  const enabled = toBool(rows[0].enabled)
 
-  if (mode === 'selected' && !toBool(rows[0].enabled)) {
-    return false
-  }
+  if (mode === 'off') return false
+  if (mode === 'enabled') return true
+  if (mode === 'all') return followsActor
+  if (mode === 'selected') return enabled
 
-  return true
+  return followsActor
 }
 
 export async function createNotification(
@@ -226,7 +233,7 @@ export async function createMentionNotifications(
     return
   }
 
-  const rows = await db<{ id: string; mode: string; enabled: boolean }[]>`
+  const rows = await db<{ id: string; mode: string; enabled: boolean; follows_actor: boolean }[]>`
     SELECT u.id,
            COALESCE(ns.mode, 'all') as mode,
            EXISTS (
@@ -234,7 +241,14 @@ export async function createMentionNotifications(
              FROM notification_watchlist nw
              WHERE nw.user_id = u.id
                AND nw.target_user_id = ${actorUserId}
-           ) as enabled
+           ) as enabled,
+           EXISTS (
+             SELECT 1
+             FROM follows f
+             WHERE f.follower_id = u.id
+               AND f.following_id = ${actorUserId}
+               AND f.status = 'accepted'
+           ) as follows_actor
     FROM users u
     LEFT JOIN notification_settings ns ON ns.user_id = u.id
     WHERE lower(u.username) IN ${db(usernames)}
@@ -245,13 +259,13 @@ export async function createMentionNotifications(
       continue
     }
 
-    if (row.mode === 'off') {
-      continue
-    }
+    const mode = String(row.mode ?? 'all')
+    const followsActor = toBool(row.follows_actor)
+    const enabled = toBool(row.enabled)
 
-    if (row.mode === 'selected' && !toBool(row.enabled)) {
-      continue
-    }
+    if (mode === 'off') continue
+    if (mode === 'all' && !followsActor) continue
+    if (mode === 'selected' && !enabled) continue
 
     await db`
       INSERT INTO notifications (recipient_user_id, actor_user_id, type, post_id, comment_id)
