@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import type { ChangeEvent, ReactNode } from "react"
-import { motion } from "motion/react"
+import { AnimatePresence, motion } from "motion/react"
 import useSWR, { mutate, useSWRConfig } from "swr"
 import { usePathname, useRouter } from "next/navigation"
 import PostCard, { type PostLabels } from "@/components/post-card"
@@ -131,8 +131,8 @@ function AppEntrySplash({ t }: { t: Translator }) {
         }}
       >
         <motion.span
-          initial={{ opacity: 0, scale: 0.72, x: 92, y: -3, rotate: -12 }}
-          animate={{ opacity: 1, scale: 1, x: 0, y: -3, rotate: 0 }}
+          initial={{ opacity: 0, scale: 0.72, x: 92, y: -17, rotate: -12 }}
+          animate={{ opacity: 1, scale: 1, x: 0, y: -17, rotate: 0 }}
           transition={{
             opacity: { duration: 0.24, ease: "easeOut" },
             scale: { duration: 0.38, ease: [0.22, 1, 0.36, 1] },
@@ -144,7 +144,7 @@ function AppEntrySplash({ t }: { t: Translator }) {
             left: 0,
             top: "50%",
             transform: "translateY(-50%)",
-            fontSize: "38px",
+            fontSize: "36px",
             fontWeight: 900,
             color: "var(--ui-primary)",
             letterSpacing: "-4px",
@@ -537,6 +537,17 @@ function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
     vk: Boolean(providersData?.vk),
   }
   const hasSocialProviders = socialProviders.google || socialProviders.apple || socialProviders.vk
+  const authHeroLines = useMemo(
+    () => [
+      mode === "login" ? t("welcomeBack") : t("createAccount"),
+      t("authLineStepOne"),
+      t("authLineAvantGarde"),
+      t("authLineRewriteFuture"),
+      t("authLineBuildNext"),
+    ],
+    [mode, t],
+  )
+  const [authHeroLineIndex, setAuthHeroLineIndex] = useState(0)
 
   const resetAuthStep = useCallback((nextMode: "login" | "register") => {
     setMode(nextMode)
@@ -557,6 +568,33 @@ function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
     setError("")
     setInfo(nextInfo || "")
   }, [])
+
+  useEffect(() => {
+    setAuthHeroLineIndex(0)
+  }, [mode, step])
+
+  useEffect(() => {
+    if (step !== "auth") return
+
+    const timeoutId = window.setTimeout(() => {
+      setAuthHeroLineIndex(1)
+    }, 1800)
+
+    const intervalId = window.setInterval(() => {
+      setAuthHeroLineIndex((current) => {
+        if (current === 0) {
+          return 1
+        }
+
+        return (current + 1) % authHeroLines.length
+      })
+    }, 3200)
+
+    return () => {
+      window.clearTimeout(timeoutId)
+      window.clearInterval(intervalId)
+    }
+  }, [authHeroLines.length, step])
 
   const handleSubmit = async () => {
     setError("")
@@ -685,15 +723,42 @@ function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
           <span style={{
             fontSize: "36px", fontWeight: 900, color: "var(--ui-primary)",
             letterSpacing: "-3px", lineHeight: 1, fontFamily: "var(--font-syne)",
+            position: "relative", top: "-4px",
           }}>/</span>
           <span style={{ fontSize: "26px", fontWeight: 800, letterSpacing: "-1px", color: "var(--ui-text)", fontFamily: "var(--font-syne)" }}>
             Industry
           </span>
         </div>
         {step !== "verify" && (
-          <p style={{ textAlign: "center", color: "var(--ui-muted)", fontSize: "14px", marginBottom: "20px" }}>
-            {mode === "login" ? t("welcomeBack") : t("createAccount")}
-          </p>
+          <div
+            style={{
+              minHeight: "32px",
+              marginBottom: "20px",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+            }}
+          >
+            <AnimatePresence mode="wait" initial={false}>
+              <motion.p
+                key={`${mode}-${authHeroLineIndex}`}
+                initial={{ opacity: 0, y: 8, filter: "blur(8px)" }}
+                animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
+                exit={{ opacity: 0, y: -8, filter: "blur(8px)" }}
+                transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+                style={{
+                  margin: 0,
+                  textAlign: "center",
+                  color: authHeroLineIndex === 0 ? "var(--ui-muted)" : "var(--ui-text-strong)",
+                  fontSize: authHeroLineIndex === 0 ? "14px" : "15px",
+                  fontWeight: authHeroLineIndex === 0 ? 500 : 600,
+                  letterSpacing: authHeroLineIndex === 0 ? "0" : "-0.02em",
+                }}
+              >
+                {authHeroLines[authHeroLineIndex]}
+              </motion.p>
+            </AnimatePresence>
+          </div>
         )}
 
         <form
@@ -1810,7 +1875,7 @@ function UserProfileModal({
         </div>
 
         {/* Banner */}
-        <ProfileBanner url={user.banner_url} />
+        <ProfileBanner url={user.banner_url} seed={user.username || user.id} />
 
         {/* Profile info */}
         <div style={{ padding: "0 16px 18px" }}>
@@ -2253,7 +2318,7 @@ function EditProfileModal({
               background: "var(--ui-surface)",
             }}
           >
-            <ProfileBanner url={bannerUrl} />
+            <ProfileBanner url={bannerUrl} seed={username || user.username || user.id} />
           </div>
           <div style={{ position: "relative", zIndex: 1, padding: "0 14px", marginTop: `${PROFILE_EDITOR_AVATAR_LIFT}px` }}>
             <UserAvatar

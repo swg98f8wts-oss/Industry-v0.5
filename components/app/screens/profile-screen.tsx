@@ -12,6 +12,7 @@ import { sanitizeRenderableMediaUrl } from "@/lib/media-url"
 
 type ProfileBannerProps = {
   url?: string | null
+  seed?: string | null
 }
 
 type ProfileStatItemProps = {
@@ -34,8 +35,71 @@ export const PROFILE_AVATAR_SIZE = 84
 export const PROFILE_BANNER_HEIGHT = 132
 export const PROFILE_HERO_OVERLAP = -42
 
-export function ProfileBanner({ url }: ProfileBannerProps) {
+const PROFILE_BANNER_PALETTES = [
+  {
+    base: "linear-gradient(135deg, rgba(7, 16, 28, 1) 0%, rgba(17, 33, 56, 1) 42%, rgba(17, 16, 35, 1) 100%)",
+    glowA: "rgba(29, 155, 240, 0.28)",
+    glowB: "rgba(112, 73, 255, 0.22)",
+    sheen: "rgba(255, 255, 255, 0.08)",
+  },
+  {
+    base: "linear-gradient(135deg, rgba(10, 14, 26, 1) 0%, rgba(22, 44, 42, 1) 44%, rgba(20, 22, 34, 1) 100%)",
+    glowA: "rgba(52, 211, 153, 0.24)",
+    glowB: "rgba(29, 155, 240, 0.18)",
+    sheen: "rgba(255, 255, 255, 0.08)",
+  },
+  {
+    base: "linear-gradient(135deg, rgba(13, 14, 24, 1) 0%, rgba(42, 24, 44, 1) 46%, rgba(18, 20, 35, 1) 100%)",
+    glowA: "rgba(168, 85, 247, 0.22)",
+    glowB: "rgba(244, 114, 182, 0.16)",
+    sheen: "rgba(255, 255, 255, 0.08)",
+  },
+  {
+    base: "linear-gradient(135deg, rgba(12, 13, 22, 1) 0%, rgba(39, 32, 17, 1) 44%, rgba(18, 20, 33, 1) 100%)",
+    glowA: "rgba(250, 204, 21, 0.2)",
+    glowB: "rgba(249, 115, 22, 0.16)",
+    sheen: "rgba(255, 255, 255, 0.08)",
+  },
+  {
+    base: "linear-gradient(135deg, rgba(9, 14, 25, 1) 0%, rgba(22, 28, 52, 1) 40%, rgba(21, 19, 31, 1) 100%)",
+    glowA: "rgba(96, 165, 250, 0.22)",
+    glowB: "rgba(45, 212, 191, 0.18)",
+    sheen: "rgba(255, 255, 255, 0.08)",
+  },
+  {
+    base: "linear-gradient(135deg, rgba(10, 15, 24, 1) 0%, rgba(30, 19, 29, 1) 42%, rgba(18, 23, 34, 1) 100%)",
+    glowA: "rgba(244, 63, 94, 0.18)",
+    glowB: "rgba(56, 189, 248, 0.18)",
+    sheen: "rgba(255, 255, 255, 0.08)",
+  },
+]
+
+function hashBannerSeed(seed: string) {
+  let hash = 0
+
+  for (let index = 0; index < seed.length; index += 1) {
+    hash = (hash * 31 + seed.charCodeAt(index)) >>> 0
+  }
+
+  return hash
+}
+
+function getProfileBannerPalette(seed?: string | null) {
+  const normalizedSeed = (seed || "industry").trim().toLowerCase()
+  const hash = hashBannerSeed(normalizedSeed)
+  const palette = PROFILE_BANNER_PALETTES[hash % PROFILE_BANNER_PALETTES.length]
+
+  return {
+    ...palette,
+    anchorA: `${14 + (hash % 26)}% ${20 + ((hash >> 3) % 18)}%`,
+    anchorB: `${68 + ((hash >> 5) % 18)}% ${14 + ((hash >> 7) % 24)}%`,
+    sheenAngle: 108 + (hash % 20),
+  }
+}
+
+export function ProfileBanner({ url, seed }: ProfileBannerProps) {
   const safeUrl = sanitizeRenderableMediaUrl(url)
+  const palette = getProfileBannerPalette(seed)
 
   if (safeUrl) {
     return (
@@ -58,7 +122,7 @@ export function ProfileBanner({ url }: ProfileBannerProps) {
         position: "relative",
         height: `${PROFILE_BANNER_HEIGHT}px`,
         overflow: "hidden",
-        background: "linear-gradient(135deg, rgba(9, 12, 18, 1) 0%, rgba(18, 22, 32, 1) 48%, rgba(23, 15, 31, 1) 100%)",
+        background: palette.base,
       }}
     >
       <div
@@ -66,9 +130,9 @@ export function ProfileBanner({ url }: ProfileBannerProps) {
           position: "absolute",
           inset: 0,
           background: [
-            "radial-gradient(circle at 16% 24%, rgba(29, 155, 240, 0.28) 0%, rgba(29, 155, 240, 0.12) 18%, transparent 42%)",
-            "radial-gradient(circle at 82% 18%, rgba(124, 58, 237, 0.26) 0%, rgba(124, 58, 237, 0.12) 20%, transparent 44%)",
-            "linear-gradient(120deg, transparent 0%, rgba(255, 255, 255, 0.08) 22%, transparent 28%)",
+            `radial-gradient(circle at ${palette.anchorA}, ${palette.glowA} 0%, rgba(255, 255, 255, 0) 42%)`,
+            `radial-gradient(circle at ${palette.anchorB}, ${palette.glowB} 0%, rgba(255, 255, 255, 0) 44%)`,
+            `linear-gradient(${palette.sheenAngle}deg, transparent 0%, ${palette.sheen} 22%, transparent 30%)`,
           ].join(", "),
           opacity: 0.9,
         }}
@@ -371,7 +435,7 @@ export default function ProfileScreen({
         </div>
       </div>
       <div>
-        <ProfileBanner url={currentUser.banner_url} />
+        <ProfileBanner url={currentUser.banner_url} seed={currentUser.username || currentUser.id} />
         <div style={{ padding: "0 16px 18px" }}>
           <div
             style={{

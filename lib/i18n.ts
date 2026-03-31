@@ -6,6 +6,10 @@ type TranslationMap = Record<string, string>
 const translationsEn: TranslationMap = {
   welcomeBack: 'Welcome back',
   createAccount: 'Create your account',
+  authLineStepOne: 'From step one to number one',
+  authLineAvantGarde: 'From start to avant-garde',
+  authLineRewriteFuture: 'Rewrite the future',
+  authLineBuildNext: 'Build what comes next',
   displayName: 'Display name',
   username: 'Username',
   email: 'Email',
@@ -205,6 +209,10 @@ const translationsEn: TranslationMap = {
 const translationsRu: TranslationMap = {
   welcomeBack: 'С возвращением',
   createAccount: 'Создайте аккаунт',
+  authLineStepOne: 'От первого шага к первым местам',
+  authLineAvantGarde: 'От старта к авангарду',
+  authLineRewriteFuture: 'Переписывайте будущее',
+  authLineBuildNext: 'Создавайте то, что дальше',
   displayName: 'Имя',
   username: 'Имя пользователя',
   email: 'Email',
