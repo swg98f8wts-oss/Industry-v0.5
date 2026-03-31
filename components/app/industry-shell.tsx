@@ -18,8 +18,16 @@ import HomeFeed from "@/components/app/screens/home-feed"
 import SearchScreen from "@/components/app/screens/search-screen"
 import ComposeScreen from "@/components/app/screens/compose-screen"
 import NotificationsScreen from "@/components/app/screens/notifications-screen"
-import ProfileScreen from "@/components/app/screens/profile-screen"
+import ProfileScreen, {
+  ProfileActionButton,
+  ProfileBanner,
+  ProfileMetaChip,
+  ProfileStatItem,
+  PROFILE_AVATAR_SIZE,
+  PROFILE_HERO_OVERLAP,
+} from "@/components/app/screens/profile-screen"
 import SettingsScreen from "@/components/app/screens/settings-screen"
+import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp"
 import { useCompose } from "@/hooks/use-compose"
 import { useDebouncedValue } from "@/hooks/use-debounced-value"
 import { useFeed } from "@/hooks/use-feed"
@@ -43,12 +51,9 @@ import { trackPostEvent } from "@/lib/events/track"
 import { extractPostEmbeds } from "@/lib/post-embeds"
 import { consumeCompletedHashtags, extractHashtags, normalizeTag, toDisplayTag } from "@/lib/tags"
 import { signIn } from "next-auth/react"
-import { sanitizeRenderableMediaUrl } from "@/lib/media-url"
 
 const FOR_YOU_FEED_KEY = "/api/posts?tab=for-you"
 const FOLLOWING_FEED_KEY = "/api/posts?tab=following"
-const PROFILE_AVATAR_SIZE = 84
-const PROFILE_AVATAR_LIFT = -36
 const PROFILE_EDITOR_AVATAR_LIFT = -30
 
 const fetcher = async (url: string) => {
@@ -117,12 +122,16 @@ function AppEntrySplash({ t }: { t: Translator }) {
         style={{
           position: "relative",
           zIndex: 1,
-          width: 188,
+          display: "inline-flex",
+          alignItems: "center",
+          justifyContent: "center",
+          width: "fit-content",
           height: 48,
+          paddingLeft: 22,
         }}
       >
         <motion.span
-          initial={{ opacity: 0, scale: 0.72, x: 67, y: -3, rotate: -12 }}
+          initial={{ opacity: 0, scale: 0.72, x: 92, y: -3, rotate: -12 }}
           animate={{ opacity: 1, scale: 1, x: 0, y: -3, rotate: 0 }}
           transition={{
             opacity: { duration: 0.24, ease: "easeOut" },
@@ -132,10 +141,10 @@ function AppEntrySplash({ t }: { t: Translator }) {
           }}
           style={{
             position: "absolute",
-            left: 18,
+            left: 0,
             top: "50%",
             transform: "translateY(-50%)",
-            fontSize: "40px",
+            fontSize: "38px",
             fontWeight: 900,
             color: "var(--ui-primary)",
             letterSpacing: "-4px",
@@ -150,10 +159,7 @@ function AppEntrySplash({ t }: { t: Translator }) {
           animate={{ opacity: 1, x: 0, y: -1, filter: "blur(0px)" }}
           transition={{ delay: 0.48, duration: 0.48, ease: [0.22, 1, 0.36, 1] }}
           style={{
-            position: "absolute",
-            left: 46,
-            top: "50%",
-            transform: "translateY(-50%)",
+            position: "relative",
             fontSize: "28px",
             fontWeight: 800,
             letterSpacing: "-1.2px",
@@ -175,128 +181,6 @@ function formatCompactCount(value: number) {
 }
 
 const APP_SHELL_BOTTOM_OFFSET = "calc(96px + env(safe-area-inset-bottom))"
-
-function ProfileBanner({ url }: { url?: string | null }) {
-  const safeUrl = sanitizeRenderableMediaUrl(url)
-
-  if (safeUrl) {
-    return (
-      <img
-        src={safeUrl}
-        alt=""
-        style={{
-          width: "100%",
-          height: "100px",
-          objectFit: "cover",
-          display: "block",
-        }}
-      />
-    )
-  }
-
-  return (
-    <div style={{
-      height: "100px",
-      background: "linear-gradient(135deg, var(--ui-primary-tint) 0%, var(--ui-accent-tint) 100%)",
-    }} />
-  )
-}
-
-function ProfileStatItem({
-  value,
-  label,
-  onClick,
-}: {
-  value: number
-  label: string
-  onClick?: () => void
-}) {
-  if (onClick) {
-    return (
-      <button
-        type="button"
-        onClick={onClick}
-        style={{
-          display: "inline-flex",
-          alignItems: "baseline",
-          gap: "5px",
-          fontFamily: "var(--font-sans)",
-          fontSize: "15px",
-          lineHeight: 1.05,
-          letterSpacing: "-0.035em",
-          color: "var(--ui-muted)",
-          whiteSpace: "nowrap",
-          border: "none",
-          background: "transparent",
-          padding: 0,
-          cursor: "pointer",
-        }}
-      >
-        <strong
-          style={{
-            fontFamily: "inherit",
-            color: "var(--ui-text)",
-            fontSize: "16px",
-            fontWeight: 760,
-            lineHeight: 1.05,
-            letterSpacing: "-0.035em",
-          }}
-        >
-          {value}
-        </strong>
-        <span
-          style={{
-            fontFamily: "inherit",
-            fontSize: "15px",
-            fontWeight: 650,
-            letterSpacing: "-0.03em",
-          }}
-        >
-          {label}
-        </span>
-      </button>
-    )
-  }
-
-  return (
-    <span
-      style={{
-        display: "inline-flex",
-        alignItems: "baseline",
-        gap: "5px",
-        fontFamily: "var(--font-sans)",
-        fontSize: "15px",
-        lineHeight: 1.05,
-        letterSpacing: "-0.035em",
-        color: "var(--ui-muted)",
-        whiteSpace: "nowrap",
-      }}
-    >
-      <strong
-        style={{
-          fontFamily: "inherit",
-          color: "var(--ui-text)",
-          fontSize: "16px",
-          fontWeight: 760,
-          lineHeight: 1.05,
-          letterSpacing: "-0.035em",
-        }}
-      >
-        {value}
-      </strong>
-      <span
-        style={{
-          fontFamily: "inherit",
-          fontSize: "15px",
-          fontWeight: 650,
-          letterSpacing: "-0.03em",
-        }}
-      >
-        {label}
-      </span>
-    </span>
-  )
-}
 
 function FullPostRepostMenu({
   post,
@@ -806,20 +690,18 @@ function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
             Industry
           </span>
         </div>
-        <p style={{ textAlign: "center", color: "var(--ui-muted)", fontSize: "14px", marginBottom: "20px" }}>
-          {step === "verify"
-            ? t("verifyEmailSubtitle")
-            : mode === "login"
-              ? t("welcomeBack")
-              : t("createAccount")}
-        </p>
+        {step !== "verify" && (
+          <p style={{ textAlign: "center", color: "var(--ui-muted)", fontSize: "14px", marginBottom: "20px" }}>
+            {mode === "login" ? t("welcomeBack") : t("createAccount")}
+          </p>
+        )}
 
         <form
           onSubmit={(e) => {
             e.preventDefault()
             void handleSubmit()
           }}
-          style={{ display: "flex", flexDirection: "column", gap: "12px" }}
+          style={{ display: "flex", flexDirection: "column", gap: step === "verify" ? "14px" : "12px" }}
         >
           {step === "auth" && mode === "login" && socialProviders.google && (
             <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginBottom: "2px" }}>
@@ -956,33 +838,44 @@ function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
             <>
               <div
                 style={{
-                  padding: "12px 14px",
-                  borderRadius: "12px",
-                  background: "var(--ui-surface-2)",
-                  border: "1px solid var(--ui-border)",
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: "6px",
                   color: "var(--ui-muted)",
                   fontSize: "14px",
                   textAlign: "center",
                 }}
               >
-                {t("verifyEmailSentTo", { email: verificationMaskedEmail || verificationEmail })}
+                <span>{t("verifyEmailSubtitle")}</span>
+                <strong
+                  style={{
+                    color: "var(--ui-text)",
+                    fontSize: "15px",
+                    fontWeight: 700,
+                    letterSpacing: "-0.02em",
+                  }}
+                >
+                  {verificationMaskedEmail || verificationEmail}
+                </strong>
               </div>
-              <input
-                type="text"
+              <InputOTP
+                value={verificationCode}
+                onChange={(value) => setVerificationCode(value.replace(/\D/g, "").slice(0, 6))}
+                maxLength={6}
                 inputMode="numeric"
                 autoComplete="one-time-code"
-                maxLength={6}
-                placeholder={t("verificationCode")}
-                value={verificationCode}
-                onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                onKeyDown={(e) => e.key === "Enter" && handleSubmit()}
-                style={{
-                  width: "100%", padding: "14px 16px", borderRadius: "12px",
-                  border: "1px solid var(--ui-border-stronger)", background: "var(--ui-surface-2)",
-                  color: "var(--ui-text)", fontSize: "20px", letterSpacing: "6px", textAlign: "center",
-                  fontFamily: "var(--font-sans)", outline: "none", boxSizing: "border-box",
-                }}
-              />
+                containerClassName="justify-center gap-2.5"
+              >
+                <InputOTPGroup className="gap-2.5">
+                  {Array.from({ length: 6 }, (_, index) => (
+                    <InputOTPSlot
+                      key={index}
+                      index={index}
+                      className="!h-[54px] !w-[46px] !rounded-2xl !border !border-[color:var(--ui-border-stronger)] !bg-[color:var(--ui-panel)] !text-[18px] !font-semibold !text-[color:var(--ui-text)] !shadow-none first:!rounded-2xl last:!rounded-2xl data-[active=true]:!border-[color:var(--ui-primary)] data-[active=true]:!ring-0"
+                    />
+                  ))}
+                </InputOTPGroup>
+              </InputOTP>
             </>
           )}
           {info && (
@@ -1875,6 +1768,11 @@ function UserProfileModal({
   if (!user) return null
 
   const joined = new Date(user.created_at).toLocaleDateString(dateLocale, { month: "long", year: "numeric" })
+  const metaChips = [
+    ...(user.location ? [user.location] : []),
+    `${t("joined")} ${joined}`,
+  ]
+  const isRussianLocale = dateLocale.startsWith("ru")
 
   return (
     <div
@@ -1915,77 +1813,212 @@ function UserProfileModal({
         <ProfileBanner url={user.banner_url} />
 
         {/* Profile info */}
-        <div style={{ padding: "0 20px 16px" }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-end", marginTop: `${PROFILE_AVATAR_LIFT}px`, marginBottom: "12px" }}>
-            <UserAvatar
-              src={user.avatar_url}
-              initials={user.avatar_initials}
-              color={user.avatar_color}
-              size={PROFILE_AVATAR_SIZE}
-              alt={user.display_name}
-              style={{ border: "3px solid var(--ui-bg)" }}
-            />
-            {!isOwnProfile && (
-              <button
-                onClick={handleFollow}
+        <div style={{ padding: "0 16px 18px" }}>
+          <div
+            style={{
+              position: "relative",
+              marginTop: `${PROFILE_HERO_OVERLAP}px`,
+            }}
+          >
+            <div
+              style={{
+                display: "flex",
+                alignItems: "flex-end",
+                justifyContent: "space-between",
+                gap: "12px",
+                marginBottom: "14px",
+              }}
+            >
+              <div
                 style={{
-                  padding: "7px 16px", borderRadius: "100px",
-                  border: user.follow_status === "accepted" || user.follow_status === "pending" ? "1px solid var(--ui-border-strongest)" : "none",
-                  background: user.follow_status === "accepted" || user.follow_status === "pending" ? "transparent" : "var(--ui-primary)",
-                  color: "var(--ui-text)",
-                  fontFamily: "var(--font-sans)", fontSize: "13px", fontWeight: 700,
-                  cursor: "pointer",
+                  position: "relative",
+                  flexShrink: 0,
+                  padding: "6px",
+                  borderRadius: "999px",
+                  background: "linear-gradient(135deg, var(--ui-primary-tint) 0%, var(--ui-accent-tint) 100%)",
+                  boxShadow: "0 16px 34px -24px var(--ui-primary-shadow)",
                 }}
               >
-                {user.follow_status === "pending" ? t("requested") : user.is_following ? t("following") : t("follow")}
-              </button>
-            )}
-          </div>
-          <div
-            data-ru-font="display"
-            style={{ fontFamily: "var(--font-sans)", fontSize: "19px", fontWeight: 800, letterSpacing: "-0.4px" }}
-          >
-            {user.display_name}
-          </div>
-          <div style={{ fontSize: "13px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)", margin: "2px 0 8px" }}>
-            @{user.username}
-          </div>
-          {user.bio && <div style={{ fontSize: "14px", lineHeight: 1.55, marginBottom: "10px" }}>{user.bio}</div>}
-          <div style={{ display: "flex", gap: "14px", flexWrap: "wrap", fontSize: "12px", color: "var(--ui-muted)", marginBottom: "12px" }}>
-            {user.location && <span>{user.location}</span>}
-            <span>{t("joined")} {joined}</span>
-          </div>
-          <div style={{ display: "flex", gap: "18px", flexWrap: "wrap", marginTop: "2px" }}>
-            <ProfileStatItem
-              value={Number(user.following_count)}
-              label={t("following")}
-              onClick={onOpenFollowing}
-            />
-            <ProfileStatItem
-              value={Number(user.followers_count)}
-              label={t("followers")}
-              onClick={onOpenFollowers}
-            />
-            <ProfileStatItem value={Number(user.posts_count)} label={t("posts")} />
+                <UserAvatar
+                  src={user.avatar_url}
+                  initials={user.avatar_initials}
+                  color={user.avatar_color}
+                  size={PROFILE_AVATAR_SIZE}
+                  alt={user.display_name}
+                  style={{
+                    border: "3px solid var(--ui-bg)",
+                    boxShadow: "0 16px 34px -24px var(--ui-shadow)",
+                  }}
+                />
+              </div>
+              {!isOwnProfile && (
+                <ProfileActionButton
+                  onClick={handleFollow}
+                  tone={user.follow_status === "accepted" || user.follow_status === "pending" ? "ghost" : "primary"}
+                >
+                  {user.follow_status === "pending" ? t("requested") : user.is_following ? t("following") : t("follow")}
+                </ProfileActionButton>
+              )}
+            </div>
+            <div>
+              <div
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  padding: "7px 12px",
+                  borderRadius: "999px",
+                  border: "1px solid var(--ui-border)",
+                  background: "var(--ui-surface)",
+                  color: "var(--ui-text-strong)",
+                  fontFamily: "var(--font-mono)",
+                  fontSize: "12px",
+                  fontWeight: 500,
+                  marginBottom: "12px",
+                }}
+              >
+                @{user.username}
+              </div>
+              <div
+                data-ru-font="display"
+                style={{
+                  fontFamily: "var(--font-sans)",
+                  fontSize: "24px",
+                  fontWeight: 800,
+                  letterSpacing: "-0.05em",
+                  lineHeight: 1.05,
+                  marginBottom: user.bio ? "10px" : "12px",
+                }}
+              >
+                {user.display_name}
+              </div>
+              {user.bio && (
+                <div
+                  style={{
+                    fontSize: "14px",
+                    lineHeight: 1.6,
+                    color: "var(--ui-text-strong)",
+                    maxWidth: "36ch",
+                    marginBottom: "14px",
+                  }}
+                >
+                  {user.bio}
+                </div>
+              )}
+              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "16px" }}>
+                {metaChips.map((chip) => (
+                  <ProfileMetaChip key={chip} label={chip} />
+                ))}
+              </div>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+                  gap: "0",
+                  padding: "12px 0 14px",
+                  borderTop: "1px solid var(--ui-border)",
+                  borderBottom: "1px solid var(--ui-border)",
+                }}
+              >
+                <ProfileStatItem
+                  value={Number(user.following_count)}
+                  label={t("following")}
+                  onClick={onOpenFollowing}
+                />
+                <ProfileStatItem
+                  value={Number(user.followers_count)}
+                  label={t("followers")}
+                  onClick={onOpenFollowers}
+                  borderLeft
+                />
+                <ProfileStatItem value={Number(user.posts_count)} label={t("posts")} borderLeft />
+              </div>
+            </div>
           </div>
         </div>
 
         {/* Tabs & Posts */}
-        <div style={{ borderBottom: "1px solid var(--ui-border)", display: "flex" }}>
-          <div style={{
-            flex: 1, padding: "14px", textAlign: "center",
-            fontSize: "14px", fontWeight: 700, color: "var(--ui-text)",
-            position: "relative",
-          }}>
-            {t("posts")}
-            <div style={{ position: "absolute", bottom: "-1px", left: "50%", transform: "translateX(-50%)", width: "40px", height: "2px", borderRadius: "2px", background: "var(--ui-primary)" }} />
+        <div style={{ padding: "0 16px 16px" }}>
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "1fr",
+              gap: "8px",
+              padding: "6px",
+              borderRadius: "22px",
+              border: "1px solid var(--ui-border)",
+              background: "var(--ui-surface)",
+            }}
+          >
+            <div
+              style={{
+                minHeight: 44,
+                borderRadius: "16px",
+                border: "1px solid var(--ui-border-stronger)",
+                background: "var(--ui-panel)",
+                color: "var(--ui-text)",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "center",
+                fontFamily: "var(--font-sans)",
+                fontSize: "14px",
+                fontWeight: 700,
+                letterSpacing: "-0.02em",
+                boxShadow: "0 14px 24px -22px var(--ui-shadow)",
+              }}
+            >
+              {t("posts")}
+            </div>
           </div>
         </div>
 
         <div style={{ paddingBottom: "80px" }}>
           {posts.length === 0 ? (
-            <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
-              {t("noPostsYet")}
+            <div style={{ padding: "20px 16px 68px" }}>
+              <div
+                style={{
+                  borderRadius: "24px",
+                  border: "1px solid var(--ui-border)",
+                  background: "linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.02) 100%)",
+                  boxShadow: "0 28px 60px -44px var(--ui-shadow)",
+                  padding: "28px 22px",
+                }}
+              >
+                <div
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    padding: "7px 11px",
+                    borderRadius: "999px",
+                    background: "var(--ui-surface)",
+                    color: "var(--ui-text-strong)",
+                    fontFamily: "var(--font-mono)",
+                    fontSize: "11px",
+                    fontWeight: 500,
+                    marginBottom: "14px",
+                  }}
+                >
+                  @{user.username}
+                </div>
+                <div
+                  data-ru-font="display"
+                  style={{
+                    fontFamily: "var(--font-sans)",
+                    fontSize: "20px",
+                    fontWeight: 800,
+                    lineHeight: 1.1,
+                    letterSpacing: "-0.04em",
+                    color: "var(--ui-text)",
+                    marginBottom: "8px",
+                  }}
+                >
+                  {t("noPostsYet")}
+                </div>
+                <div style={{ color: "var(--ui-muted)", fontSize: "13px", lineHeight: 1.5, maxWidth: "30ch" }}>
+                  {isRussianLocale
+                    ? "Когда здесь появятся посты, они соберутся в этой ленте."
+                    : "When posts appear, they will collect here in this feed."}
+                </div>
+              </div>
             </div>
           ) : (
             posts.map((post) => (
@@ -3057,7 +3090,13 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     }
   }, [currentUser, mutateForYouFeed])
 
-  const { data: likedData } = useSWR(
+  const {
+    data: likedData,
+    error: likedError,
+    isLoading: isLikedLoading,
+    isValidating: isLikedValidating,
+    mutate: mutateLikedPosts,
+  } = useSWR(
     authed && page === "likes" ? "/api/posts/liked" : null,
     fetcher
   )
@@ -3084,6 +3123,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     () => filterHiddenPosts(likedData?.posts || []),
     [filterHiddenPosts, likedData?.posts],
   )
+  const isLikedPageLoading = page === "likes" && (isLikedLoading || (isLikedValidating && likedData === undefined))
   const bookmarkedPosts: Post[] = useMemo(
     () => filterHiddenPosts(bookmarkedData?.posts || []),
     [bookmarkedData?.posts, filterHiddenPosts],
@@ -4445,7 +4485,34 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
                 </div>
               </div>
               <div>
-                {likedPosts.length === 0 ? (
+                {likedError ? (
+                  <div style={{ padding: "52px 20px", textAlign: "center", color: "var(--ui-muted-2)" }}>
+                    <div style={{ fontSize: "15px", marginBottom: "12px" }}>
+                      {t("likesLoadFailed")}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void mutateLikedPosts()}
+                      style={{
+                        border: "1px solid var(--ui-border-stronger)",
+                        background: "var(--ui-surface)",
+                        color: "var(--ui-text)",
+                        borderRadius: "999px",
+                        padding: "9px 14px",
+                        fontFamily: "var(--font-sans)",
+                        fontSize: "13px",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                      }}
+                    >
+                      {t("tryAgain")}
+                    </button>
+                  </div>
+                ) : isLikedPageLoading ? (
+                  <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
+                    {t("loading")}
+                  </div>
+                ) : likedPosts.length === 0 ? (
                   <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
                     {t("noLikesYet")}
                   </div>

@@ -1,6 +1,7 @@
 import { after, NextRequest, NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
+import { createNotification, deleteLikeNotification } from '@/lib/notifications'
 import { getRateLimitPolicies } from '@/lib/server/cache/config'
 import { enqueueBackgroundJob } from '@/lib/server/jobs/queue'
 import { processImmediateBackgroundJobsSafely } from '@/lib/server/jobs/processor'
@@ -62,6 +63,30 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     const liked = Boolean(rows[0]?.liked)
     const postOwnerId = rows[0]?.post_owner_id as string | null
+
+    if (postOwnerId && postOwnerId !== session.userId) {
+      try {
+        await withDbRetry(async (db) => {
+          if (liked) {
+            await createNotification(db, {
+              recipientUserId: postOwnerId,
+              actorUserId: session.userId,
+              type: 'like',
+              postId,
+            })
+            return
+          }
+
+          await deleteLikeNotification(db, {
+            recipientUserId: postOwnerId,
+            actorUserId: session.userId,
+            postId,
+          })
+        })
+      } catch (notificationError) {
+        console.error('Like notification error:', notificationError)
+      }
+    }
 
     try {
       await enqueueBackgroundJob('post_like_side_effects', {

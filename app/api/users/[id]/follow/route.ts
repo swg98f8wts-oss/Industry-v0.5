@@ -1,6 +1,7 @@
 import { after, NextRequest, NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
+import { createNotification, deleteFollowNotification } from '@/lib/notifications'
 import { enqueueBackgroundJob } from '@/lib/server/jobs/queue'
 import { processImmediateBackgroundJobsSafely } from '@/lib/server/jobs/processor'
 
@@ -62,6 +63,26 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const pending = followStatus === 'pending'
 
     if (followStatus === 'accepted' || followStatus === 'none') {
+      try {
+        await withDbRetry(async (db) => {
+          if (following) {
+            await createNotification(db, {
+              recipientUserId: targetUserId,
+              actorUserId: session.userId,
+              type: 'follow',
+            })
+            return
+          }
+
+          await deleteFollowNotification(db, {
+            recipientUserId: targetUserId,
+            actorUserId: session.userId,
+          })
+        })
+      } catch (notificationError) {
+        console.error('Follow notification error:', notificationError)
+      }
+
       try {
         await enqueueBackgroundJob('follow_side_effects', {
           actorUserId: session.userId,

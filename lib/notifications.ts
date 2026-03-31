@@ -85,7 +85,7 @@ async function canReceiveNotification(db: Db, recipientUserId: string, actorUser
   }
 
   const rows = await db`
-    SELECT COALESCE(ns.mode, 'all') as mode,
+    SELECT COALESCE(ns.mode, 'enabled') as mode,
            EXISTS (
              SELECT 1
              FROM notification_watchlist nw
@@ -235,7 +235,7 @@ export async function createMentionNotifications(
 
   const rows = await db<{ id: string; mode: string; enabled: boolean; follows_actor: boolean }[]>`
     SELECT u.id,
-           COALESCE(ns.mode, 'all') as mode,
+           COALESCE(ns.mode, 'enabled') as mode,
            EXISTS (
              SELECT 1
              FROM notification_watchlist nw

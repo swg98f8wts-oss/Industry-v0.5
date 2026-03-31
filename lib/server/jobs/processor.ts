@@ -1,5 +1,5 @@
 import { withDbRetry } from '@/lib/server/db'
-import { createMentionNotifications, createNotification, deleteFollowNotification, deleteLikeNotification } from '@/lib/notifications'
+import { createMentionNotifications } from '@/lib/notifications'
 import {
   invalidateFeedCachesForUserAndFollowers,
   invalidateFeedCachesForUsers,
@@ -22,26 +22,6 @@ import { isCacheDegraded } from '@/lib/server/cache/service'
 import { incrementCounter, observeAsync } from '@/lib/server/observability/store'
 
 async function handlePostLikeSideEffects(payload: BackgroundJobPayloadMap['post_like_side_effects']) {
-  if (payload.postOwnerId) {
-    await withDbRetry(async (db) => {
-      if (payload.liked) {
-        await createNotification(db, {
-          recipientUserId: payload.postOwnerId as string,
-          actorUserId: payload.actorUserId,
-          type: 'like',
-          postId: payload.postId,
-        })
-        return
-      }
-
-      await deleteLikeNotification(db, {
-        recipientUserId: payload.postOwnerId as string,
-        actorUserId: payload.actorUserId,
-        postId: payload.postId,
-      })
-    })
-  }
-
   await invalidateFeedCachesForUsers([payload.actorUserId, payload.postOwnerId])
   await invalidateGuestForYouFeedCaches()
   if (payload.postOwnerId) {
@@ -57,20 +37,6 @@ async function handlePostLikeSideEffects(payload: BackgroundJobPayloadMap['post_
 async function handleCommentCreateSideEffects(
   payload: BackgroundJobPayloadMap['comment_create_side_effects'],
 ) {
-  const postOwnerId = payload.postOwnerId
-
-  if (postOwnerId) {
-    await withDbRetry((db) =>
-      createNotification(db, {
-        recipientUserId: postOwnerId,
-        actorUserId: payload.actorUserId,
-        type: 'comment',
-        postId: payload.postId,
-        commentId: payload.commentId,
-      }),
-    )
-  }
-
   if (payload.content.trim().length > 0) {
     await withDbRetry((db) =>
       createMentionNotifications(db, {
@@ -110,22 +76,6 @@ async function handleCommentDeleteSideEffects(
 }
 
 async function handleFollowSideEffects(payload: BackgroundJobPayloadMap['follow_side_effects']) {
-  await withDbRetry(async (db) => {
-    if (payload.following) {
-      await createNotification(db, {
-        recipientUserId: payload.targetUserId,
-        actorUserId: payload.actorUserId,
-        type: 'follow',
-      })
-      return
-    }
-
-    await deleteFollowNotification(db, {
-      recipientUserId: payload.targetUserId,
-      actorUserId: payload.actorUserId,
-    })
-  })
-
   await invalidateFeedCachesForUsers([payload.actorUserId, payload.targetUserId])
   await invalidateUserProfileCaches({ userIds: [payload.actorUserId, payload.targetUserId] })
   await refreshForYouCandidateSets([payload.actorUserId, payload.targetUserId])

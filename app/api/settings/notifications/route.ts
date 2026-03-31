@@ -12,7 +12,7 @@ type Db = Parameters<Parameters<typeof withDbRetry>[0]>[0]
 async function readNotificationSettingsPayload(db: Db, userId: string) {
   const [settingsRows, accountsRows] = await Promise.all([
     db`
-      SELECT mode
+      SELECT COALESCE(mode, 'enabled') as mode
       FROM notification_settings
       WHERE user_id = ${userId}
     `,
@@ -30,7 +30,7 @@ async function readNotificationSettingsPayload(db: Db, userId: string) {
   ])
 
   return {
-    mode: (settingsRows[0]?.mode as string | undefined) || 'all',
+    mode: (settingsRows[0]?.mode as string | undefined) || 'enabled',
     accounts: accountsRows.map((account) => ({
       ...account,
       enabled: toBool(account.enabled),

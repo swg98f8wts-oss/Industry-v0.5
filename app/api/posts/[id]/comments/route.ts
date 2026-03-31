@@ -1,6 +1,7 @@
 import { after, NextRequest, NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
+import { createNotification } from '@/lib/notifications'
 import { toBool, toInt } from '@/lib/normalize'
 import { getRateLimitPolicies } from '@/lib/server/cache/config'
 import { enqueueBackgroundJob } from '@/lib/server/jobs/queue'
@@ -182,6 +183,22 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     const postOwnerId = insertedComment.post_owner_id as string | null
     const commentId = insertedComment.id as string
+
+    if (postOwnerId && postOwnerId !== session.userId) {
+      try {
+        await withDbRetry((db) =>
+          createNotification(db, {
+            recipientUserId: postOwnerId,
+            actorUserId: session.userId,
+            type: 'comment',
+            postId,
+            commentId,
+          }),
+        )
+      } catch (notificationError) {
+        console.error('Comment notification error:', notificationError)
+      }
+    }
 
     try {
       await enqueueBackgroundJob('comment_create_side_effects', {

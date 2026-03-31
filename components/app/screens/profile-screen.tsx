@@ -30,11 +30,11 @@ type ProfileActionButtonProps = {
   title?: string
 }
 
-const PROFILE_AVATAR_SIZE = 84
-const PROFILE_BANNER_HEIGHT = 132
-const PROFILE_HERO_OVERLAP = -42
+export const PROFILE_AVATAR_SIZE = 84
+export const PROFILE_BANNER_HEIGHT = 132
+export const PROFILE_HERO_OVERLAP = -42
 
-function ProfileBanner({ url }: ProfileBannerProps) {
+export function ProfileBanner({ url }: ProfileBannerProps) {
   const safeUrl = sanitizeRenderableMediaUrl(url)
 
   if (safeUrl) {
@@ -85,7 +85,7 @@ function ProfileBanner({ url }: ProfileBannerProps) {
   )
 }
 
-function ProfileStatItem({ value, label, onClick, borderLeft = false }: ProfileStatItemProps) {
+export function ProfileStatItem({ value, label, onClick, borderLeft = false }: ProfileStatItemProps) {
   const sharedStyle = {
     width: "100%",
     minWidth: 0,
@@ -145,51 +145,10 @@ function ProfileStatItem({ value, label, onClick, borderLeft = false }: ProfileS
     )
   }
 
-  return (
-    <div
-      style={{
-        ...sharedStyle,
-      }}
-    >
-      {content}
-    </div>
-  )
+  return <div style={sharedStyle}>{content}</div>
 }
 
-function NotificationBadge({ count }: { count: number }) {
-  if (count <= 0) return null
-
-  return (
-    <span
-      style={{
-        position: "absolute",
-        top: "-5px",
-        right: "-5px",
-        minWidth: "18px",
-        height: "18px",
-        padding: "0 5px",
-        borderRadius: "999px",
-        background: "#ff3b30",
-        color: "#fff",
-        fontSize: "10px",
-        fontWeight: 800,
-        lineHeight: 1,
-        textAlign: "center",
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
-        boxShadow: "0 4px 12px rgba(255, 59, 48, 0.32)",
-        border: "2px solid var(--ui-bg)",
-        pointerEvents: "none",
-        zIndex: 2,
-      }}
-    >
-      {count > 99 ? "99+" : String(count)}
-    </span>
-  )
-}
-
-function ProfileMetaChip({ label }: { label: string }) {
+export function ProfileMetaChip({ label }: { label: string }) {
   return (
     <span
       style={{
@@ -199,7 +158,7 @@ function ProfileMetaChip({ label }: { label: string }) {
         padding: "8px 12px",
         borderRadius: "999px",
         border: "1px solid var(--ui-border)",
-        background: "rgba(255, 255, 255, 0.04)",
+        background: "var(--ui-surface)",
         color: "var(--ui-text-strong)",
         fontFamily: "var(--font-sans)",
         fontSize: "12px",
@@ -213,7 +172,7 @@ function ProfileMetaChip({ label }: { label: string }) {
   )
 }
 
-function ProfileActionButton({
+export function ProfileActionButton({
   children,
   onClick,
   tone = "ghost",
@@ -275,6 +234,39 @@ function ProfileActionButton({
     >
       {children}
     </button>
+  )
+}
+
+function NotificationBadge({ count }: { count: number }) {
+  if (count <= 0) return null
+
+  return (
+    <span
+      style={{
+        position: "absolute",
+        top: "-5px",
+        right: "-5px",
+        minWidth: "18px",
+        height: "18px",
+        padding: "0 5px",
+        borderRadius: "999px",
+        background: "#ff3b30",
+        color: "#fff",
+        fontSize: "10px",
+        fontWeight: 800,
+        lineHeight: 1,
+        textAlign: "center",
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        boxShadow: "0 4px 12px rgba(255, 59, 48, 0.32)",
+        border: "2px solid var(--ui-bg)",
+        pointerEvents: "none",
+        zIndex: 2,
+      }}
+    >
+      {count > 99 ? "99+" : String(count)}
+    </span>
   )
 }
 
@@ -351,20 +343,28 @@ export default function ProfileScreen({
 
   return (
     <>
-      <div style={{
-        position: "sticky",
-        top: 0,
-        zIndex: 100,
-        background: "var(--ui-bg-glass)",
-        backdropFilter: "blur(18px)",
-        borderBottom: "1px solid var(--ui-border)",
-        padding: "0 20px",
-      }}
+      <div
+        style={{
+          position: "sticky",
+          top: 0,
+          zIndex: 100,
+          background: "var(--ui-bg-glass)",
+          backdropFilter: "blur(18px)",
+          borderBottom: "1px solid var(--ui-border)",
+          padding: "0 20px",
+        }}
       >
         <div style={{ display: "flex", alignItems: "center", gap: "12px", padding: "14px 0" }}>
           <div
             data-ru-font="display"
-            style={{ flex: 1, fontFamily: "var(--font-sans)", fontSize: "17px", fontWeight: 800, letterSpacing: "-0.5px", textAlign: "center" }}
+            style={{
+              flex: 1,
+              fontFamily: "var(--font-sans)",
+              fontSize: "17px",
+              fontWeight: 800,
+              letterSpacing: "-0.5px",
+              textAlign: "center",
+            }}
           >
             {t("profile")}
           </div>
@@ -443,7 +443,7 @@ export default function ProfileScreen({
                   padding: "7px 12px",
                   borderRadius: "999px",
                   border: "1px solid var(--ui-border)",
-                  background: "rgba(255, 255, 255, 0.03)",
+                  background: "var(--ui-surface)",
                   color: "var(--ui-text-strong)",
                   fontFamily: "var(--font-mono)",
                   fontSize: "12px",

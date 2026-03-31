@@ -192,7 +192,7 @@ export function useNotifications({
     }
   }, [mutateNotificationSettings, notificationSettingsData, savingNotificationMode])
 
-  const notificationMode = notificationSettingsData?.mode || "all"
+  const notificationMode = notificationSettingsData?.mode || "enabled"
 
   const toggleNotificationAccount = useCallback(async (targetUserId: string, enabled: boolean) => {
     if (!notificationSettingsData || pendingNotificationAccounts[targetUserId]) return

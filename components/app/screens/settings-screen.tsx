@@ -11,6 +11,99 @@ type PrivacySettings = {
   allowMessages: boolean
 }
 
+function SettingsToggleControl({
+  checked,
+  disabled = false,
+  label,
+  onClick,
+}: {
+  checked: boolean
+  disabled?: boolean
+  label: string
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={checked}
+      disabled={disabled}
+      onClick={onClick}
+      style={{
+        width: 48,
+        minWidth: 48,
+        height: 28,
+        borderRadius: "999px",
+        border: "1px solid var(--ui-border-strong)",
+        background: checked ? "var(--ui-primary)" : "var(--ui-surface)",
+        padding: 0,
+        position: "relative",
+        cursor: disabled ? "not-allowed" : "pointer",
+        opacity: disabled ? 0.55 : 1,
+        flexShrink: 0,
+        alignSelf: "flex-start",
+        touchAction: "manipulation",
+      }}
+    >
+      <span
+        style={{
+          position: "absolute",
+          top: 2,
+          left: checked ? 24 : 2,
+          width: 22,
+          height: 22,
+          borderRadius: "50%",
+          background: "#fff",
+          boxShadow: "0 2px 6px var(--ui-shadow)",
+          transition: "left 0.2s ease",
+        }}
+      />
+    </button>
+  )
+}
+
+function SettingsToggleRow({
+  title,
+  description,
+  checked,
+  disabled = false,
+  borderBottom = false,
+  onToggle,
+}: {
+  title: string
+  description: string
+  checked: boolean
+  disabled?: boolean
+  borderBottom?: boolean
+  onToggle: () => void
+}) {
+  return (
+    <div
+      style={{
+        display: "grid",
+        gridTemplateColumns: "minmax(0, 1fr) auto",
+        alignItems: "start",
+        gap: "12px",
+        padding: "12px 0",
+        borderBottom: borderBottom ? "1px solid var(--ui-border)" : "none",
+      }}
+    >
+      <div style={{ minWidth: 0 }}>
+        <div style={{ fontSize: "14px", fontWeight: 700, lineHeight: 1.3 }}>{title}</div>
+        <div style={{ fontSize: "12px", color: "var(--ui-muted)", lineHeight: 1.45, marginTop: "4px" }}>
+          {description}
+        </div>
+      </div>
+      <SettingsToggleControl
+        checked={checked}
+        disabled={disabled}
+        label={title}
+        onClick={onToggle}
+      />
+    </div>
+  )
+}
+
 export default function SettingsScreen({
   isRussian,
   settingsTab,
@@ -378,36 +471,12 @@ export default function SettingsScreen({
                             </div>
                           </div>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() => onToggleNotificationAccount(account.id, !account.enabled)}
+                        <SettingsToggleControl
+                          checked={Boolean(account.enabled)}
                           disabled={!notificationSettingsReady || Boolean(pendingNotificationAccounts[account.id]) || savingNotificationMode !== null}
-                          style={{
-                            width: 46,
-                            height: 26,
-                            borderRadius: "999px",
-                            border: "1px solid var(--ui-border-strong)",
-                            background: account.enabled ? "var(--ui-primary)" : "var(--ui-surface)",
-                            padding: 0,
-                            position: "relative",
-                            cursor: !notificationSettingsReady || Boolean(pendingNotificationAccounts[account.id]) || savingNotificationMode !== null ? "not-allowed" : "pointer",
-                            opacity: !notificationSettingsReady || Boolean(pendingNotificationAccounts[account.id]) || savingNotificationMode !== null ? 0.55 : 1,
-                          }}
-                        >
-                          <span
-                            style={{
-                              position: "absolute",
-                              top: 2,
-                              left: account.enabled ? 24 : 2,
-                              width: 20,
-                              height: 20,
-                              borderRadius: "50%",
-                              background: "#fff",
-                              boxShadow: "0 2px 6px var(--ui-shadow)",
-                              transition: "left 0.2s ease",
-                            }}
-                          />
-                        </button>
+                          label={`${account.display_name} notifications`}
+                          onClick={() => onToggleNotificationAccount(account.id, !account.enabled)}
+                        />
                       </div>
                     ))}
                   </div>
@@ -428,91 +497,19 @@ export default function SettingsScreen({
             <div style={{ fontSize: "13px", fontWeight: 800, color: "var(--ui-muted)", marginBottom: "10px", letterSpacing: "0.4px" }}>
               {t("privacy")}
             </div>
-            <div style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: "12px",
-              padding: "10px 0",
-              borderBottom: "1px solid var(--ui-border)",
-            }}
-            >
-              <div>
-                <div style={{ fontSize: "14px", fontWeight: 700 }}>{t("privateAccount")}</div>
-                <div style={{ fontSize: "12px", color: "var(--ui-muted)" }}>{t("privateAccountDesc")}</div>
-              </div>
-              <button
-                type="button"
-                aria-label="Toggle private account"
-                onClick={() => onSetPrivacy((current) => ({ ...current, privateAccount: !current.privateAccount }))}
-                style={{
-                  width: 46,
-                  height: 26,
-                  borderRadius: "999px",
-                  border: "1px solid var(--ui-border-strong)",
-                  background: privacy.privateAccount ? "var(--ui-primary)" : "var(--ui-surface)",
-                  padding: 0,
-                  position: "relative",
-                  cursor: "pointer",
-                }}
-              >
-                <span
-                  style={{
-                    position: "absolute",
-                    top: 2,
-                    left: privacy.privateAccount ? 24 : 2,
-                    width: 20,
-                    height: 20,
-                    borderRadius: "50%",
-                    background: "#fff",
-                    boxShadow: "0 2px 6px var(--ui-shadow)",
-                    transition: "left 0.2s ease",
-                  }}
-                />
-              </button>
-            </div>
-            <div style={{
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: "12px",
-              padding: "10px 0",
-            }}
-            >
-              <div>
-                <div style={{ fontSize: "14px", fontWeight: 700 }}>{t("directMessages")}</div>
-                <div style={{ fontSize: "12px", color: "var(--ui-muted)" }}>{t("directMessagesDesc")}</div>
-              </div>
-              <button
-                type="button"
-                aria-label="Toggle direct messages"
-                onClick={() => onSetPrivacy((current) => ({ ...current, allowMessages: !current.allowMessages }))}
-                style={{
-                  width: 46,
-                  height: 26,
-                  borderRadius: "999px",
-                  border: "1px solid var(--ui-border-strong)",
-                  background: privacy.allowMessages ? "var(--ui-primary)" : "var(--ui-surface)",
-                  padding: 0,
-                  position: "relative",
-                  cursor: "pointer",
-                }}
-              >
-                <span
-                  style={{
-                    position: "absolute",
-                    top: 2,
-                    left: privacy.allowMessages ? 24 : 2,
-                    width: 20,
-                    height: 20,
-                    borderRadius: "50%",
-                    background: "#fff",
-                    boxShadow: "0 2px 6px var(--ui-shadow)",
-                    transition: "left 0.2s ease",
-                  }}
-                />
-              </button>
-            </div>
+            <SettingsToggleRow
+              title={t("privateAccount")}
+              description={t("privateAccountDesc")}
+              checked={privacy.privateAccount}
+              borderBottom
+              onToggle={() => onSetPrivacy((current) => ({ ...current, privateAccount: !current.privateAccount }))}
+            />
+            <SettingsToggleRow
+              title={t("directMessages")}
+              description={t("directMessagesDesc")}
+              checked={privacy.allowMessages}
+              onToggle={() => onSetPrivacy((current) => ({ ...current, allowMessages: !current.allowMessages }))}
+            />
             {privacy.privateAccount && (
               <div style={{ marginTop: "14px", paddingTop: "14px", borderTop: "1px solid var(--ui-border)" }}>
                 <div style={{ fontSize: "13px", fontWeight: 800, color: "var(--ui-muted)", marginBottom: "10px", letterSpacing: "0.4px" }}>
