@@ -46,6 +46,13 @@ export async function POST(request: NextRequest) {
     })
   } catch (error) {
     console.error('Upload error:', error)
+    if (
+      error instanceof Error &&
+      (error.message.includes('STORAGE_') || error.message.includes('Unsupported STORAGE_PROVIDER'))
+    ) {
+      return NextResponse.json({ error: 'Storage is not configured correctly' }, { status: 503 })
+    }
+
     return NextResponse.json({ error: 'Upload failed' }, { status: 500 })
   }
 }
