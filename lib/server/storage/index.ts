@@ -235,19 +235,76 @@ function normalizeEndpoint(endpoint: string) {
   return new URL(`https://${endpoint}`)
 }
 
+function buildBaseUrlFromEndpoint({
+  endpoint,
+  bucket,
+  forcePathStyle,
+}: {
+  endpoint: URL
+  bucket?: string
+  forcePathStyle: boolean
+}) {
+  const normalized = new URL(endpoint.toString())
+
+  if (forcePathStyle) {
+    if (!bucket) {
+      throw new Error('STORAGE_PUBLIC_BUCKET is required when STORAGE_PUBLIC_FORCE_PATH_STYLE=true')
+    }
+
+    normalized.pathname = joinPathSegments(normalized.pathname, bucket)
+    return normalized.toString()
+  }
+
+  if (bucket) {
+    normalized.hostname = `${bucket}.${normalized.hostname}`
+  }
+
+  normalized.pathname = joinPathSegments(normalized.pathname)
+  return normalized.toString()
+}
+
+function resolvePublicBaseUrl({
+  bucket,
+  endpoint,
+  forcePathStyle,
+}: {
+  bucket: string
+  endpoint: URL
+  forcePathStyle: boolean
+}) {
+  const explicitBaseUrl = readFirstEnv(['STORAGE_PUBLIC_BASE_URL'])
+  if (explicitBaseUrl) {
+    return explicitBaseUrl
+  }
+
+  const publicEndpoint = readFirstEnv(['STORAGE_PUBLIC_ENDPOINT'])
+  if (publicEndpoint) {
+    const publicBucket = readFirstEnv(['STORAGE_PUBLIC_BUCKET']) ?? bucket
+    const publicForcePathStyle = readBooleanEnv('STORAGE_PUBLIC_FORCE_PATH_STYLE', forcePathStyle)
+
+    return buildBaseUrlFromEndpoint({
+      endpoint: normalizeEndpoint(publicEndpoint),
+      bucket: publicBucket,
+      forcePathStyle: publicForcePathStyle,
+    })
+  }
+
+  return buildBaseUrlFromEndpoint({
+    endpoint,
+    bucket,
+    forcePathStyle,
+  })
+}
+
 function getS3CompatibleConfig(): S3CompatibleConfig {
   const bucket = requireFirstEnv(
     ['STORAGE_BUCKET', 'S3_BUCKET_NAME'],
     'STORAGE_BUCKET is required when STORAGE_PROVIDER=s3-compatible',
   )
-  const endpoint = requireFirstEnv(
+  const endpoint = normalizeEndpoint(requireFirstEnv(
     ['STORAGE_ENDPOINT', 'S3_ENDPOINT'],
     'STORAGE_ENDPOINT is required when STORAGE_PROVIDER=s3-compatible',
-  )
-  const publicBaseUrl = requireFirstEnv(
-    ['STORAGE_PUBLIC_BASE_URL'],
-    'STORAGE_PUBLIC_BASE_URL is required when STORAGE_PROVIDER=s3-compatible',
-  )
+  ))
   const accessKeyId = requireFirstEnv(
     ['STORAGE_ACCESS_KEY_ID', 'AWS_ACCESS_KEY_ID'],
     'STORAGE_ACCESS_KEY_ID is required when STORAGE_PROVIDER=s3-compatible',
@@ -257,15 +314,21 @@ function getS3CompatibleConfig(): S3CompatibleConfig {
     'STORAGE_SECRET_ACCESS_KEY is required when STORAGE_PROVIDER=s3-compatible',
   )
 
+  const forcePathStyle = readBooleanEnv('STORAGE_FORCE_PATH_STYLE', true)
+
   return {
     bucket,
-    endpoint: normalizeEndpoint(endpoint),
-    publicBaseUrl,
+    endpoint,
+    publicBaseUrl: resolvePublicBaseUrl({
+      bucket,
+      endpoint,
+      forcePathStyle,
+    }),
     accessKeyId,
     secretAccessKey,
     sessionToken: readFirstEnv(['STORAGE_SESSION_TOKEN', 'AWS_SESSION_TOKEN']),
     region: readFirstEnv(['STORAGE_REGION', 'AWS_REGION']) ?? 'auto',
-    forcePathStyle: readBooleanEnv('STORAGE_FORCE_PATH_STYLE', true),
+    forcePathStyle,
   }
 }
 
