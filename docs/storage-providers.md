@@ -31,7 +31,16 @@ STORAGE_FORCE_PATH_STYLE=true
 Notes:
 
 - `STORAGE_ENDPOINT` is the write API endpoint used for signed uploads.
+- `STORAGE_ENDPOINT` must be the root S3 API host only, without the bucket in the path. Good: `https://s3.cloud.ru`. Bad: `https://s3.cloud.ru/my-bucket`.
 - `STORAGE_PUBLIC_BASE_URL` is the public URL prefix used by the app and stored in the database.
+- If the provider uses a different public host than its S3 API host, you can use the structured public envs instead of one hand-built base URL:
+
+```env
+STORAGE_PUBLIC_ENDPOINT=https://public-storage.example.com
+STORAGE_PUBLIC_BUCKET=industry-media
+STORAGE_PUBLIC_FORCE_PATH_STYLE=true
+```
+
 - `STORAGE_FORCE_PATH_STYLE=true` is the safest default across providers. If your provider expects virtual-hosted style, set it to `false`.
 
 ### Provider examples
@@ -85,6 +94,37 @@ STORAGE_ENDPOINT=https://<project-ref>.supabase.co/storage/v1/s3
 STORAGE_ACCESS_KEY_ID=...
 STORAGE_SECRET_ACCESS_KEY=...
 STORAGE_PUBLIC_BASE_URL=https://<project-ref>.supabase.co/storage/v1/object/public/post-media/
+STORAGE_FORCE_PATH_STYLE=true
+```
+
+#### Cloud.ru Object Storage
+
+Path-style public URL with global bucket name:
+
+```env
+STORAGE_PROVIDER=s3-compatible
+STORAGE_BUCKET=industry-media
+STORAGE_REGION=ru-central-1
+STORAGE_ENDPOINT=https://s3.cloud.ru
+STORAGE_ACCESS_KEY_ID=<tenant_id>:<key_id>
+STORAGE_SECRET_ACCESS_KEY=<key_secret>
+STORAGE_PUBLIC_ENDPOINT=https://global.s3.cloud.ru
+STORAGE_PUBLIC_BUCKET=<global_bucket_name>
+STORAGE_PUBLIC_FORCE_PATH_STYLE=true
+STORAGE_FORCE_PATH_STYLE=true
+```
+
+Virtual-hosted public URL with bucket domain name:
+
+```env
+STORAGE_PROVIDER=s3-compatible
+STORAGE_BUCKET=industry-media
+STORAGE_REGION=ru-central-1
+STORAGE_ENDPOINT=https://s3.cloud.ru
+STORAGE_ACCESS_KEY_ID=<tenant_id>:<key_id>
+STORAGE_SECRET_ACCESS_KEY=<key_secret>
+STORAGE_PUBLIC_ENDPOINT=https://<bucket_domain_name>.s3.cloud.ru
+STORAGE_PUBLIC_FORCE_PATH_STYLE=false
 STORAGE_FORCE_PATH_STYLE=true
 ```
 

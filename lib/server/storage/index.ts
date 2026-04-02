@@ -227,12 +227,19 @@ function formatAmzDate(date: Date) {
   return date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')
 }
 
-function normalizeEndpoint(endpoint: string) {
-  if (/^https?:\/\//i.test(endpoint)) {
-    return new URL(endpoint)
+function normalizeEndpoint(endpoint: string, options?: { stripPath?: boolean }) {
+  const normalized = /^https?:\/\//i.test(endpoint)
+    ? new URL(endpoint)
+    : new URL(`https://${endpoint}`)
+
+  normalized.search = ''
+  normalized.hash = ''
+
+  if (options?.stripPath) {
+    normalized.pathname = '/'
   }
 
-  return new URL(`https://${endpoint}`)
+  return normalized
 }
 
 function buildBaseUrlFromEndpoint({
@@ -304,7 +311,7 @@ function getS3CompatibleConfig(): S3CompatibleConfig {
   const endpoint = normalizeEndpoint(requireFirstEnv(
     ['STORAGE_ENDPOINT', 'S3_ENDPOINT'],
     'STORAGE_ENDPOINT is required when STORAGE_PROVIDER=s3-compatible',
-  ))
+  ), { stripPath: true })
   const accessKeyId = requireFirstEnv(
     ['STORAGE_ACCESS_KEY_ID', 'AWS_ACCESS_KEY_ID'],
     'STORAGE_ACCESS_KEY_ID is required when STORAGE_PROVIDER=s3-compatible',
