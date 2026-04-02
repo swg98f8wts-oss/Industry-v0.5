@@ -2152,6 +2152,21 @@ function EditProfileModal({
     }
   }, [pendingCrop])
 
+  useEffect(() => {
+    if (typeof document === "undefined") return
+
+    const previousBodyOverflow = document.body.style.overflow
+    const previousHtmlOverflow = document.documentElement.style.overflow
+
+    document.body.style.overflow = "hidden"
+    document.documentElement.style.overflow = "hidden"
+
+    return () => {
+      document.body.style.overflow = previousBodyOverflow
+      document.documentElement.style.overflow = previousHtmlOverflow
+    }
+  }, [])
+
   const uploadImage = useCallback(async (file: File, scope: "avatars" | "banners") => {
     const formData = new FormData()
     formData.append("file", file)
@@ -2251,7 +2266,9 @@ function EditProfileModal({
         style={{
           position: "fixed", inset: 0, zIndex: 500,
           background: "var(--ui-overlay)", backdropFilter: "blur(6px)",
-          display: "flex", alignItems: "flex-end",
+          display: "flex", alignItems: "stretch", justifyContent: "flex-end",
+          paddingTop: "max(12px, env(safe-area-inset-top))",
+          overscrollBehavior: "contain",
         }}
         onClick={onClose}
       >
@@ -2262,197 +2279,229 @@ function EditProfileModal({
             borderRadius: "24px 24px 0 0",
             border: "1px solid var(--ui-border-strong)",
             borderBottom: "none",
-            padding: "20px 18px",
-            paddingBottom: "max(20px, env(safe-area-inset-bottom))",
+            overflow: "hidden",
+            height: "100%",
+            display: "flex",
+            flexDirection: "column",
+            minHeight: 0,
             animation: "slideUp 0.25s cubic-bezier(0.34,1.2,0.64,1)",
           }}
           onClick={(e) => e.stopPropagation()}
         >
-        <input
-          ref={bannerInputRef}
-          type="file"
-          accept="image/jpeg,image/png,image/gif,image/webp"
-          onChange={(event) => handleImageSelect(event, "banners")}
-          style={{ display: "none" }}
-        />
-        <input
-          ref={avatarInputRef}
-          type="file"
-          accept="image/jpeg,image/png,image/gif,image/webp"
-          onChange={(event) => handleImageSelect(event, "avatars")}
-          style={{ display: "none" }}
-        />
-        <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "20px" }}>
-          <button
-            onClick={onClose}
-            style={{
-              width: 32, height: 32, borderRadius: "50%", border: "none",
-              background: "var(--ui-surface)", color: "var(--ui-text)",
-              fontSize: "18px", cursor: "pointer", display: "flex",
-              alignItems: "center", justifyContent: "center",
-            }}
-          >
-            <XIcon size={16} />
-          </button>
-          <span style={{ flex: 1, textAlign: "center", fontSize: "16px", fontWeight: 800 }}>{t("editProfile")}</span>
-          <button
-            onClick={handleSave}
-            disabled={saving || avatarUploading || bannerUploading || !displayName.trim() || !username.trim()}
-            style={{
-              padding: "7px 18px", borderRadius: "100px", border: "none",
-              background: "var(--ui-primary)", color: "#fff",
-              fontFamily: "var(--font-sans)", fontWeight: 700, fontSize: "14px",
-              cursor: "pointer", opacity: saving || avatarUploading || bannerUploading || !displayName.trim() || !username.trim() ? 0.6 : 1,
-            }}
-          >
-            {t("save")}
-          </button>
-        </div>
-        <div style={{ marginBottom: "18px" }}>
+          <input
+            ref={bannerInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/gif,image/webp"
+            onChange={(event) => handleImageSelect(event, "banners")}
+            style={{ display: "none" }}
+          />
+          <input
+            ref={avatarInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/gif,image/webp"
+            onChange={(event) => handleImageSelect(event, "avatars")}
+            style={{ display: "none" }}
+          />
           <div
             style={{
-              position: "relative",
-              overflow: "visible",
-              borderRadius: "18px",
-              border: "1px solid var(--ui-border)",
-              background: "var(--ui-surface)",
-            }}
-          >
-            <ProfileBanner url={bannerUrl} seed={username || user.username || user.id} />
-          </div>
-          <div style={{ position: "relative", zIndex: 1, padding: "0 14px", marginTop: `${PROFILE_EDITOR_AVATAR_LIFT}px` }}>
-            <UserAvatar
-              src={avatarUrl}
-              initials={user.avatar_initials}
-              color={user.avatar_color}
-              size={PROFILE_AVATAR_SIZE}
-              alt={displayName}
-              style={{
-                border: "3px solid var(--ui-panel)",
-                boxShadow: "0 10px 24px rgba(15, 23, 42, 0.16)",
-              }}
-            />
-          </div>
-          <div
-            style={{
-              display: "grid",
-              gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+              display: "flex",
+              alignItems: "center",
               gap: "10px",
-              marginTop: "12px",
+              padding: "20px 18px 16px",
+              borderBottom: "1px solid var(--ui-border)",
+              background: "var(--ui-panel)",
+              flexShrink: 0,
             }}
           >
             <button
-              type="button"
-              onClick={() => {
-                if (avatarUrl) {
-                  setAvatarUrl(null)
-                  return
-                }
-                avatarInputRef.current?.click()
-              }}
-              disabled={avatarUploading}
+              onClick={onClose}
               style={{
-                padding: "10px 14px",
-                borderRadius: "14px",
-                border: "1px solid var(--ui-border-strongest)",
-                background: "transparent",
-                color: avatarUrl ? "var(--ui-muted)" : "var(--ui-text)",
-                fontFamily: "var(--font-sans)",
-                fontSize: "12px",
-                fontWeight: 700,
-                cursor: "pointer",
-                opacity: avatarUploading ? 0.6 : 1,
+                width: 32, height: 32, borderRadius: "50%", border: "none",
+                background: "var(--ui-surface)", color: "var(--ui-text)",
+                fontSize: "18px", cursor: "pointer", display: "flex",
+                alignItems: "center", justifyContent: "center",
               }}
             >
-              {avatarUploading ? "..." : avatarUrl ? t("removeProfilePhoto") : t("uploadPhoto")}
+              <XIcon size={16} />
             </button>
+            <span style={{ flex: 1, textAlign: "center", fontSize: "16px", fontWeight: 800 }}>{t("editProfile")}</span>
             <button
-              type="button"
-              onClick={() => {
-                if (bannerUrl) {
-                  setBannerUrl(null)
-                  return
-                }
-                bannerInputRef.current?.click()
-              }}
-              disabled={bannerUploading}
+              onClick={handleSave}
+              disabled={saving || avatarUploading || bannerUploading || !displayName.trim() || !username.trim()}
               style={{
-                padding: "10px 14px",
-                borderRadius: "14px",
-                border: "1px solid var(--ui-border-strongest)",
-                background: "transparent",
-                color: bannerUrl ? "var(--ui-muted)" : "var(--ui-text)",
-                fontFamily: "var(--font-sans)",
-                fontSize: "12px",
-                fontWeight: 700,
-                cursor: "pointer",
-                opacity: bannerUploading ? 0.6 : 1,
+                padding: "7px 18px", borderRadius: "100px", border: "none",
+                background: "var(--ui-primary)", color: "#fff",
+                fontFamily: "var(--font-sans)", fontWeight: 700, fontSize: "14px",
+                cursor: "pointer", opacity: saving || avatarUploading || bannerUploading || !displayName.trim() || !username.trim() ? 0.6 : 1,
+                flexShrink: 0,
               }}
             >
-              {bannerUploading ? "..." : bannerUrl ? t("removeBanner") : t("uploadBanner")}
+              {t("save")}
             </button>
           </div>
-        </div>
-        <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-          <div>
-            <label style={{ fontSize: "12px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)", marginBottom: "4px", display: "block" }}>{t("displayName")}</label>
-            <input
-              value={displayName}
-              onChange={(e) => setDisplayName(e.target.value)}
-              style={{
-                width: "100%", padding: "12px 14px", borderRadius: "12px",
-                border: "1px solid var(--ui-border-stronger)", background: "var(--ui-surface-2)",
-                color: "var(--ui-text)", fontSize: "16px", fontFamily: "var(--font-sans)",
-                outline: "none", boxSizing: "border-box",
-              }}
-            />
+          <div
+            style={{
+              flex: 1,
+              minHeight: 0,
+              overflowY: "auto",
+              overscrollBehavior: "contain",
+              WebkitOverflowScrolling: "touch",
+              touchAction: "pan-y",
+              padding: "16px 18px max(20px, env(safe-area-inset-bottom))",
+            }}
+          >
+            <div style={{ marginBottom: "18px" }}>
+              <div
+                style={{
+                  position: "relative",
+                  overflow: "visible",
+                }}
+              >
+                <div
+                  style={{
+                    overflow: "hidden",
+                    borderRadius: "18px",
+                    border: "1px solid var(--ui-border)",
+                    background: "var(--ui-surface)",
+                  }}
+                >
+                  <ProfileBanner url={bannerUrl} seed={username || user.username || user.id} />
+                </div>
+              </div>
+              <div style={{ position: "relative", zIndex: 1, padding: "0 14px", marginTop: `${PROFILE_EDITOR_AVATAR_LIFT}px` }}>
+                <UserAvatar
+                  src={avatarUrl}
+                  initials={user.avatar_initials}
+                  color={user.avatar_color}
+                  size={PROFILE_AVATAR_SIZE}
+                  alt={displayName}
+                  style={{
+                    border: "3px solid var(--ui-panel)",
+                    boxShadow: "0 10px 24px rgba(15, 23, 42, 0.16)",
+                  }}
+                />
+              </div>
+              <div
+                style={{
+                  display: "grid",
+                  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
+                  gap: "10px",
+                  marginTop: "12px",
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (avatarUrl) {
+                      setAvatarUrl(null)
+                      return
+                    }
+                    avatarInputRef.current?.click()
+                  }}
+                  disabled={avatarUploading}
+                  style={{
+                    padding: "10px 14px",
+                    borderRadius: "14px",
+                    border: "1px solid var(--ui-border-strongest)",
+                    background: "transparent",
+                    color: avatarUrl ? "var(--ui-muted)" : "var(--ui-text)",
+                    fontFamily: "var(--font-sans)",
+                    fontSize: "12px",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    opacity: avatarUploading ? 0.6 : 1,
+                  }}
+                >
+                  {avatarUploading ? "..." : avatarUrl ? t("removeProfilePhoto") : t("uploadPhoto")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (bannerUrl) {
+                      setBannerUrl(null)
+                      return
+                    }
+                    bannerInputRef.current?.click()
+                  }}
+                  disabled={bannerUploading}
+                  style={{
+                    padding: "10px 14px",
+                    borderRadius: "14px",
+                    border: "1px solid var(--ui-border-strongest)",
+                    background: "transparent",
+                    color: bannerUrl ? "var(--ui-muted)" : "var(--ui-text)",
+                    fontFamily: "var(--font-sans)",
+                    fontSize: "12px",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                    opacity: bannerUploading ? 0.6 : 1,
+                  }}
+                >
+                  {bannerUploading ? "..." : bannerUrl ? t("removeBanner") : t("uploadBanner")}
+                </button>
+              </div>
+            </div>
+            <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+              <div>
+                <label style={{ fontSize: "12px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)", marginBottom: "4px", display: "block" }}>{t("displayName")}</label>
+                <input
+                  value={displayName}
+                  onChange={(e) => setDisplayName(e.target.value)}
+                  style={{
+                    width: "100%", padding: "12px 14px", borderRadius: "12px",
+                    border: "1px solid var(--ui-border-stronger)", background: "var(--ui-surface-2)",
+                    color: "var(--ui-text)", fontSize: "16px", fontFamily: "var(--font-sans)",
+                    outline: "none", boxSizing: "border-box",
+                  }}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: "12px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)", marginBottom: "4px", display: "block" }}>{t("username")}</label>
+                <input
+                  value={username}
+                  onChange={(event) => setUsername(event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ""))}
+                  style={{
+                    width: "100%", padding: "12px 14px", borderRadius: "12px",
+                    border: "1px solid var(--ui-border-stronger)", background: "var(--ui-surface-2)",
+                    color: "var(--ui-text)", fontSize: "16px", fontFamily: "var(--font-sans)",
+                    outline: "none", boxSizing: "border-box",
+                  }}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: "12px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)", marginBottom: "4px", display: "block" }}>{t("bio")}</label>
+                <textarea
+                  value={bio}
+                  onChange={(e) => setBio(e.target.value)}
+                  rows={3}
+                  style={{
+                    width: "100%", padding: "12px 14px", borderRadius: "12px",
+                    border: "1px solid var(--ui-border-stronger)", background: "var(--ui-surface-2)",
+                    color: "var(--ui-text)", fontSize: "16px", fontFamily: "var(--font-sans)",
+                    outline: "none", resize: "none", boxSizing: "border-box",
+                  }}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: "12px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)", marginBottom: "4px", display: "block" }}>{t("location")}</label>
+                <input
+                  value={location}
+                  onChange={(e) => setLocation(e.target.value)}
+                  style={{
+                    width: "100%", padding: "12px 14px", borderRadius: "12px",
+                    border: "1px solid var(--ui-border-stronger)", background: "var(--ui-surface-2)",
+                    color: "var(--ui-text)", fontSize: "16px", fontFamily: "var(--font-sans)",
+                    outline: "none", boxSizing: "border-box",
+                  }}
+                />
+              </div>
+            </div>
+            {error && (
+              <div style={{ marginTop: "12px", fontSize: "13px", color: "var(--ui-danger)" }}>
+                {error}
+              </div>
+            )}
           </div>
-          <div>
-            <label style={{ fontSize: "12px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)", marginBottom: "4px", display: "block" }}>{t("username")}</label>
-            <input
-              value={username}
-              onChange={(event) => setUsername(event.target.value.toLowerCase().replace(/[^a-z0-9_]/g, ""))}
-              style={{
-                width: "100%", padding: "12px 14px", borderRadius: "12px",
-                border: "1px solid var(--ui-border-stronger)", background: "var(--ui-surface-2)",
-                color: "var(--ui-text)", fontSize: "16px", fontFamily: "var(--font-sans)",
-                outline: "none", boxSizing: "border-box",
-              }}
-            />
-          </div>
-          <div>
-            <label style={{ fontSize: "12px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)", marginBottom: "4px", display: "block" }}>{t("bio")}</label>
-            <textarea
-              value={bio}
-              onChange={(e) => setBio(e.target.value)}
-              rows={3}
-              style={{
-                width: "100%", padding: "12px 14px", borderRadius: "12px",
-                border: "1px solid var(--ui-border-stronger)", background: "var(--ui-surface-2)",
-                color: "var(--ui-text)", fontSize: "16px", fontFamily: "var(--font-sans)",
-                outline: "none", resize: "none", boxSizing: "border-box",
-              }}
-            />
-          </div>
-          <div>
-            <label style={{ fontSize: "12px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)", marginBottom: "4px", display: "block" }}>{t("location")}</label>
-            <input
-              value={location}
-              onChange={(e) => setLocation(e.target.value)}
-              style={{
-                width: "100%", padding: "12px 14px", borderRadius: "12px",
-                border: "1px solid var(--ui-border-stronger)", background: "var(--ui-surface-2)",
-                color: "var(--ui-text)", fontSize: "16px", fontFamily: "var(--font-sans)",
-                outline: "none", boxSizing: "border-box",
-              }}
-            />
-          </div>
-        </div>
-        {error && (
-          <div style={{ marginTop: "12px", fontSize: "13px", color: "var(--ui-danger)" }}>
-            {error}
-          </div>
-        )}
         </div>
       </div>
       {pendingCrop && (
