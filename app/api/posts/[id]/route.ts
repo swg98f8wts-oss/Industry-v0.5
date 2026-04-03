@@ -11,10 +11,72 @@ import {
   refreshForYouCandidateSets,
 } from '@/lib/server/feed/for-you-pipeline'
 import { normalizePostRow } from '@/lib/post-row'
-import { attachMediaToPosts, loadPostMediaByPostIds } from '@/lib/post-media-store'
+import {
+  attachMediaToPosts,
+  isMissingPostMediaTableError,
+  loadPostMediaByPostIds,
+} from '@/lib/post-media-store'
 import { attachPollsToPosts, loadPollsByPostId } from '@/lib/post-polls'
 import { attachTagsToPosts, loadTagsByPostIds } from '@/lib/post-tags'
 import { canViewerAccessUserPosts } from '@/lib/server/privacy'
+import { enqueueBackgroundJob } from '@/lib/server/jobs/queue'
+import { processImmediateBackgroundJobsSafely } from '@/lib/server/jobs/processor'
+
+type UrlRow = {
+  url: string | null
+}
+
+function getUniqueUrls(urls: Array<string | null | undefined>) {
+  return [...new Set(urls.map((url) => url?.trim()).filter((url): url is string => Boolean(url)))]
+}
+
+async function findReferencedStorageUrls(postId: string, urls: string[]) {
+  if (urls.length === 0) {
+    return new Set<string>()
+  }
+
+  const [postRows, userRows] = await Promise.all([
+    withDbRetry((db) => db<UrlRow[]>`
+      SELECT DISTINCT image_url AS url
+      FROM posts
+      WHERE id <> ${postId}
+        AND image_url IN ${db(urls)}
+    `),
+    withDbRetry((db) => db<UrlRow[]>`
+      SELECT DISTINCT url
+      FROM (
+        SELECT avatar_url AS url
+        FROM users
+        WHERE avatar_url IN ${db(urls)}
+        UNION
+        SELECT banner_url AS url
+        FROM users
+        WHERE banner_url IN ${db(urls)}
+      ) storage_refs
+    `),
+  ])
+
+  let postMediaRows: UrlRow[] = []
+
+  try {
+    postMediaRows = await withDbRetry((db) => db<UrlRow[]>`
+      SELECT DISTINCT url
+      FROM post_media
+      WHERE post_id <> ${postId}
+        AND url IN ${db(urls)}
+    `)
+  } catch (error) {
+    if (!isMissingPostMediaTableError(error)) {
+      throw error
+    }
+  }
+
+  return new Set(getUniqueUrls([
+    ...postRows.map((row) => row.url),
+    ...userRows.map((row) => row.url),
+    ...postMediaRows.map((row) => row.url),
+  ]))
+}
 
 async function getPostById(postId: string, userId: string | null) {
   const rows = await withDbRetry((db) => {
@@ -98,7 +160,7 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
     }
 
     const rows = await withDbRetry((db) => db`
-      SELECT user_id FROM posts WHERE id = ${postId}
+      SELECT user_id, image_url FROM posts WHERE id = ${postId}
     `)
 
     if (rows.length === 0) {
@@ -109,11 +171,31 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 
+    const mediaByPostId = await withIsolatedDbRetry((db) => loadPostMediaByPostIds(db, [postId]))
+    const candidateStorageUrls = getUniqueUrls([
+      rows[0].image_url as string | null,
+      ...(mediaByPostId.get(postId) ?? []).map((item) => item.url),
+    ])
+    const referencedStorageUrls = await findReferencedStorageUrls(postId, candidateStorageUrls)
+    const urlsToDelete = candidateStorageUrls.filter((url) => !referencedStorageUrls.has(url))
+
     await withDbRetry((db) => db`
       DELETE FROM posts WHERE id = ${postId}
     `)
 
+    if (urlsToDelete.length > 0) {
+      try {
+        await enqueueBackgroundJob('storage_delete_public_files', {
+          urls: urlsToDelete,
+        })
+      } catch (jobError) {
+        console.error('Post delete storage cleanup job enqueue error:', jobError)
+      }
+    }
+
     after(async () => {
+      await processImmediateBackgroundJobsSafely()
+
       try {
         await invalidateFeedCachesForUserAndFollowers(session.userId)
         await invalidateGuestForYouFeedCaches()
@@ -130,7 +212,7 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
       }
     })
 
-    return NextResponse.json({ success: true })
+    return NextResponse.json({ success: true, cleanedUpMedia: urlsToDelete.length })
   } catch (error) {
     console.error('Delete post error:', error)
     return NextResponse.json({ error: 'Failed to delete post' }, { status: 500 })

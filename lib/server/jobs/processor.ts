@@ -20,6 +20,7 @@ import {
 } from '@/lib/server/feed/for-you-pipeline'
 import { isCacheDegraded } from '@/lib/server/cache/service'
 import { incrementCounter, observeAsync } from '@/lib/server/observability/store'
+import { deletePublicFilesByUrl } from '@/lib/server/storage'
 
 async function handlePostLikeSideEffects(payload: BackgroundJobPayloadMap['post_like_side_effects']) {
   await invalidateFeedCachesForUsers([payload.actorUserId, payload.postOwnerId])
@@ -82,6 +83,16 @@ async function handleFollowSideEffects(payload: BackgroundJobPayloadMap['follow_
   await refreshForYouCandidateSetForUserAndFollowers(payload.targetUserId)
 }
 
+async function handleStorageDeletePublicFiles(
+  payload: BackgroundJobPayloadMap['storage_delete_public_files'],
+) {
+  if (payload.urls.length === 0) {
+    return
+  }
+
+  await deletePublicFilesByUrl(payload.urls)
+}
+
 async function processJob(job: BackgroundJob) {
   switch (job.jobType) {
     case 'post_like_side_effects':
@@ -102,6 +113,11 @@ async function processJob(job: BackgroundJob) {
     case 'follow_side_effects':
       await handleFollowSideEffects(
         (job as BackgroundJob<'follow_side_effects'>).payload,
+      )
+      return
+    case 'storage_delete_public_files':
+      await handleStorageDeletePublicFiles(
+        (job as BackgroundJob<'storage_delete_public_files'>).payload,
       )
       return
     default:

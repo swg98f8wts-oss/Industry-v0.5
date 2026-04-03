@@ -3,6 +3,7 @@ export type BackgroundJobType =
   | 'comment_create_side_effects'
   | 'comment_delete_side_effects'
   | 'follow_side_effects'
+  | 'storage_delete_public_files'
 
 export type BackgroundJobPayloadMap = {
   post_like_side_effects: {
@@ -27,6 +28,9 @@ export type BackgroundJobPayloadMap = {
     targetUserId: string
     following: boolean
   }
+  storage_delete_public_files: {
+    urls: string[]
+  }
 }
 
 export type BackgroundJob<T extends BackgroundJobType = BackgroundJobType> = {
@@ -36,4 +40,3 @@ export type BackgroundJob<T extends BackgroundJobType = BackgroundJobType> = {
   attempts: number
   maxAttempts: number
 }
-

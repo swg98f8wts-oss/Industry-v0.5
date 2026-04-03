@@ -1,5 +1,5 @@
 import { createHash, createHmac } from 'node:crypto'
-import { put } from '@vercel/blob'
+import { BlobNotFoundError, del, put } from '@vercel/blob'
 import {
   readBooleanEnv,
   readEnv,
@@ -20,9 +20,14 @@ type UploadedFile = {
   url: string
 }
 
+type DeletePublicFilesInput = {
+  urls: string[]
+}
+
 type StorageAdapter = {
   provider: StorageProvider
   uploadPublicFile: (input: UploadPublicFileInput) => Promise<UploadedFile>
+  deletePublicFiles: (input: DeletePublicFilesInput) => Promise<void>
 }
 
 class VercelBlobStorageAdapter implements StorageAdapter {
@@ -40,6 +45,27 @@ class VercelBlobStorageAdapter implements StorageAdapter {
         })
 
     return { url: blob.url }
+  }
+
+  async deletePublicFiles({ urls }: DeletePublicFilesInput) {
+    const uniqueUrls = getUniqueUrls(urls)
+    if (uniqueUrls.length === 0) {
+      return
+    }
+
+    const token = readEnv('BLOB_READ_WRITE_TOKEN')
+
+    for (const url of uniqueUrls) {
+      try {
+        await del(url, token ? { token } : undefined)
+      } catch (error) {
+        if (error instanceof BlobNotFoundError) {
+          continue
+        }
+
+        throw error
+      }
+    }
   }
 }
 
@@ -66,7 +92,76 @@ class S3CompatibleStorageAdapter implements StorageAdapter {
     const normalizedPath = normalizeStoragePath(pathname)
     const contentType = file.type || 'application/octet-stream'
     const body = Buffer.from(await file.arrayBuffer())
-    const payloadHash = sha256Hex(body)
+    const response = await this.sendSignedRequest({
+      method: 'PUT',
+      pathname: normalizedPath,
+      body,
+      contentType,
+    })
+
+    if (!response.ok) {
+      const errorBody = await response.text().catch(() => '')
+      throw new Error(
+        `S3-compatible upload failed (${response.status} ${response.statusText})${errorBody ? `: ${errorBody.slice(0, 500)}` : ''}`,
+      )
+    }
+
+    return {
+      url: joinUrlPath(this.config.publicBaseUrl, normalizedPath),
+    }
+  }
+
+  async deletePublicFiles({ urls }: DeletePublicFilesInput) {
+    const uniqueUrls = getUniqueUrls(urls)
+    if (uniqueUrls.length === 0) {
+      return
+    }
+
+    for (const url of uniqueUrls) {
+      const pathname = this.resolveStoragePathFromPublicUrl(url)
+      if (!pathname) {
+        continue
+      }
+
+      const response = await this.sendSignedRequest({
+        method: 'DELETE',
+        pathname,
+      })
+
+      if (!response.ok && response.status !== 404) {
+        const errorBody = await response.text().catch(() => '')
+        throw new Error(
+          `S3-compatible delete failed (${response.status} ${response.statusText})${errorBody ? `: ${errorBody.slice(0, 500)}` : ''}`,
+        )
+      }
+    }
+  }
+
+  private buildUploadUrl(pathname: string) {
+    const endpoint = new URL(this.config.endpoint.toString())
+    if (this.config.forcePathStyle) {
+      endpoint.pathname = joinPathSegments(endpoint.pathname, this.config.bucket, pathname)
+      return endpoint
+    }
+
+    endpoint.hostname = `${this.config.bucket}.${endpoint.hostname}`
+    endpoint.pathname = joinPathSegments(endpoint.pathname, pathname)
+    return endpoint
+  }
+
+  private async sendSignedRequest({
+    method,
+    pathname,
+    body,
+    contentType,
+  }: {
+    method: 'PUT' | 'DELETE'
+    pathname: string
+    body?: Buffer
+    contentType?: string
+  }) {
+    const normalizedPath = normalizeStoragePath(pathname)
+    const payloadHash = sha256Hex(body ?? '')
     const now = new Date()
     const amzDate = formatAmzDate(now)
     const dateStamp = amzDate.slice(0, 8)
@@ -74,12 +169,16 @@ class S3CompatibleStorageAdapter implements StorageAdapter {
     const host = requestUrl.host
     const canonicalUri = encodeCanonicalUri(requestUrl.pathname)
     const credentialScope = `${dateStamp}/${this.config.region}/s3/aws4_request`
-    const signedHeaderNames = ['content-type', 'host', 'x-amz-content-sha256', 'x-amz-date']
+    const signedHeaderNames = ['host', 'x-amz-content-sha256', 'x-amz-date']
     const headers = new Headers({
-      'content-type': contentType,
       'x-amz-content-sha256': payloadHash,
       'x-amz-date': amzDate,
     })
+
+    if (contentType) {
+      headers.set('content-type', contentType)
+      signedHeaderNames.unshift('content-type')
+    }
 
     if (this.config.sessionToken) {
       headers.set('x-amz-security-token', this.config.sessionToken)
@@ -97,7 +196,7 @@ class S3CompatibleStorageAdapter implements StorageAdapter {
       .join('')
     const signedHeaders = signedHeaderNames.join(';')
     const canonicalRequest = [
-      'PUT',
+      method,
       canonicalUri,
       buildCanonicalQueryString(requestUrl),
       canonicalHeaders,
@@ -124,35 +223,45 @@ class S3CompatibleStorageAdapter implements StorageAdapter {
       ].join(', '),
     )
 
-    const response = await fetch(requestUrl, {
-      method: 'PUT',
+    return fetch(requestUrl, {
+      method,
       headers,
       body,
       cache: 'no-store',
     })
-
-    if (!response.ok) {
-      const errorBody = await response.text().catch(() => '')
-      throw new Error(
-        `S3-compatible upload failed (${response.status} ${response.statusText})${errorBody ? `: ${errorBody.slice(0, 500)}` : ''}`,
-      )
-    }
-
-    return {
-      url: joinUrlPath(this.config.publicBaseUrl, normalizedPath),
-    }
   }
 
-  private buildUploadUrl(pathname: string) {
-    const endpoint = new URL(this.config.endpoint.toString())
-    if (this.config.forcePathStyle) {
-      endpoint.pathname = joinPathSegments(endpoint.pathname, this.config.bucket, pathname)
-      return endpoint
+  private resolveStoragePathFromPublicUrl(url: string) {
+    const targetUrl = safeUrl(url)
+    const publicBaseUrl = safeUrl(this.config.publicBaseUrl.endsWith('/') ? this.config.publicBaseUrl : `${this.config.publicBaseUrl}/`)
+
+    if (!targetUrl || !publicBaseUrl) {
+      return null
     }
 
-    endpoint.hostname = `${this.config.bucket}.${endpoint.hostname}`
-    endpoint.pathname = joinPathSegments(endpoint.pathname, pathname)
-    return endpoint
+    if (targetUrl.origin !== publicBaseUrl.origin) {
+      return null
+    }
+
+    const baseSegments = publicBaseUrl.pathname
+      .split('/')
+      .filter(Boolean)
+      .map(decodeURIComponent)
+    const targetSegments = targetUrl.pathname
+      .split('/')
+      .filter(Boolean)
+      .map(decodeURIComponent)
+
+    if (targetSegments.length <= baseSegments.length) {
+      return null
+    }
+
+    const matchesBase = baseSegments.every((segment, index) => segment === targetSegments[index])
+    if (!matchesBase) {
+      return null
+    }
+
+    return targetSegments.slice(baseSegments.length).join('/')
   }
 }
 
@@ -164,6 +273,10 @@ function sanitizeFileName(name: string) {
 
 function normalizeStoragePath(pathname: string) {
   return pathname.replace(/^\/+/, '')
+}
+
+function getUniqueUrls(urls: string[]) {
+  return [...new Set(urls.map((url) => url.trim()).filter(Boolean))]
 }
 
 function joinPathSegments(basePath: string, ...parts: string[]) {
@@ -182,6 +295,14 @@ function joinUrlPath(baseUrl: string, pathname: string) {
 
 function normalizeHeaderValue(value: string | null) {
   return (value ?? '').trim().replace(/\s+/g, ' ')
+}
+
+function safeUrl(value: string) {
+  try {
+    return new URL(value)
+  } catch {
+    return null
+  }
 }
 
 function encodeCanonicalUri(pathname: string) {
@@ -376,4 +497,8 @@ export async function uploadUserScopedFile({
     pathname: `${scope}/${userId}/${Date.now()}-${safeName}`,
     file,
   })
+}
+
+export async function deletePublicFilesByUrl(urls: string[]) {
+  return getStorageAdapter().deletePublicFiles({ urls })
 }
