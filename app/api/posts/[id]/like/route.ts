@@ -2,6 +2,7 @@ import { after, NextRequest, NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
 import { createNotification, deleteLikeNotification } from '@/lib/notifications'
+import { sendPush } from '@/lib/push'
 import { getRateLimitPolicies } from '@/lib/server/cache/config'
 import { enqueueBackgroundJob } from '@/lib/server/jobs/queue'
 import { processImmediateBackgroundJobsSafely } from '@/lib/server/jobs/processor'
@@ -23,7 +24,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (rateLimit && !rateLimit.allowed) {
       return createRateLimitResponse(rateLimit, 'Too many like actions')
     }
-    
+
     const { id: postId } = await params
 
     const rows = await withDbRetry((db) => db`
@@ -40,9 +41,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         RETURNING 1
       ),
       post_owner AS (
-        SELECT user_id
-        FROM posts
-        WHERE id = ${postId}
+        SELECT p.user_id, u.push_token
+        FROM posts p
+        JOIN users u ON u.id = p.user_id
+        WHERE p.id = ${postId}
       ),
       updated_post AS (
         UPDATE posts
@@ -58,11 +60,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
         RETURNING 1
       )
       SELECT EXISTS (SELECT 1 FROM inserted) as liked,
-             (SELECT user_id FROM post_owner) as post_owner_id
+             (SELECT user_id FROM post_owner) as post_owner_id,
+             (SELECT push_token FROM post_owner) as post_owner_push_token
     `)
 
     const liked = Boolean(rows[0]?.liked)
     const postOwnerId = rows[0]?.post_owner_id as string | null
+    const postOwnerPushToken = rows[0]?.post_owner_push_token as string | null
 
     if (postOwnerId && postOwnerId !== session.userId) {
       try {
@@ -100,6 +104,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
 
     after(async () => {
+      if (liked && postOwnerId && postOwnerId !== session.userId && postOwnerPushToken) {
+        try {
+          await sendPush(postOwnerPushToken, 'Новый лайк', 'Ваш пост лайкнули')
+        } catch (pushError) {
+          console.error('Like push error:', pushError)
+        }
+      }
+
       await processImmediateBackgroundJobsSafely()
     })
 
