@@ -10,12 +10,15 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
     }
 
-    const payload = await request.json().catch(() => null) as { token?: unknown } | null
-    if (typeof payload?.token !== 'string') {
-      return NextResponse.json({ error: 'Invalid token' }, { status: 400 })
-    }
+    const payload = await request.json().catch(() => null) as {
+      token?: unknown
+      platform?: unknown
+      provider?: unknown
+    } | null
 
-    const token = normalizeExpoPushToken(payload.token)
+    const token = normalizeExpoPushToken(
+      typeof payload?.token === 'string' ? payload.token : null,
+    )
     if (!token) {
       return NextResponse.json({ success: true })
     }
