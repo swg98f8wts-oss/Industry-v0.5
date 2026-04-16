@@ -1,0 +1,375 @@
+{
+  "meta": {
+    "name": "Industry Web Design Tokens",
+    "version": "2026-04-04",
+    "source": "web-app",
+    "intendedUse": "Use as the visual source of truth for native or web parity work. Preserve semantic token names and component geometry.",
+    "sourceFiles": [
+      "app/globals.css",
+      "components/app/industry-shell.tsx",
+      "components/app/screens/profile-screen.tsx",
+      "components/app/screens/search-screen.tsx",
+      "components/app/screens/settings-screen.tsx",
+      "components/post-card.tsx",
+      "components/tag-pill.tsx",
+      "components/user-avatar.tsx"
+    ]
+  },
+  "themes": {
+    "dark": {
+      "uiBg": "#0a0a0a",
+      "uiBgGlass": "rgba(10, 10, 10, 0.88)",
+      "uiBgGlassStrong": "rgba(10, 10, 10, 0.95)",
+      "uiPanel": "#111114",
+      "uiPanelStrong": "#1a1a1e",
+      "uiText": "#e8e8e8",
+      "uiTextStrong": "rgba(255, 255, 255, 0.75)",
+      "uiMuted": "rgba(255, 255, 255, 0.35)",
+      "uiMutedStrong": "rgba(255, 255, 255, 0.4)",
+      "uiMuted25": "rgba(255, 255, 255, 0.25)",
+      "uiMuted2": "rgba(255, 255, 255, 0.2)",
+      "uiMuted3": "rgba(255, 255, 255, 0.3)",
+      "uiBorder": "rgba(255, 255, 255, 0.06)",
+      "uiBorderStrong": "rgba(255, 255, 255, 0.08)",
+      "uiBorderStronger": "rgba(255, 255, 255, 0.1)",
+      "uiBorderStrongest": "rgba(255, 255, 255, 0.15)",
+      "uiBorderSubtle": "rgba(255, 255, 255, 0.04)",
+      "uiSurface": "rgba(255, 255, 255, 0.07)",
+      "uiSurface1": "rgba(255, 255, 255, 0.03)",
+      "uiSurface2": "rgba(255, 255, 255, 0.05)",
+      "uiSurface3": "rgba(255, 255, 255, 0.12)",
+      "uiPrimary": "#1d9bf0",
+      "uiPrimaryShadow": "rgba(29, 155, 240, 0.4)",
+      "uiPrimaryTint": "#1d9bf022",
+      "uiAccentTint": "#7c3aed33",
+      "uiDanger": "#e0245e",
+      "uiSuccess": "#00ba7c",
+      "uiWarning": "#ffa500",
+      "uiError": "#ff4444",
+      "uiOverlay": "rgba(0, 0, 0, 0.65)",
+      "uiOverlayStrong": "rgba(0, 0, 0, 0.7)",
+      "uiShadow": "rgba(0, 0, 0, 0.6)"
+    },
+    "light": {
+      "uiBg": "#f7f8fa",
+      "uiBgGlass": "rgba(247, 248, 250, 0.88)",
+      "uiBgGlassStrong": "rgba(247, 248, 250, 0.95)",
+      "uiPanel": "#ffffff",
+      "uiPanelStrong": "#f1f3f6",
+      "uiText": "#0f1419",
+      "uiTextStrong": "rgba(15, 20, 25, 0.85)",
+      "uiMuted": "rgba(15, 20, 25, 0.5)",
+      "uiMutedStrong": "rgba(15, 20, 25, 0.6)",
+      "uiMuted25": "rgba(15, 20, 25, 0.42)",
+      "uiMuted2": "rgba(15, 20, 25, 0.35)",
+      "uiMuted3": "rgba(15, 20, 25, 0.45)",
+      "uiBorder": "rgba(15, 20, 25, 0.08)",
+      "uiBorderStrong": "rgba(15, 20, 25, 0.12)",
+      "uiBorderStronger": "rgba(15, 20, 25, 0.16)",
+      "uiBorderStrongest": "rgba(15, 20, 25, 0.2)",
+      "uiBorderSubtle": "rgba(15, 20, 25, 0.05)",
+      "uiSurface": "rgba(15, 20, 25, 0.06)",
+      "uiSurface1": "rgba(15, 20, 25, 0.03)",
+      "uiSurface2": "rgba(15, 20, 25, 0.04)",
+      "uiSurface3": "rgba(15, 20, 25, 0.1)",
+      "uiPrimary": "#1d9bf0",
+      "uiPrimaryShadow": "rgba(29, 155, 240, 0.35)",
+      "uiPrimaryTint": "#1d9bf014",
+      "uiAccentTint": "#7c3aed1f",
+      "uiDanger": "#e0245e",
+      "uiSuccess": "#00a06a",
+      "uiWarning": "#c47b00",
+      "uiError": "#d83b3b",
+      "uiOverlay": "rgba(0, 0, 0, 0.45)",
+      "uiOverlayStrong": "rgba(0, 0, 0, 0.55)",
+      "uiShadow": "rgba(0, 0, 0, 0.2)"
+    }
+  },
+  "typography": {
+    "families": {
+      "sansDefault": "Syne",
+      "sansRuText": "Unbounded",
+      "sansRuDisplay": "Unbounded",
+      "mono": "DM Mono"
+    },
+    "rules": {
+      "defaultUiFont": "Use Syne for Latin UI surfaces and titles.",
+      "russianUiFont": "Use Unbounded for Russian body and display text.",
+      "metaMono": "Use DM Mono for usernames, timestamps, micro metadata, and utility labels."
+    },
+    "scale": {
+      "splashWord": {
+        "fontSize": 28,
+        "fontWeight": 800,
+        "letterSpacing": -1.2,
+        "lineHeight": 1
+      },
+      "authLogoWord": {
+        "fontSize": 26,
+        "fontWeight": 800,
+        "letterSpacing": -1
+      },
+      "pageTitle": {
+        "fontSize": 17,
+        "fontWeight": 800,
+        "letterSpacing": -0.5
+      },
+      "profileName": {
+        "fontSize": 24,
+        "fontWeight": 800,
+        "letterSpacing": -1.2,
+        "lineHeight": 1.05
+      },
+      "body": {
+        "fontSize": 15,
+        "lineHeight": 1.6
+      },
+      "bodySmall": {
+        "fontSize": 14,
+        "lineHeight": 1.6
+      },
+      "caption": {
+        "fontSize": 13,
+        "lineHeight": 1.45
+      },
+      "micro": {
+        "fontSize": 12,
+        "lineHeight": 1.2
+      }
+    }
+  },
+  "radii": {
+    "sm": 6,
+    "md": 10,
+    "lg": 14,
+    "xl": 16,
+    "xxl": 18,
+    "sheet": 24,
+    "pill": 999
+  },
+  "spacing": {
+    "2": 2,
+    "4": 4,
+    "6": 6,
+    "8": 8,
+    "10": 10,
+    "12": 12,
+    "14": 14,
+    "16": 16,
+    "18": 18,
+    "20": 20,
+    "22": 22,
+    "24": 24,
+    "28": 28,
+    "32": 32
+  },
+  "motion": {
+    "transitionFastMs": 180,
+    "transitionSheetMs": 250,
+    "transitionHeroMs": 420,
+    "transitionSplashMs": 700,
+    "easeEmphasized": [0.22, 1, 0.36, 1],
+    "tapScale": 0.98,
+    "tagGradientShiftSeconds": 6
+  },
+  "layout": {
+    "pageHorizontalPadding": 20,
+    "sectionHorizontalPadding": 16,
+    "stickyHeaderBlurPx": 18,
+    "stickyHeaderTopBarVerticalPadding": 14,
+    "appShellBottomOffset": "calc(96px + env(safe-area-inset-bottom))",
+    "mobileShell": {
+      "singleColumn": true,
+      "bottomNav": true,
+      "fullHeightScreens": true
+    }
+  },
+  "brand": {
+    "name": "/Industry",
+    "logo": {
+      "slashColor": "#1d9bf0",
+      "wordColor": "semantic.uiText",
+      "splash": {
+        "wordFontSize": 28,
+        "slashFontSize": 36,
+        "containerHeight": 48,
+        "leftInset": 22
+      },
+      "auth": {
+        "wordFontSize": 26,
+        "slashFontSize": 36,
+        "wordGap": 8
+      }
+    }
+  },
+  "avatars": {
+    "quoted": 18,
+    "searchList": 42,
+    "postCard": 44,
+    "profile": 84,
+    "iconButton": 40,
+    "ringBorderWidth": 3
+  },
+  "components": {
+    "profile": {
+      "bannerHeight": 132,
+      "heroOverlap": -42,
+      "metaChip": {
+        "paddingY": 8,
+        "paddingX": 12,
+        "radius": 999,
+        "fontSize": 12,
+        "fontWeight": 700
+      },
+      "statItem": {
+        "paddingX": 12,
+        "valueFontSize": 20,
+        "valueFontWeight": 800,
+        "labelFontSize": 12,
+        "labelFontWeight": 700
+      },
+      "actionButton": {
+        "iconSize": 40,
+        "minHeight": 40,
+        "primaryPadding": "11px 18px",
+        "ghostPadding": "9px 14px",
+        "primaryFontSize": 14,
+        "secondaryFontSize": 13
+      },
+      "tabs": {
+        "outerRadius": 22,
+        "innerRadius": 16,
+        "outerPadding": 6,
+        "buttonMinHeight": 44
+      },
+      "emptyCard": {
+        "radius": 24,
+        "paddingY": 28,
+        "paddingX": 22
+      }
+    },
+    "search": {
+      "searchBar": {
+        "radius": 100,
+        "paddingY": 10,
+        "paddingX": 16,
+        "fontSize": 16
+      },
+      "filterChip": {
+        "radius": 999,
+        "padding": "10px 12px",
+        "fontSize": 13,
+        "fontWeight": 700
+      },
+      "resultAvatar": 42
+    },
+    "postCard": {
+      "outerPaddingX": 20,
+      "topPadding": 14,
+      "bodyGap": 12,
+      "authorNameFontSize": 15,
+      "authorNameFontWeight": 700,
+      "usernameFontSize": 13,
+      "timestampFontSize": 12,
+      "contentFontSize": 15,
+      "contentLineHeight": 1.6,
+      "quotedCardRadius": 14,
+      "quotedMediaRadius": 10,
+      "repostMenuRadius": 16
+    },
+    "settings": {
+      "toggle": {
+        "width": 48,
+        "height": 28,
+        "thumb": 22,
+        "thumbInset": 2
+      },
+      "segmentedChip": {
+        "radius": 999,
+        "paddingY": 10,
+        "paddingX": 12
+      }
+    },
+    "modal": {
+      "sheetRadiusTop": 24,
+      "sheetBorder": "1px solid semantic.uiBorderStrong",
+      "headerCloseButton": 32,
+      "headerSavePadding": "7px 18px",
+      "fieldRadius": 12,
+      "fieldPadding": "12px 14px",
+      "bannerPreviewRadius": 18
+    },
+    "otp": {
+      "slots": 6,
+      "style": "minimal separated boxes",
+      "intent": "clean, centered, no ornamental chrome"
+    },
+    "tagPill": {
+      "outerGradient": "linear-gradient(135deg, rgba(29,155,240,0.95), rgba(82,188,255,0.55), rgba(29,155,240,0.9))",
+      "outerShadow": "0 10px 28px rgba(29, 155, 240, 0.14)",
+      "innerMinHeight": 32,
+      "innerRadius": 999,
+      "innerPaddingX": 13
+    }
+  },
+  "bannerPalettes": [
+    {
+      "base": "linear-gradient(135deg, rgba(7, 16, 28, 1) 0%, rgba(17, 33, 56, 1) 42%, rgba(17, 16, 35, 1) 100%)",
+      "glowA": "rgba(29, 155, 240, 0.28)",
+      "glowB": "rgba(112, 73, 255, 0.22)",
+      "sheen": "rgba(255, 255, 255, 0.08)"
+    },
+    {
+      "base": "linear-gradient(135deg, rgba(10, 14, 26, 1) 0%, rgba(22, 44, 42, 1) 44%, rgba(20, 22, 34, 1) 100%)",
+      "glowA": "rgba(52, 211, 153, 0.24)",
+      "glowB": "rgba(29, 155, 240, 0.18)",
+      "sheen": "rgba(255, 255, 255, 0.08)"
+    },
+    {
+      "base": "linear-gradient(135deg, rgba(13, 14, 24, 1) 0%, rgba(42, 24, 44, 1) 46%, rgba(18, 20, 35, 1) 100%)",
+      "glowA": "rgba(168, 85, 247, 0.22)",
+      "glowB": "rgba(244, 114, 182, 0.16)",
+      "sheen": "rgba(255, 255, 255, 0.08)"
+    },
+    {
+      "base": "linear-gradient(135deg, rgba(12, 13, 22, 1) 0%, rgba(39, 32, 17, 1) 44%, rgba(18, 20, 33, 1) 100%)",
+      "glowA": "rgba(250, 204, 21, 0.2)",
+      "glowB": "rgba(249, 115, 22, 0.16)",
+      "sheen": "rgba(255, 255, 255, 0.08)"
+    },
+    {
+      "base": "linear-gradient(135deg, rgba(9, 14, 25, 1) 0%, rgba(22, 28, 52, 1) 40%, rgba(21, 19, 31, 1) 100%)",
+      "glowA": "rgba(96, 165, 250, 0.22)",
+      "glowB": "rgba(45, 212, 191, 0.18)",
+      "sheen": "rgba(255, 255, 255, 0.08)"
+    },
+    {
+      "base": "linear-gradient(135deg, rgba(10, 15, 24, 1) 0%, rgba(30, 19, 29, 1) 42%, rgba(18, 23, 34, 1) 100%)",
+      "glowA": "rgba(244, 63, 94, 0.18)",
+      "glowB": "rgba(56, 189, 248, 0.18)",
+      "sheen": "rgba(255, 255, 255, 0.08)"
+    }
+  ],
+  "implementationNotes": {
+    "dos": [
+      "Use semantic tokens like uiBg, uiPanel, uiText, uiPrimary rather than raw one-off colors.",
+      "Keep surfaces soft: low-contrast borders, translucent fills, rounded pills and sheets.",
+      "Preserve the mobile-first centered shell and generous horizontal padding.",
+      "Use deterministic profile banner gradients when no uploaded banner exists.",
+      "Keep metadata secondary with DM Mono or low-contrast text tokens."
+    ],
+    "donts": [
+      "Do not replace the near-black base with pure black cards or unrelated gray scales.",
+      "Do not introduce purple-heavy or neon-heavy accents outside the existing tint usage.",
+      "Do not flatten buttons into square rectangles; pills and soft radius are part of the identity.",
+      "Do not make borders high-contrast.",
+      "Do not redesign screens with Material defaults if the goal is web parity."
+    ],
+    "reactNativeHints": [
+      "Map semantic tokens into a JS theme object and consume them through a single source.",
+      "Use safe-area insets for top and bottom chrome.",
+      "If backdrop blur is unavailable, fall back to semi-opaque glass backgrounds using uiBgGlass or uiBgGlassStrong.",
+      "Preserve component geometry before micro-interactions."
+    ]
+  }
+}
