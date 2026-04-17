@@ -25,6 +25,40 @@ export interface SearchTag {
   count: number
 }
 
+export type CommunityVisibility = "public" | "restricted" | "private"
+export type CommunityMembershipStatus = "none" | "pending" | "accepted"
+export type CommunityRole = "owner" | "member" | "none"
+
+export interface CommunityPostContext {
+  id: string
+  name: string
+  visibility: CommunityVisibility
+}
+
+export interface CommunitySummary {
+  id: string
+  name: string
+  description: string
+  visibility: CommunityVisibility
+  owner_user_id: string
+  owner_username?: string
+  owner_display_name?: string
+  members_count: number
+  posts_count: number
+  created_at: string
+  updated_at: string | null
+  membership_status: CommunityMembershipStatus
+  membership_role: CommunityRole
+  can_read: boolean
+  can_write: boolean
+  can_manage_requests: boolean
+}
+
+export interface CommunityMembershipRequest {
+  user: User
+  created_at: string
+}
+
 export interface AppNotification {
   id: string
   type:
@@ -95,6 +129,7 @@ export interface Post {
   liked: boolean
   reposted: boolean
   bookmarked: boolean
+  community: CommunityPostContext | null
   poll: PostPoll | null
   quoted_post: {
     id: string

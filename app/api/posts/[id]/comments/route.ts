@@ -6,9 +6,9 @@ import { toBool, toInt } from '@/lib/normalize'
 import { getRateLimitPolicies } from '@/lib/server/cache/config'
 import { enqueueBackgroundJob } from '@/lib/server/jobs/queue'
 import { processImmediateBackgroundJobsSafely } from '@/lib/server/jobs/processor'
+import { loadPostAccessContext } from '@/lib/server/communities/service'
 import { createRateLimitResponse, enforceRateLimit } from '@/lib/server/rate-limit'
 import { decodeCreatedAtCursor, encodeCreatedAtCursor } from '@/lib/server/pagination'
-import { canViewerAccessUserPosts } from '@/lib/server/privacy'
 import { createCommentPayloadSchema, getPostValidationErrorMessage } from '@/lib/server/validation/posts'
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -28,19 +28,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ error: 'Invalid cursor' }, { status: 400 })
     }
 
-    const postRows = await withDbRetry((db) => db<{ user_id: string }[]>`
-      SELECT user_id
-      FROM posts
-      WHERE id = ${postId}
-      LIMIT 1
-    `)
-
-    if (postRows.length === 0) {
-      return NextResponse.json({ error: 'Post not found' }, { status: 404 })
-    }
-
-    const canViewComments = await canViewerAccessUserPosts(session?.userId || null, postRows[0].user_id)
-    if (!canViewComments) {
+    const accessContext = await withDbRetry((db) => loadPostAccessContext(db, session?.userId || null, postId))
+    if (!accessContext?.canRead) {
       return NextResponse.json({ error: 'Post not found' }, { status: 404 })
     }
 
@@ -129,20 +118,13 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
     const { content } = parsed.data
 
-    const postRows = await withDbRetry((db) => db<{ user_id: string }[]>`
-      SELECT user_id
-      FROM posts
-      WHERE id = ${postId}
-      LIMIT 1
-    `)
-
-    if (postRows.length === 0) {
+    const accessContext = await withDbRetry((db) => loadPostAccessContext(db, session.userId, postId))
+    if (!accessContext?.canRead) {
       return NextResponse.json({ error: 'Post not found' }, { status: 404 })
     }
 
-    const canComment = await canViewerAccessUserPosts(session.userId, postRows[0].user_id)
-    if (!canComment) {
-      return NextResponse.json({ error: 'Post not found' }, { status: 404 })
+    if (accessContext.communityId && !accessContext.canWrite) {
+      return NextResponse.json({ error: 'Only accepted members can comment in this community' }, { status: 403 })
     }
 
     const rows = await withDbRetry((db) => db`

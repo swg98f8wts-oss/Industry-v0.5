@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
+import { loadCommentAccessContext } from '@/lib/server/communities/service'
 
 export async function POST(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -14,18 +15,12 @@ export async function POST(_request: NextRequest, { params }: { params: Promise<
       return NextResponse.json({ error: 'Comment id is required' }, { status: 400 })
     }
 
-    const rows = await withDbRetry((db) => db`
-      SELECT user_id
-      FROM comments
-      WHERE id = ${commentId}
-      LIMIT 1
-    `)
-
-    if (rows.length === 0) {
+    const accessContext = await withDbRetry((db) => loadCommentAccessContext(db, session.userId, commentId))
+    if (!accessContext?.canRead) {
       return NextResponse.json({ error: 'Comment not found' }, { status: 404 })
     }
 
-    if (rows[0].user_id === session.userId) {
+    if (accessContext.commentUserId === session.userId) {
       return NextResponse.json({ error: 'You cannot report your own comment' }, { status: 400 })
     }
 

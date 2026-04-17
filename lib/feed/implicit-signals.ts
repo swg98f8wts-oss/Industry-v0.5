@@ -81,6 +81,7 @@ export async function loadViewerImplicitAuthorSignals(
     WHERE pe.user_id = ${userId}
       AND pe.created_at >= ${lookbackStart}
       AND pe.created_at <= ${snapshotAt}
+      AND p.community_id IS NULL
       AND p.user_id IN ${db(uniqueAuthorIds)}
       AND pe.event_type IN ${db([...IMPLICIT_AUTHOR_EVENT_TYPES])}
     GROUP BY p.user_id

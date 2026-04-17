@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
 import { loadPollsByPostId } from '@/lib/post-polls'
+import { loadPostAccessContext } from '@/lib/server/communities/service'
 import { getPostValidationErrorMessage, pollVotePayloadSchema } from '@/lib/server/validation/posts'
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -12,6 +13,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
 
     const { id: postId } = await params
+    const accessContext = await withDbRetry((db) => loadPostAccessContext(db, session.userId, postId))
+    if (!accessContext?.canRead) {
+      return NextResponse.json({ error: 'Post not found' }, { status: 404 })
+    }
+
     const payload = await request.json().catch(() => null)
     const parsed = pollVotePayloadSchema.safeParse(payload)
     if (!parsed.success) {

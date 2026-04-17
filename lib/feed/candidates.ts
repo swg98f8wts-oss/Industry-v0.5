@@ -165,6 +165,7 @@ async function loadViewerAuthorSignals(
       WHERE l.user_id = ${userId}
         AND l.created_at >= ${lookbackStart}
         AND l.created_at <= ${snapshotAt}
+        AND p.community_id IS NULL
         AND p.user_id <> ${userId}
         ${authorIds && authorIds.length > 0 ? db`AND p.user_id IN ${db(authorIds)}` : db``}
 
@@ -176,6 +177,7 @@ async function loadViewerAuthorSignals(
       WHERE c.user_id = ${userId}
         AND c.created_at >= ${lookbackStart}
         AND c.created_at <= ${snapshotAt}
+        AND p.community_id IS NULL
         AND p.user_id <> ${userId}
         ${authorIds && authorIds.length > 0 ? db`AND p.user_id IN ${db(authorIds)}` : db``}
 
@@ -187,6 +189,7 @@ async function loadViewerAuthorSignals(
       WHERE r.user_id = ${userId}
         AND r.created_at >= ${lookbackStart}
         AND r.created_at <= ${snapshotAt}
+        AND p.community_id IS NULL
         AND p.user_id <> ${userId}
         ${authorIds && authorIds.length > 0 ? db`AND p.user_id IN ${db(authorIds)}` : db``}
 
@@ -198,6 +201,7 @@ async function loadViewerAuthorSignals(
       WHERE b.user_id = ${userId}
         AND b.created_at >= ${lookbackStart}
         AND b.created_at <= ${snapshotAt}
+        AND p.community_id IS NULL
         AND p.user_id <> ${userId}
         ${authorIds && authorIds.length > 0 ? db`AND p.user_id IN ${db(authorIds)}` : db``}
     ) author_events
@@ -257,6 +261,7 @@ async function loadRecentCandidatePool(
     JOIN users u ON u.id = p.user_id
     WHERE p.created_at >= ${recentStart}
       AND p.created_at <= ${snapshotAt}
+      AND p.community_id IS NULL
       AND (
         COALESCE(u.is_private, false) = false
         OR ${userId ? db`p.user_id = ${userId}` : db`false`}

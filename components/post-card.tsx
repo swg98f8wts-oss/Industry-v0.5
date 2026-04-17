@@ -210,6 +210,7 @@ export default function PostCard({
   const parsedContent = useMemo(() => extractPostEmbeds(post.content), [post.content])
   const displayContent = parsedContent.content
   const canDelete = !!onDelete && !!currentUserId && currentUserId === post.user_id
+  const canRepost = post.community === null
   const shouldTruncate = Boolean(truncateContent && displayContent.length > MAX_PREVIEW_CHARS)
   const contentPreview = shouldTruncate ? displayContent.slice(0, MAX_PREVIEW_CHARS).trimEnd() : displayContent
   const trackingEnabled = Boolean(currentUserId)
@@ -272,6 +273,23 @@ export default function PostCard({
                 <span style={{ color: "var(--ui-muted)", fontSize: "13px", fontFamily: "var(--font-mono)", overflowWrap: "anywhere" }}>
                   @{post.username}
                 </span>
+                {post.community && (
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      minHeight: "22px",
+                      padding: "0 8px",
+                      borderRadius: "999px",
+                      background: "var(--ui-surface)",
+                      color: "var(--ui-primary)",
+                      fontSize: "11px",
+                      fontWeight: 700,
+                    }}
+                  >
+                    {post.community.name}
+                  </span>
+                )}
               </div>
               <span style={{ color: "var(--ui-muted-25)", fontSize: "12px", fontFamily: "var(--font-mono)", flexShrink: 0 }}>
                 {timeAgo(post.created_at, labels)}
@@ -391,20 +409,22 @@ export default function PostCard({
               <button
                 onClick={(e) => {
                   e.stopPropagation()
+                  if (!canRepost) return
                   setShowActionsMenu(false)
                   setShowRepostMenu((v) => !v)
                 }}
                 style={{
                   display: "flex", alignItems: "center", gap: "5px",
                   padding: "6px 10px", borderRadius: "100px", border: "none",
-                  background: "transparent", cursor: "pointer",
+                  background: "transparent", cursor: canRepost ? "pointer" : "default",
                   fontFamily: "var(--font-mono)", fontSize: "12px", fontWeight: 500,
-                  color: post.reposted ? "var(--ui-success)" : "var(--ui-muted)",
+                  color: canRepost ? (post.reposted ? "var(--ui-success)" : "var(--ui-muted)") : "var(--ui-muted-2)",
+                  opacity: canRepost ? 1 : 0.6,
                 }}
               >
                 <RepostIcon /> {fmt(Number(post.reposts_count))}
               </button>
-              {showRepostMenu && (
+              {showRepostMenu && canRepost && (
                 <RepostMenu
                   post={post}
                   onRepost={() => onRepost(post.id)}

@@ -104,6 +104,7 @@ async function loadImplicitAuthorSignals(
     WHERE pe.user_id = ${userId}
       AND pe.created_at >= ${lookbackStart}
       AND pe.created_at <= ${snapshotAt}
+      AND p.community_id IS NULL
       AND p.user_id IN ${db(authorIds)}
       AND pe.event_type IN ${db([
         'impression',
@@ -145,39 +146,47 @@ async function loadRecentTagSourceRows(
   const lookbackStart = subtractDays(snapshotAt, INTEREST_PROFILE_LOOKBACK_DAYS)
   return db<TagSourceRow[]>`
     WITH recent_likes AS (
-      SELECT post_id, created_at
-      FROM likes
-      WHERE user_id = ${userId}
-        AND created_at >= ${lookbackStart}
-        AND created_at <= ${snapshotAt}
-      ORDER BY created_at DESC
+      SELECT l.post_id, l.created_at
+      FROM likes l
+      JOIN posts p ON p.id = l.post_id
+      WHERE l.user_id = ${userId}
+        AND l.created_at >= ${lookbackStart}
+        AND l.created_at <= ${snapshotAt}
+        AND p.community_id IS NULL
+      ORDER BY l.created_at DESC
       LIMIT ${INTEREST_PROFILE_TAG_LIKE_LIMIT}
     ),
     recent_comments AS (
-      SELECT post_id, created_at
-      FROM comments
-      WHERE user_id = ${userId}
-        AND created_at >= ${lookbackStart}
-        AND created_at <= ${snapshotAt}
-      ORDER BY created_at DESC
+      SELECT c.post_id, c.created_at
+      FROM comments c
+      JOIN posts p ON p.id = c.post_id
+      WHERE c.user_id = ${userId}
+        AND c.created_at >= ${lookbackStart}
+        AND c.created_at <= ${snapshotAt}
+        AND p.community_id IS NULL
+      ORDER BY c.created_at DESC
       LIMIT ${INTEREST_PROFILE_TAG_COMMENT_LIMIT}
     ),
     recent_reposts AS (
-      SELECT post_id, created_at
-      FROM reposts
-      WHERE user_id = ${userId}
-        AND created_at >= ${lookbackStart}
-        AND created_at <= ${snapshotAt}
-      ORDER BY created_at DESC
+      SELECT r.post_id, r.created_at
+      FROM reposts r
+      JOIN posts p ON p.id = r.post_id
+      WHERE r.user_id = ${userId}
+        AND r.created_at >= ${lookbackStart}
+        AND r.created_at <= ${snapshotAt}
+        AND p.community_id IS NULL
+      ORDER BY r.created_at DESC
       LIMIT ${INTEREST_PROFILE_TAG_REPOST_LIMIT}
     ),
     recent_bookmarks AS (
-      SELECT post_id, created_at
-      FROM bookmarks
-      WHERE user_id = ${userId}
-        AND created_at >= ${lookbackStart}
-        AND created_at <= ${snapshotAt}
-      ORDER BY created_at DESC
+      SELECT b.post_id, b.created_at
+      FROM bookmarks b
+      JOIN posts p ON p.id = b.post_id
+      WHERE b.user_id = ${userId}
+        AND b.created_at >= ${lookbackStart}
+        AND b.created_at <= ${snapshotAt}
+        AND p.community_id IS NULL
+      ORDER BY b.created_at DESC
       LIMIT ${INTEREST_PROFILE_TAG_BOOKMARK_LIMIT}
     )
     SELECT post_id, 1.8::float8 as base_weight, created_at

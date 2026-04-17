@@ -63,7 +63,7 @@ async function loadPublicProfileFromDb(where: { userId?: string; username?: stri
                u.is_private, u.allow_messages,
                (SELECT COUNT(*) FROM follows WHERE follower_id = u.id AND status = 'accepted') as following_count,
                (SELECT COUNT(*) FROM follows WHERE following_id = u.id AND status = 'accepted') as followers_count,
-               (SELECT COUNT(*) FROM posts WHERE user_id = u.id AND is_repost = false) as posts_count
+               (SELECT COUNT(*) FROM posts WHERE user_id = u.id AND is_repost = false AND community_id IS NULL) as posts_count
         FROM users u
         WHERE u.id = ${where.userId}
         LIMIT 1
@@ -76,7 +76,7 @@ async function loadPublicProfileFromDb(where: { userId?: string; username?: stri
              u.is_private, u.allow_messages,
              (SELECT COUNT(*) FROM follows WHERE follower_id = u.id AND status = 'accepted') as following_count,
              (SELECT COUNT(*) FROM follows WHERE following_id = u.id AND status = 'accepted') as followers_count,
-             (SELECT COUNT(*) FROM posts WHERE user_id = u.id AND is_repost = false) as posts_count
+             (SELECT COUNT(*) FROM posts WHERE user_id = u.id AND is_repost = false AND community_id IS NULL) as posts_count
       FROM users u
       WHERE lower(u.username) = lower(${where.username ?? ''})
       LIMIT 1
@@ -134,7 +134,7 @@ export async function loadCachedPrivateProfile(userId: string) {
                u.is_private, u.allow_messages,
                (SELECT COUNT(*) FROM follows WHERE follower_id = u.id AND status = 'accepted') as following_count,
                (SELECT COUNT(*) FROM follows WHERE following_id = u.id AND status = 'accepted') as followers_count,
-               (SELECT COUNT(*) FROM posts WHERE user_id = u.id AND is_repost = false) as posts_count
+               (SELECT COUNT(*) FROM posts WHERE user_id = u.id AND is_repost = false AND community_id IS NULL) as posts_count
         FROM users u
         WHERE u.id = ${userId}
         LIMIT 1

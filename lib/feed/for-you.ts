@@ -133,6 +133,7 @@ export async function loadForYouFeedPage(
       LEFT JOIN posts qp ON qp.id = p.quoted_post_id
       LEFT JOIN users qu ON qu.id = qp.user_id
       WHERE p.created_at <= ${snapshotAt}
+        AND p.community_id IS NULL
         AND (
           COALESCE(u.is_private, false) = false
           OR ${userId ? db`p.user_id = ${userId}` : db`false`}

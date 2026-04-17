@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
+import { loadCommentAccessContext } from '@/lib/server/communities/service'
 import { getRateLimitPolicies } from '@/lib/server/cache/config'
 import { createRateLimitResponse, enforceRateLimit } from '@/lib/server/rate-limit'
 
@@ -24,6 +25,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
 
     const { id: commentId } = await params
+    const accessContext = await withDbRetry((db) => loadCommentAccessContext(db, session.userId, commentId))
+    if (!accessContext?.canRead) {
+      return NextResponse.json({ error: 'Comment not found' }, { status: 404 })
+    }
 
     const rows = await withDbRetry((db) => db`
       WITH target_comment AS (

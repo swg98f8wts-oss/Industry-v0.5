@@ -2,6 +2,7 @@ import { after, NextRequest, NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
 import { enqueueBackgroundJob } from '@/lib/server/jobs/queue'
+import { loadCommentAccessContext } from '@/lib/server/communities/service'
 import { processImmediateBackgroundJobsSafely } from '@/lib/server/jobs/processor'
 
 export async function DELETE(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -14,6 +15,11 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
     const { id: commentId } = await params
     if (!commentId) {
       return NextResponse.json({ error: 'Comment id is required' }, { status: 400 })
+    }
+
+    const accessContext = await withDbRetry((db) => loadCommentAccessContext(db, session.userId, commentId))
+    if (!accessContext?.canRead) {
+      return NextResponse.json({ error: 'Comment not found' }, { status: 404 })
     }
 
     const rows = await withDbRetry((db) => db`

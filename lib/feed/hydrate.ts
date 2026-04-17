@@ -34,6 +34,9 @@ type FeedPostRow = {
   liked: boolean | string | number
   reposted: boolean | string | number
   bookmarked: boolean | string | number
+  community_id?: string | null
+  community_name?: string | null
+  community_visibility?: "public" | "restricted" | "private" | null
 }
 
 type FeedHydrationSeed = {
@@ -88,6 +91,11 @@ function normalizeBasePost(
     liked: toBool(row.liked),
     reposted: toBool(row.reposted),
     bookmarked: toBool(row.bookmarked),
+    community: row.community_id && row.community_name && row.community_visibility ? {
+      id: row.community_id,
+      name: row.community_name,
+      visibility: row.community_visibility,
+    } : null,
     poll: null,
     quoted_post: row.quoted_id ? {
       id: row.quoted_id,
@@ -134,6 +142,7 @@ export async function hydrateFeedPosts(
              p.bookmarks_count
       FROM posts p
       WHERE p.id IN ${db(postIds)}
+        AND p.community_id IS NULL
     ),
     my_likes AS (
       SELECT DISTINCT post_id

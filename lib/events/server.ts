@@ -94,6 +94,7 @@ export async function loadUserAuthorEventAggregates(db: Db, userId: string) {
     FROM post_events pe
     JOIN posts p ON p.id = pe.post_id
     WHERE pe.user_id = ${userId}
+      AND p.community_id IS NULL
       AND pe.event_type IN ${db([...POST_EVENT_INTERACTION_TYPES])}
     GROUP BY p.user_id
     ORDER BY COUNT(*) DESC, p.user_id ASC
@@ -113,6 +114,7 @@ export async function loadUserPostTypeEventAggregates(db: Db, userId: string) {
     JOIN posts p ON p.id = pe.post_id
     LEFT JOIN post_polls poll ON poll.post_id = p.id
     WHERE pe.user_id = ${userId}
+      AND p.community_id IS NULL
       AND pe.event_type IN ${db([...POST_EVENT_INTERACTION_TYPES])}
     GROUP BY post_type
     ORDER BY COUNT(*) DESC, post_type ASC

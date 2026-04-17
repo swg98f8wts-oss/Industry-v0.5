@@ -2,6 +2,7 @@ import { after, NextRequest, NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
 import { createNotification, deleteLikeNotification } from '@/lib/notifications'
+import { loadPostAccessContext } from '@/lib/server/communities/service'
 import { getRateLimitPolicies } from '@/lib/server/cache/config'
 import { enqueueBackgroundJob } from '@/lib/server/jobs/queue'
 import { processImmediateBackgroundJobsSafely } from '@/lib/server/jobs/processor'
@@ -25,6 +26,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
     
     const { id: postId } = await params
+    const accessContext = await withDbRetry((db) => loadPostAccessContext(db, session.userId, postId))
+    if (!accessContext?.canRead) {
+      return NextResponse.json({ error: 'Post not found' }, { status: 404 })
+    }
 
     const rows = await withDbRetry((db) => db`
       WITH deleted AS (
