@@ -50,6 +50,7 @@ import {
 import type {
   AppNotification,
   Comment,
+  CommunityMember,
   CommunityMembershipRequest,
   CommunitySummary,
   Post,
@@ -92,6 +93,12 @@ type SocialGraphResponse = {
 const DEFAULT_PRIVACY = {
   privateAccount: false,
   allowMessages: true,
+}
+
+function getReadableErrorMessage(error: unknown, fallback: string) {
+  return error instanceof Error && error.message
+    ? error.message
+    : fallback
 }
 
 function AppEntrySplash({ t }: { t: Translator }) {
@@ -2615,6 +2622,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
   const [showCommunityRequests, setShowCommunityRequests] = useState(false)
   const [pendingCommunityMembershipActions, setPendingCommunityMembershipActions] = useState<Record<string, boolean>>({})
   const [resolvingCommunityRequests, setResolvingCommunityRequests] = useState<Record<string, boolean>>({})
+  const [updatingCommunityMemberRoles, setUpdatingCommunityMemberRoles] = useState<Record<string, boolean>>({})
   const [searchQuery, setSearchQuery] = useState("")
   const [emailDraft, setEmailDraft] = useState("")
   const [emailCurrentPassword, setEmailCurrentPassword] = useState("")
@@ -2801,6 +2809,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
   )
   const {
     data: myCommunitiesData,
+    error: myCommunitiesError,
     isLoading: isMyCommunitiesLoading,
     isValidating: isMyCommunitiesValidating,
   } = useSWR(
@@ -2811,6 +2820,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
   )
   const {
     data: discoverCommunitiesData,
+    error: discoverCommunitiesError,
     isLoading: isDiscoverCommunitiesLoading,
     isValidating: isDiscoverCommunitiesValidating,
   } = useSWR(
@@ -2821,6 +2831,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
   )
   const {
     data: communitySearchData,
+    error: communitySearchError,
     isLoading: isCommunitySearchLoading,
     isValidating: isCommunitySearchValidating,
   } = useSWR(
@@ -2847,6 +2858,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
       : null
   const {
     data: activeCommunityPostsData,
+    error: activeCommunityPostsError,
     isLoading: isActiveCommunityPostsLoading,
     isValidating: isActiveCommunityPostsValidating,
   } = useSWR(
@@ -2859,9 +2871,22 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
       : null
   const {
     data: activeCommunityRequestsData,
+    error: activeCommunityRequestsError,
     isLoading: isActiveCommunityRequestsLoading,
   } = useSWR(
     activeCommunityRequestsKey,
+    fetcher,
+  )
+  const activeCommunityMembersKey =
+    authed && activeCommunityId && showCommunityRequests && activeCommunityData?.community?.can_manage_requests
+      ? `/api/communities/${encodeURIComponent(activeCommunityId)}/members`
+      : null
+  const {
+    data: activeCommunityMembersData,
+    error: activeCommunityMembersError,
+    isLoading: isActiveCommunityMembersLoading,
+  } = useSWR(
+    activeCommunityMembersKey,
     fetcher,
   )
 
@@ -3065,6 +3090,27 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     [activeCommunityPostsData?.posts, filterHiddenPosts],
   )
   const activeCommunityRequests: CommunityMembershipRequest[] = activeCommunityRequestsData?.requests || []
+  const activeCommunityMembers: CommunityMember[] = activeCommunityMembersData?.members || []
+  const communitiesPanelError =
+    debouncedSearchQuery.trim().length > 0
+      ? communitySearchError
+      : myCommunitiesError || discoverCommunitiesError
+  const communitiesPanelErrorMessage =
+    communitiesPanelError
+      ? getReadableErrorMessage(communitiesPanelError, t("somethingWrong"))
+      : null
+  const activeCommunityPostsErrorMessage =
+    activeCommunityPostsError
+      ? getReadableErrorMessage(activeCommunityPostsError, t("communityPostsLoadFailed"))
+      : null
+  const activeCommunityRequestsErrorMessage =
+    activeCommunityRequestsError
+      ? getReadableErrorMessage(activeCommunityRequestsError, t("communityRequestsLoadFailed"))
+      : null
+  const activeCommunityMembersErrorMessage =
+    activeCommunityMembersError
+      ? getReadableErrorMessage(activeCommunityMembersError, t("communityMembersLoadFailed"))
+      : null
   const tagPosts: Post[] = useMemo(
     () => filterHiddenPosts(tagPostsData?.posts || []),
     [filterHiddenPosts, tagPostsData?.posts],
@@ -3249,12 +3295,14 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
       activeCommunityDetailKey,
       activeCommunityPostsKey,
       activeCommunityRequestsKey,
+      activeCommunityMembersKey,
     ]
 
     return keys.filter((key): key is string => Boolean(key))
   }, [
     activeCommunityDetailKey,
     activeCommunityId,
+    activeCommunityMembersKey,
     activeCommunityPostsKey,
     activeCommunityRequestsKey,
     debouncedSearchQuery,
@@ -3262,10 +3310,8 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     searchFilter,
   ])
 
-  const revalidateCommunityCollections = useCallback(() => {
-    getCommunityCacheKeys().forEach((key) => {
-      void mutate(key)
-    })
+  const revalidateCommunityCollections = useCallback(async () => {
+    await Promise.all(getCommunityCacheKeys().map((key) => mutate(key)))
   }, [getCommunityCacheKeys])
 
   const revalidatePostCollections = useCallback(() => {
@@ -4308,7 +4354,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
         throw new Error(data?.error || t("somethingWrong"))
       }
 
-      await mutate((key) => typeof key === "string" && key.startsWith("/api/communities"))
+      await revalidateCommunityCollections()
       setSearchQuery("")
       handleOpenCommunity(String(data.community.id))
     } catch (error) {
@@ -4318,7 +4364,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     } finally {
       setCreatingCommunity(false)
     }
-  }, [creatingCommunity, handleOpenCommunity, t])
+  }, [creatingCommunity, handleOpenCommunity, revalidateCommunityCollections, t])
 
   const handleJoinCommunity = useCallback(async (communityId: string) => {
     if (pendingCommunityMembershipActions[communityId]) {
@@ -4334,7 +4380,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
         throw new Error(data?.error || t("somethingWrong"))
       }
 
-      await mutate((key) => typeof key === "string" && key.startsWith("/api/communities"))
+      await revalidateCommunityCollections()
     } catch (error) {
       if (typeof window !== "undefined") {
         window.alert(error instanceof Error ? error.message : t("somethingWrong"))
@@ -4346,7 +4392,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
         return next
       })
     }
-  }, [pendingCommunityMembershipActions, t])
+  }, [pendingCommunityMembershipActions, revalidateCommunityCollections, t])
 
   const handleLeaveCommunity = useCallback(async (communityId: string) => {
     if (pendingCommunityMembershipActions[communityId]) {
@@ -4362,7 +4408,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
         throw new Error(data?.error || t("somethingWrong"))
       }
 
-      await mutate((key) => typeof key === "string" && key.startsWith("/api/communities"))
+      await revalidateCommunityCollections()
     } catch (error) {
       if (typeof window !== "undefined") {
         window.alert(error instanceof Error ? error.message : t("somethingWrong"))
@@ -4374,7 +4420,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
         return next
       })
     }
-  }, [pendingCommunityMembershipActions, t])
+  }, [pendingCommunityMembershipActions, revalidateCommunityCollections, t])
 
   const handleWriteCommunityPost = useCallback(() => {
     if (!activeCommunity) {
@@ -4407,7 +4453,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
         throw new Error(data?.error || t("somethingWrong"))
       }
 
-      await mutate((key) => typeof key === "string" && key.startsWith("/api/communities"))
+      await revalidateCommunityCollections()
     } catch (error) {
       if (typeof window !== "undefined") {
         window.alert(error instanceof Error ? error.message : t("somethingWrong"))
@@ -4419,7 +4465,42 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
         return next
       })
     }
-  }, [activeCommunityId, resolvingCommunityRequests, t])
+  }, [activeCommunityId, revalidateCommunityCollections, resolvingCommunityRequests, t])
+
+  const handleChangeCommunityMemberRole = useCallback(async (
+    userId: string,
+    role: "member" | "moderator",
+  ) => {
+    if (!activeCommunityId || updatingCommunityMemberRoles[userId]) {
+      return
+    }
+
+    setUpdatingCommunityMemberRoles((current) => ({ ...current, [userId]: true }))
+
+    try {
+      const res = await fetch(`/api/communities/${activeCommunityId}/members`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId, role }),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || t("somethingWrong"))
+      }
+
+      await revalidateCommunityCollections()
+    } catch (error) {
+      if (typeof window !== "undefined") {
+        window.alert(error instanceof Error ? error.message : t("somethingWrong"))
+      }
+    } finally {
+      setUpdatingCommunityMemberRoles((current) => {
+        const next = { ...current }
+        delete next[userId]
+        return next
+      })
+    }
+  }, [activeCommunityId, revalidateCommunityCollections, t, updatingCommunityMemberRoles])
 
   const handleNotificationOpen = useCallback(() => {
     navigateToPage("notifications")
@@ -4901,14 +4982,20 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
               community={activeCommunity}
               posts={activeCommunityPosts}
               requests={activeCommunityRequests}
+              members={activeCommunityMembers}
               showRequests={showCommunityRequests}
               isPostsLoading={
                 isActiveCommunityPostsLoading
                 || (isActiveCommunityPostsValidating && activeCommunityPostsData === undefined)
               }
               isRequestsLoading={isActiveCommunityRequestsLoading}
+              isMembersLoading={isActiveCommunityMembersLoading}
+              postsErrorMessage={activeCommunityPostsErrorMessage}
+              requestsErrorMessage={activeCommunityRequestsErrorMessage}
+              membersErrorMessage={activeCommunityMembersErrorMessage}
               pendingMembershipAction={Boolean(activeCommunityId && pendingCommunityMembershipActions[activeCommunityId])}
               resolvingRequests={resolvingCommunityRequests}
+              pendingRoleChanges={updatingCommunityMemberRoles}
               currentUserId={currentUser?.id}
               pendingPollVotes={pendingPollVotes}
               postLabels={postLabels}
@@ -4923,6 +5010,24 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
               onToggleRequests={() => setShowCommunityRequests((current) => !current)}
               onResolveRequest={(userId, action) => {
                 void handleResolveCommunityRequest(userId, action)
+              }}
+              onChangeMemberRole={(userId, role) => {
+                void handleChangeCommunityMemberRole(userId, role)
+              }}
+              onRetryPosts={() => {
+                if (activeCommunityPostsKey) {
+                  void mutate(activeCommunityPostsKey)
+                }
+              }}
+              onRetryRequests={() => {
+                if (activeCommunityRequestsKey) {
+                  void mutate(activeCommunityRequestsKey)
+                }
+              }}
+              onRetryMembers={() => {
+                if (activeCommunityMembersKey) {
+                  void mutate(activeCommunityMembersKey)
+                }
               }}
               onLike={handleLike}
               onRepost={handleRepost}
@@ -4957,16 +5062,20 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
                     type="button"
                     onClick={handleCloseCommunityDetail}
                     style={{
+                      width: 32,
+                      height: 32,
+                      borderRadius: "50%",
                       border: "none",
-                      background: "transparent",
+                      background: "var(--ui-surface)",
                       color: "var(--ui-text)",
-                      fontSize: "18px",
-                      fontWeight: 800,
                       cursor: "pointer",
                       padding: 0,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
                     }}
                   >
-                    {"<"}
+                    <BackIcon size={18} />
                   </button>
                   <div
                     data-ru-font="display"
@@ -5080,6 +5189,10 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
                   searchResults={communitySearchResults}
                   creatingCommunity={creatingCommunity}
                   pendingMembershipActions={pendingCommunityMembershipActions}
+                  errorMessage={communitiesPanelErrorMessage}
+                  onRetry={() => {
+                    void revalidateCommunityCollections()
+                  }}
                   onCreateCommunity={(input) => {
                     void handleCreateCommunity(input)
                   }}

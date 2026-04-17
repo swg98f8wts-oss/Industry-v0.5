@@ -1,0 +1,339 @@
+<style>
+  .stage {
+    max-width: 420px;
+    margin: 0 auto;
+  }
+
+  .stage h2 {
+    margin-bottom: 10px;
+  }
+
+  .stage .subtitle {
+    margin-bottom: 18px;
+  }
+
+  .phone-shell {
+    border-radius: 32px;
+    padding: 14px;
+    background:
+      radial-gradient(circle at 100% 0%, rgba(29,155,240,0.14) 0%, rgba(29,155,240,0) 32%),
+      linear-gradient(180deg, rgba(255,255,255,0.03) 0%, rgba(255,255,255,0.015) 100%);
+    border: 1px solid rgba(255,255,255,0.06);
+  }
+
+  .phone {
+    overflow: hidden;
+    border-radius: 28px;
+    background: #0d0f14;
+    border: 1px solid rgba(255,255,255,0.08);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.04);
+  }
+
+  .topbar {
+    padding: 15px 15px 14px;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+    background: linear-gradient(180deg, rgba(14,16,22,0.98) 0%, rgba(10,12,17,0.96) 100%);
+  }
+
+  .brand-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 13px;
+    font-size: 12px;
+    color: rgba(255,255,255,0.58);
+  }
+
+  .top-actions {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .titles {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .screen-title {
+    font-size: 21px;
+    line-height: 1;
+    font-weight: 800;
+    letter-spacing: -0.05em;
+    color: #fff;
+  }
+
+  .screen-copy {
+    margin-top: 8px;
+    font-size: 12px;
+    line-height: 1.55;
+    color: rgba(255,255,255,0.5);
+  }
+
+  .create-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 11px 13px;
+    border-radius: 18px;
+    background: linear-gradient(180deg, #2aa8fb 0%, #1d9bf0 100%);
+    color: #fff;
+    font-size: 10px;
+    line-height: 1;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    box-shadow: 0 14px 28px rgba(29,155,240,0.22);
+    white-space: nowrap;
+  }
+
+  .create-button .plus {
+    display: inline-flex;
+    width: 18px;
+    height: 18px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.18);
+    font-size: 13px;
+    font-weight: 700;
+  }
+
+  .access-pills {
+    display: flex;
+    gap: 7px;
+    flex-wrap: wrap;
+    margin-top: 14px;
+  }
+
+  .access-pill {
+    padding: 7px 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(255,255,255,0.08);
+    background: rgba(255,255,255,0.03);
+    font-size: 10px;
+    color: rgba(255,255,255,0.67);
+  }
+
+  .content {
+    padding: 14px 15px 16px;
+  }
+
+  .section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 11px;
+    gap: 10px;
+  }
+
+  .section-title {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: rgba(255,255,255,0.95);
+  }
+
+  .section-link {
+    font-size: 11px;
+    color: rgba(255,255,255,0.44);
+  }
+
+  .community-list {
+    display: grid;
+    gap: 10px;
+  }
+
+  .community-card {
+    padding: 12px;
+    border-radius: 18px;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(255,255,255,0.06);
+  }
+
+  .community-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .community-title {
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.25;
+    letter-spacing: -0.02em;
+    color: #fff;
+  }
+
+  .community-desc {
+    margin-top: 4px;
+    font-size: 11px;
+    line-height: 1.5;
+    color: rgba(255,255,255,0.48);
+  }
+
+  .visibility {
+    padding: 6px 8px;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.05);
+    color: rgba(255,255,255,0.68);
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .community-meta {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 9px;
+    font-size: 10px;
+    color: rgba(255,255,255,0.36);
+  }
+
+  .community-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 11px;
+  }
+
+  .primary, .secondary {
+    padding: 8px 11px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+  }
+
+  .primary {
+    background: #1d9bf0;
+    color: #fff;
+  }
+
+  .secondary {
+    border: 1px solid rgba(255,255,255,0.11);
+    color: rgba(255,255,255,0.72);
+  }
+
+  .note {
+    margin-top: 16px;
+    padding: 14px 15px;
+    border-radius: 18px;
+    border: 1px solid rgba(255,255,255,0.06);
+    background: rgba(255,255,255,0.025);
+    font-size: 12px;
+    line-height: 1.55;
+    color: rgba(255,255,255,0.58);
+  }
+
+  .note strong {
+    color: rgba(255,255,255,0.88);
+  }
+</style>
+
+<div class="stage">
+  <h2>Communities: mobile-first refinement</h2>
+  <p class="subtitle">Same direction as option A, but rebuilt as a real phone screen: tighter rhythm, clearer top action, less explanation, better balance.</p>
+
+  <div class="phone-shell option" data-choice="mobile-refined" onclick="toggleSelect(this)">
+    <div class="phone">
+      <div class="topbar">
+        <div class="brand-row">
+          <span>/ Industry</span>
+          <span>Discover communities</span>
+        </div>
+
+        <div class="top-actions">
+          <div class="titles">
+            <div class="screen-title">Communities</div>
+            <div class="screen-copy">
+              Communities — место, где проще получить внимание. Пост внутри community получает больше охвата для конкретной аудитории, чем обычный.
+            </div>
+          </div>
+
+          <div class="create-button">
+            <span class="plus">+</span>
+            <span>Create</span>
+          </div>
+        </div>
+
+        <div class="access-pills">
+          <span class="access-pill">Public: join now</span>
+          <span class="access-pill">Restricted: request to post</span>
+          <span class="access-pill">Private: request to enter</span>
+        </div>
+      </div>
+
+      <div class="content">
+        <div class="section-head">
+          <span class="section-title">Featured to explore</span>
+          <span class="section-link">See all</span>
+        </div>
+
+        <div class="community-list">
+          <div class="community-card">
+            <div class="community-top">
+              <div>
+                <div class="community-title">AI Product Systems</div>
+                <div class="community-desc">Roadmaps, evaluation loops, and product decisions under active discussion.</div>
+              </div>
+              <span class="visibility">Restricted</span>
+            </div>
+            <div class="community-meta">
+              <span>186 members</span>
+              <span>24 posts this week</span>
+            </div>
+            <div class="community-actions">
+              <span class="primary">Request access</span>
+              <span class="secondary">Open</span>
+            </div>
+          </div>
+
+          <div class="community-card">
+            <div class="community-top">
+              <div>
+                <div class="community-title">Creative Ops Circle</div>
+                <div class="community-desc">A smaller high-context room for launch reviews, critique, and operating rituals.</div>
+              </div>
+              <span class="visibility">Private</span>
+            </div>
+            <div class="community-meta">
+              <span>42 members</span>
+              <span>Approval required</span>
+            </div>
+            <div class="community-actions">
+              <span class="primary">Request access</span>
+              <span class="secondary">Open</span>
+            </div>
+          </div>
+
+          <div class="community-card">
+            <div class="community-top">
+              <div>
+                <div class="community-title">Market Structure Desk</div>
+                <div class="community-desc">Open discussion around regulation, exchange mechanics, and market infrastructure.</div>
+              </div>
+              <span class="visibility">Public</span>
+            </div>
+            <div class="community-meta">
+              <span>260 members</span>
+              <span>Immediate access</span>
+            </div>
+            <div class="community-actions">
+              <span class="primary">Join</span>
+              <span class="secondary">Open</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="note">
+    <strong>What changed:</strong> mobile-first composition, calmer vertical rhythm, stronger but still native create action, and the value proposition now explains why communities matter without sounding like a tooltip.
+  </div>
+</div>

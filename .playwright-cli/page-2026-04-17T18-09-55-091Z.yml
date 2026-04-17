@@ -1,0 +1,31 @@
+- generic [ref=e1]:
+  - alert [ref=e6]
+  - generic [ref=e33]:
+    - generic [ref=e34]:
+      - generic:
+        - generic: ↓
+        - generic: Pull to refresh
+      - generic [ref=e37]: Search
+      - generic [ref=e38]:
+        - generic [ref=e39]:
+          - img [ref=e40]
+          - textbox "Search posts, people..." [active] [ref=e43]
+        - generic [ref=e44]:
+          - button "Posts" [ref=e45] [cursor=pointer]
+          - button "Tags" [ref=e46] [cursor=pointer]
+          - button "Accounts" [ref=e47] [cursor=pointer]
+          - button "Communities" [ref=e48] [cursor=pointer]
+        - generic [ref=e50]: Trending
+    - navigation [ref=e51]:
+      - button [ref=e52] [cursor=pointer]:
+        - img [ref=e54]
+      - button [ref=e57] [cursor=pointer]:
+        - img [ref=e60]
+      - button [ref=e63] [cursor=pointer]:
+        - img [ref=e65]
+      - button [ref=e68] [cursor=pointer]:
+        - img [ref=e70]
+      - button "1" [ref=e72] [cursor=pointer]:
+        - generic [ref=e73]:
+          - img [ref=e74]
+          - generic: "1"

@@ -1,0 +1,51 @@
+- generic [ref=e1]:
+  - alert [ref=e6]
+  - generic [ref=e33]:
+    - generic [ref=e34]:
+      - generic:
+        - generic: ↓
+        - generic: Pull to refresh
+      - generic [ref=e37]: Search
+      - generic [ref=e38]:
+        - generic [ref=e39]:
+          - img [ref=e40]
+          - textbox "Search posts, people..." [ref=e43]
+        - generic [ref=e44]:
+          - button "Posts" [ref=e45] [cursor=pointer]
+          - button "Tags" [ref=e46] [cursor=pointer]
+          - button "Accounts" [ref=e47] [cursor=pointer]
+          - button "Communities" [active] [ref=e48] [cursor=pointer]
+        - generic [ref=e77]:
+          - generic [ref=e78]:
+            - generic [ref=e79]:
+              - generic [ref=e80]:
+                - generic [ref=e81]: / Industry
+                - generic [ref=e82]: Discover communities
+              - generic [ref=e83]: Communities
+              - generic [ref=e84]: Communities are where it is easier to earn attention. A post inside a community reaches a more relevant audience than a regular one.
+            - button "Create community" [ref=e85] [cursor=pointer]:
+              - generic [ref=e86]: +
+              - generic [ref=e87]: Create community
+            - generic [ref=e88]:
+              - generic [ref=e90]: "Public: join now"
+              - generic [ref=e92]: "Restricted: request to post"
+              - generic [ref=e94]: "Private: request to enter"
+          - generic [ref=e95]:
+            - generic [ref=e96]: Discover communities
+            - generic [ref=e97]: No communities to discover right now.
+          - generic [ref=e98]:
+            - generic [ref=e99]: My communities
+            - generic [ref=e100]: You have not joined any communities yet.
+    - navigation [ref=e51]:
+      - button [ref=e52] [cursor=pointer]:
+        - img [ref=e54]
+      - button [ref=e57] [cursor=pointer]:
+        - img [ref=e60]
+      - button [ref=e63] [cursor=pointer]:
+        - img [ref=e65]
+      - button [ref=e68] [cursor=pointer]:
+        - img [ref=e70]
+      - button "1" [ref=e72] [cursor=pointer]:
+        - generic [ref=e73]:
+          - img [ref=e74]
+          - generic: "1"

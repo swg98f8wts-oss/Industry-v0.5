@@ -1,0 +1,353 @@
+<style>
+  .intro {
+    max-width: 860px;
+    margin-bottom: 26px;
+  }
+
+  .intro h2 {
+    margin-bottom: 10px;
+  }
+
+  .intro p {
+    margin: 0;
+  }
+
+  .single-view {
+    display: grid;
+    grid-template-columns: minmax(0, 720px) minmax(260px, 320px);
+    gap: 22px;
+    align-items: start;
+  }
+
+  .phone-wrap {
+    border-radius: 30px;
+    padding: 18px;
+    background:
+      radial-gradient(circle at 100% 0%, rgba(29,155,240,0.13) 0%, rgba(29,155,240,0) 28%),
+      linear-gradient(180deg, rgba(255,255,255,0.03) 0%, rgba(255,255,255,0.015) 100%);
+    border: 1px solid rgba(255,255,255,0.06);
+  }
+
+  .phone {
+    border-radius: 30px;
+    overflow: hidden;
+    background: #0d0f14;
+    border: 1px solid rgba(255,255,255,0.08);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.05);
+  }
+
+  .screen-top {
+    padding: 16px 16px 14px;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+    background: linear-gradient(180deg, rgba(15,17,23,0.98) 0%, rgba(11,13,18,0.96) 100%);
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 14px;
+    font-size: 12px;
+    color: rgba(255,255,255,0.62);
+  }
+
+  .title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .screen-title {
+    font-size: 21px;
+    line-height: 1;
+    font-weight: 800;
+    letter-spacing: -0.05em;
+    color: white;
+  }
+
+  .screen-subtitle {
+    margin-top: 7px;
+    max-width: 280px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: rgba(255,255,255,0.46);
+  }
+
+  .create-button {
+    padding: 11px 14px;
+    border-radius: 999px;
+    background: #1d9bf0;
+    color: white;
+    font-size: 11px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    box-shadow: 0 16px 30px rgba(29,155,240,0.22);
+    white-space: nowrap;
+  }
+
+  .access-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 14px;
+  }
+
+  .access-pill {
+    padding: 7px 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(255,255,255,0.08);
+    background: rgba(255,255,255,0.03);
+    font-size: 10px;
+    line-height: 1;
+    color: rgba(255,255,255,0.65);
+  }
+
+  .content {
+    padding: 16px;
+  }
+
+  .section-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+
+  .section-label {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: rgba(255,255,255,0.95);
+  }
+
+  .section-link {
+    font-size: 11px;
+    color: rgba(255,255,255,0.48);
+  }
+
+  .list {
+    display: grid;
+    gap: 10px;
+  }
+
+  .community-card {
+    padding: 12px;
+    border-radius: 18px;
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(255,255,255,0.06);
+  }
+
+  .community-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .community-name {
+    font-size: 13px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: white;
+  }
+
+  .community-copy {
+    margin-top: 4px;
+    font-size: 11px;
+    line-height: 1.5;
+    color: rgba(255,255,255,0.47);
+  }
+
+  .visibility {
+    padding: 6px 8px;
+    border-radius: 999px;
+    background: rgba(255,255,255,0.05);
+    color: rgba(255,255,255,0.68);
+    font-size: 9px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+
+  .meta {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 10px;
+    font-size: 10px;
+    color: rgba(255,255,255,0.36);
+  }
+
+  .actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 11px;
+  }
+
+  .primary, .secondary {
+    padding: 8px 11px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+  }
+
+  .primary {
+    background: #1d9bf0;
+    color: white;
+  }
+
+  .secondary {
+    border: 1px solid rgba(255,255,255,0.11);
+    color: rgba(255,255,255,0.72);
+  }
+
+  .sidebar {
+    border-radius: 24px;
+    padding: 18px;
+    background: rgba(255,255,255,0.025);
+    border: 1px solid rgba(255,255,255,0.06);
+  }
+
+  .sidebar h3 {
+    margin: 0 0 10px;
+    font-size: 16px;
+    letter-spacing: -0.03em;
+  }
+
+  .sidebar p {
+    margin: 0 0 16px;
+    font-size: 13px;
+    line-height: 1.6;
+    color: rgba(255,255,255,0.66);
+  }
+
+  .note-list {
+    display: grid;
+    gap: 9px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: rgba(255,255,255,0.48);
+  }
+
+  .note-list strong {
+    color: rgba(255,255,255,0.86);
+  }
+
+  @media (max-width: 1100px) {
+    .single-view {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+
+<div class="intro">
+  <h2>Communities: refined direction</h2>
+  <p class="subtitle">
+    This is the tighter hybrid: the clarity of the directory approach stays, but the screen still feels like a premium part of Industry rather than a plain list.
+  </p>
+</div>
+
+<div class="single-view">
+  <div class="phone-wrap">
+    <div class="phone option" data-choice="refined-a" onclick="toggleSelect(this)">
+      <div class="screen-top">
+        <div class="brand">
+          <span>/ Industry</span>
+          <span>Discover communities</span>
+        </div>
+        <div class="title-row">
+          <div>
+            <div class="screen-title">Communities</div>
+            <div class="screen-subtitle">Find the right room for your work, or open one with a clear access model.</div>
+          </div>
+          <div class="create-button">Create community</div>
+        </div>
+        <div class="access-row">
+          <span class="access-pill">Public: join now</span>
+          <span class="access-pill">Restricted: request to post</span>
+          <span class="access-pill">Private: request to enter</span>
+        </div>
+      </div>
+
+      <div class="content">
+        <div class="section-row">
+          <span class="section-label">Featured to explore</span>
+          <span class="section-link">See all</span>
+        </div>
+        <div class="list">
+          <div class="community-card">
+            <div class="community-top">
+              <div>
+                <div class="community-name">AI Product Systems</div>
+                <div class="community-copy">Roadmaps, evaluation loops, and product decisions under active discussion.</div>
+              </div>
+              <span class="visibility">Restricted</span>
+            </div>
+            <div class="meta">
+              <span>186 members</span>
+              <span>24 posts this week</span>
+              <span>Owner-led</span>
+            </div>
+            <div class="actions">
+              <span class="primary">Request access</span>
+              <span class="secondary">Open</span>
+            </div>
+          </div>
+
+          <div class="community-card">
+            <div class="community-top">
+              <div>
+                <div class="community-name">Creative Ops Circle</div>
+                <div class="community-copy">A smaller professional room for launch reviews, critique, and operating rituals.</div>
+              </div>
+              <span class="visibility">Private</span>
+            </div>
+            <div class="meta">
+              <span>42 members</span>
+              <span>High-context</span>
+              <span>Approval required</span>
+            </div>
+            <div class="actions">
+              <span class="primary">Request access</span>
+              <span class="secondary">Open</span>
+            </div>
+          </div>
+
+          <div class="community-card">
+            <div class="community-top">
+              <div>
+                <div class="community-name">Market Structure Desk</div>
+                <div class="community-copy">Open discussion around regulation, exchange mechanics, and market infrastructure.</div>
+              </div>
+              <span class="visibility">Public</span>
+            </div>
+            <div class="meta">
+              <span>260 members</span>
+              <span>Immediate access</span>
+              <span>Daily activity</span>
+            </div>
+            <div class="actions">
+              <span class="primary">Join</span>
+              <span class="secondary">Open</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sidebar">
+    <h3>What changed</h3>
+    <p>This version keeps the recommended direction, but trims the top so the screen becomes more obvious in one glance.</p>
+    <div class="note-list">
+      <div><strong>Create community</strong> is now a strong top action instead of a secondary control.</div>
+      <div><strong>How it works</strong> is removed as a separate explainer block.</div>
+      <div><strong>Access logic</strong> remains visible, but only as compact pills.</div>
+      <div><strong>Discovery list</strong> stays premium and calm, but reads faster like a product directory.</div>
+      <div><strong>Overall mood</strong> is “professional hub” first, “curated circle” second.</div>
+    </div>
+  </div>
+</div>

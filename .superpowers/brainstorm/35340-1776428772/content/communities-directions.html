@@ -1,0 +1,501 @@
+<style>
+  .page-intro {
+    max-width: 920px;
+    margin-bottom: 28px;
+  }
+
+  .page-intro h2 {
+    margin-bottom: 10px;
+  }
+
+  .page-intro p {
+    margin: 0;
+  }
+
+  .direction-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+  }
+
+  .direction-card {
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 24px;
+    overflow: hidden;
+    background: rgba(255,255,255,0.02);
+    cursor: pointer;
+  }
+
+  .direction-card.selected {
+    box-shadow: 0 0 0 1px rgba(29,155,240,0.65), 0 24px 60px rgba(29,155,240,0.16);
+  }
+
+  .direction-preview {
+    background: linear-gradient(180deg, #0d0f14 0%, #090b10 100%);
+    padding: 18px;
+    min-height: 410px;
+  }
+
+  .phone {
+    border-radius: 28px;
+    border: 1px solid rgba(255,255,255,0.09);
+    background: #0d0f14;
+    overflow: hidden;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.06);
+  }
+
+  .phone-top {
+    padding: 14px 16px 10px;
+    border-bottom: 1px solid rgba(255,255,255,0.06);
+    background: linear-gradient(180deg, rgba(18,20,27,0.95) 0%, rgba(12,14,19,0.92) 100%);
+  }
+
+  .brand-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+    color: rgba(255,255,255,0.92);
+    font-size: 12px;
+    letter-spacing: 0.02em;
+  }
+
+  .screen-title {
+    font-size: 19px;
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    color: white;
+  }
+
+  .screen-subtitle {
+    margin-top: 5px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: rgba(255,255,255,0.48);
+  }
+
+  .hero-band {
+    margin-top: 12px;
+    border-radius: 18px;
+    padding: 14px;
+    background: linear-gradient(135deg, rgba(29,155,240,0.16) 0%, rgba(255,255,255,0.05) 52%, rgba(255,255,255,0.02) 100%);
+    border: 1px solid rgba(255,255,255,0.08);
+  }
+
+  .hero-kicker {
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: rgba(255,255,255,0.48);
+  }
+
+  .hero-copy {
+    margin-top: 6px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: rgba(255,255,255,0.86);
+  }
+
+  .pill-row {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 11px;
+  }
+
+  .mini-pill {
+    padding: 7px 10px;
+    border-radius: 999px;
+    border: 1px solid rgba(255,255,255,0.1);
+    font-size: 10px;
+    color: rgba(255,255,255,0.72);
+    background: rgba(255,255,255,0.03);
+  }
+
+  .content-block {
+    padding: 14px 16px 16px;
+  }
+
+  .section-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 8px 0 10px;
+  }
+
+  .section-label {
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: rgba(255,255,255,0.92);
+  }
+
+  .section-action {
+    font-size: 11px;
+    color: rgba(255,255,255,0.54);
+  }
+
+  .community-list {
+    display: grid;
+    gap: 10px;
+  }
+
+  .community-item {
+    border-radius: 18px;
+    border: 1px solid rgba(255,255,255,0.06);
+    background: rgba(255,255,255,0.03);
+    padding: 12px;
+  }
+
+  .community-top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+  }
+
+  .community-name {
+    font-size: 13px;
+    font-weight: 700;
+    color: white;
+    letter-spacing: -0.02em;
+  }
+
+  .community-meta {
+    margin-top: 4px;
+    font-size: 11px;
+    line-height: 1.45;
+    color: rgba(255,255,255,0.46);
+  }
+
+  .community-tag {
+    padding: 6px 8px;
+    border-radius: 999px;
+    font-size: 9px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: rgba(255,255,255,0.72);
+    background: rgba(255,255,255,0.06);
+  }
+
+  .metric-row {
+    display: flex;
+    gap: 10px;
+    margin-top: 10px;
+    font-size: 10px;
+    color: rgba(255,255,255,0.42);
+  }
+
+  .cta-row {
+    display: flex;
+    gap: 8px;
+    margin-top: 11px;
+  }
+
+  .cta-primary, .cta-secondary {
+    border-radius: 999px;
+    padding: 8px 11px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.01em;
+  }
+
+  .cta-primary {
+    background: #1d9bf0;
+    color: white;
+  }
+
+  .cta-secondary {
+    border: 1px solid rgba(255,255,255,0.12);
+    color: rgba(255,255,255,0.72);
+    background: rgba(255,255,255,0.03);
+  }
+
+  .ambient-orbs {
+    position: relative;
+    overflow: hidden;
+  }
+
+  .ambient-orbs::before,
+  .ambient-orbs::after {
+    content: "";
+    position: absolute;
+    border-radius: 999px;
+    filter: blur(2px);
+    pointer-events: none;
+  }
+
+  .ambient-orbs::before {
+    width: 88px;
+    height: 88px;
+    top: -16px;
+    right: -18px;
+    background: radial-gradient(circle, rgba(29,155,240,0.22) 0%, rgba(29,155,240,0) 70%);
+  }
+
+  .ambient-orbs::after {
+    width: 64px;
+    height: 64px;
+    bottom: 16px;
+    left: -12px;
+    background: radial-gradient(circle, rgba(255,255,255,0.09) 0%, rgba(255,255,255,0) 72%);
+  }
+
+  .detail-card {
+    margin-top: 10px;
+    border-radius: 20px;
+    border: 1px solid rgba(255,255,255,0.07);
+    background: linear-gradient(180deg, rgba(255,255,255,0.04) 0%, rgba(255,255,255,0.02) 100%);
+    padding: 14px;
+  }
+
+  .detail-divider {
+    height: 1px;
+    margin: 12px 0;
+    background: rgba(255,255,255,0.06);
+  }
+
+  .option-summary {
+    padding: 16px 18px 18px;
+  }
+
+  .option-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+
+  .option-title {
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+  }
+
+  .recommended {
+    padding: 5px 8px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #79c6ff;
+    background: rgba(29,155,240,0.12);
+  }
+
+  .option-copy {
+    font-size: 13px;
+    line-height: 1.6;
+    color: rgba(255,255,255,0.7);
+    margin-bottom: 12px;
+  }
+
+  .tradeoff-list {
+    display: grid;
+    gap: 6px;
+    font-size: 12px;
+    line-height: 1.5;
+    color: rgba(255,255,255,0.54);
+  }
+
+  @media (max-width: 1100px) {
+    .direction-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
+
+<div class="page-intro">
+  <h2>Communities: visual directions</h2>
+  <p class="subtitle">
+    All three keep the platform minimal and native to Industry. The difference is where the emphasis lands:
+    discoverability, editorial atmosphere, or operational clarity.
+  </p>
+</div>
+
+<div class="direction-grid">
+  <div class="direction-card selected" data-choice="a" onclick="toggleSelect(this)">
+    <div class="direction-preview">
+      <div class="phone ambient-orbs">
+        <div class="phone-top">
+          <div class="brand-row">
+            <span>/ Industry</span>
+            <span>Discover</span>
+          </div>
+          <div class="screen-title">Communities</div>
+          <div class="screen-subtitle">Professional hubs with enough warmth to feel inhabited, not corporate.</div>
+          <div class="hero-band">
+            <div class="hero-kicker">How it works</div>
+            <div class="hero-copy">Discover by signal, enter by access model, create your own space when the right one does not exist yet.</div>
+            <div class="pill-row">
+              <span class="mini-pill">Public: join instantly</span>
+              <span class="mini-pill">Restricted: read first</span>
+              <span class="mini-pill">Private: request access</span>
+            </div>
+          </div>
+        </div>
+        <div class="content-block">
+          <div class="section-row">
+            <span class="section-label">Featured to explore</span>
+            <span class="section-action">Create your own</span>
+          </div>
+          <div class="community-list">
+            <div class="community-item">
+              <div class="community-top">
+                <div>
+                  <div class="community-name">AI Product Systems</div>
+                  <div class="community-meta">Roadmaps, evaluation loops, operating habits.</div>
+                </div>
+                <span class="community-tag">Restricted</span>
+              </div>
+              <div class="metric-row"><span>186 members</span><span>24 posts this week</span></div>
+              <div class="cta-row"><span class="cta-primary">Request access</span><span class="cta-secondary">Open</span></div>
+            </div>
+            <div class="community-item">
+              <div class="community-top">
+                <div>
+                  <div class="community-name">Creative Ops Circle</div>
+                  <div class="community-meta">Small, high-context room for launch process and critique.</div>
+                </div>
+                <span class="community-tag">Private</span>
+              </div>
+              <div class="metric-row"><span>42 members</span><span>Owner-led</span></div>
+              <div class="cta-row"><span class="cta-primary">Request access</span><span class="cta-secondary">Why private</span></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="option-summary">
+      <div class="option-header">
+        <div class="option-title">A. Professional Hubs with Soft Gravity</div>
+        <span class="recommended">Recommended</span>
+      </div>
+      <div class="option-copy">Discover-first, with clear access logic and a nearby “create community” action. Feels serious, but not sterile.</div>
+      <div class="tradeoff-list">
+        <div>Strength: users understand what communities are immediately.</div>
+        <div>Strength: balances joining and creating without crowding the top.</div>
+        <div>Tradeoff: slightly more structured than the moodier alternatives.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="direction-card" data-choice="b" onclick="toggleSelect(this)">
+    <div class="direction-preview">
+      <div class="phone">
+        <div class="phone-top">
+          <div class="brand-row">
+            <span>/ Industry</span>
+            <span>Signals</span>
+          </div>
+          <div class="screen-title">Communities</div>
+          <div class="screen-subtitle">Thematic rooms feel like editorial desks inside the main platform.</div>
+          <div class="hero-band" style="background: linear-gradient(135deg, rgba(255,255,255,0.08) 0%, rgba(29,155,240,0.1) 100%);">
+            <div class="hero-kicker">Inside now</div>
+            <div class="hero-copy">A more atmospheric, story-led entry. Great for identity and culture, a bit less immediate operationally.</div>
+          </div>
+        </div>
+        <div class="content-block">
+          <div class="detail-card">
+            <div class="community-name">This week in market infrastructure</div>
+            <div class="community-meta">Pinned conversations, active curators, moving threads.</div>
+            <div class="detail-divider"></div>
+            <div class="metric-row"><span>Curated room</span><span>12 active threads</span></div>
+          </div>
+          <div class="section-row">
+            <span class="section-label">Rooms</span>
+            <span class="section-action">See all</span>
+          </div>
+          <div class="community-list">
+            <div class="community-item">
+              <div class="community-name">Design Systems Review</div>
+              <div class="community-meta">Join a tighter feedback room.</div>
+            </div>
+            <div class="community-item">
+              <div class="community-name">Fintech Operators</div>
+              <div class="community-meta">A live desk for regulation and product shifts.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="option-summary">
+      <div class="option-header">
+        <div class="option-title">B. Editorial Beats</div>
+      </div>
+      <div class="option-copy">More atmosphere, more sense of “rooms inside the publication”. Beautiful and memorable, but softer on plain utility.</div>
+      <div class="tradeoff-list">
+        <div>Strength: strongest mood and brand character.</div>
+        <div>Strength: communities feel alive before you enter them.</div>
+        <div>Tradeoff: access rules and create flow feel less immediate.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="direction-card" data-choice="c" onclick="toggleSelect(this)">
+    <div class="direction-preview">
+      <div class="phone">
+        <div class="phone-top">
+          <div class="brand-row">
+            <span>/ Industry</span>
+            <span>Workspace</span>
+          </div>
+          <div class="screen-title">Communities</div>
+          <div class="screen-subtitle">Closest to a high-clarity product directory.</div>
+        </div>
+        <div class="content-block">
+          <div class="section-row">
+            <span class="section-label">Discover</span>
+            <span class="section-action">New community</span>
+          </div>
+          <div class="community-list">
+            <div class="community-item">
+              <div class="community-top">
+                <div>
+                  <div class="community-name">AI Product Systems</div>
+                  <div class="community-meta">Restricted · 186 members · 24 posts this week</div>
+                </div>
+                <span class="cta-primary">Join</span>
+              </div>
+            </div>
+            <div class="community-item">
+              <div class="community-top">
+                <div>
+                  <div class="community-name">Creative Ops Circle</div>
+                  <div class="community-meta">Private · 42 members · owner approval</div>
+                </div>
+                <span class="cta-secondary">Open</span>
+              </div>
+            </div>
+            <div class="community-item">
+              <div class="community-top">
+                <div>
+                  <div class="community-name">Market Structure Desk</div>
+                  <div class="community-meta">Public · 260 members · immediate access</div>
+                </div>
+                <span class="cta-primary">Join</span>
+              </div>
+            </div>
+          </div>
+          <div class="detail-card">
+            <div class="hero-kicker">Create community</div>
+            <div class="hero-copy">Fast, readable, very practical. The least expressive visually.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="option-summary">
+      <div class="option-header">
+        <div class="option-title">C. Operator Directory</div>
+      </div>
+      <div class="option-copy">Most efficient and scannable. Great if the goal is pure usability, but it loses some of the platform’s character.</div>
+      <div class="tradeoff-list">
+        <div>Strength: fastest scanning and lowest cognitive load.</div>
+        <div>Strength: easiest to implement cleanly.</div>
+        <div>Tradeoff: feels more tool-like than premium or magnetic.</div>
+      </div>
+    </div>
+  </div>
+</div>

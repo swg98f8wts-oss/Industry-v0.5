@@ -51,7 +51,7 @@ create table if not exists community_memberships (
   updated_at timestamptz,
   primary key (community_id, user_id),
   constraint community_memberships_status_check check (status in ('pending', 'accepted')),
-  constraint community_memberships_role_check check (role in ('owner', 'member'))
+  constraint community_memberships_role_check check (role in ('owner', 'moderator', 'member'))
 );
 
 create table if not exists posts (

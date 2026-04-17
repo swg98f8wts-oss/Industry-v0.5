@@ -1,8 +1,11 @@
 "use client"
 
 import PostStream from "@/components/app/post-stream"
+import { AdaptiveCommunityLabel } from "@/components/app/screens/community-ui-primitives"
+import { BackIcon } from "@/components/icons"
 import type { PostLabels } from "@/components/post-card"
-import type { CommunityMembershipRequest, CommunitySummary, Post } from "@/lib/types"
+import UserAvatar from "@/components/user-avatar"
+import type { CommunityMember, CommunityMembershipRequest, CommunitySummary, Post } from "@/lib/types"
 
 function visibilityLabel(
   visibility: CommunitySummary["visibility"],
@@ -40,15 +43,106 @@ function membershipLabel(
     : t("requestJoin")
 }
 
+function roleLabel(
+  role: CommunityMember["role"] | CommunitySummary["membership_role"],
+  t: (key: string, params?: Record<string, string | number>) => string,
+) {
+  if (role === "owner") {
+    return t("communityOwner")
+  }
+
+  if (role === "moderator") {
+    return t("communityModerator")
+  }
+
+  return t("communityMember")
+}
+
+function membershipHint(
+  community: CommunitySummary,
+  t: (key: string, params?: Record<string, string | number>) => string,
+) {
+  if (community.membership_status === "pending") {
+    return t("communityPendingReview")
+  }
+
+  if (community.membership_status === "none" && community.visibility === "restricted") {
+    return t("communityRestrictedJoinHint")
+  }
+
+  if (community.membership_status === "none" && community.visibility === "private") {
+    return t("communityPrivateJoinHint")
+  }
+
+  return null
+}
+
+type DetailControlButtonProps = {
+  label: string
+  onClick: () => void
+  tone?: "primary" | "secondary"
+  disabled?: boolean
+  flex?: string
+  minWidth?: string
+}
+
+function DetailControlButton({
+  label,
+  onClick,
+  tone = "secondary",
+  disabled = false,
+  flex,
+  minWidth,
+}: DetailControlButtonProps) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      style={{
+        flex,
+        minWidth,
+        minHeight: "42px",
+        padding: "8px 12px",
+        borderRadius: "999px",
+        border: tone === "primary" ? "none" : "1px solid var(--ui-border-strongest)",
+        background: tone === "primary" ? "var(--ui-primary)" : "transparent",
+        color: tone === "primary" ? "#fff" : "var(--ui-text)",
+        fontFamily: "var(--font-sans)",
+        cursor: disabled ? "default" : "pointer",
+        opacity: disabled ? 0.65 : 1,
+        boxShadow: tone === "primary" ? "0 18px 32px -24px var(--ui-primary-shadow)" : "none",
+      }}
+    >
+      <AdaptiveCommunityLabel
+        label={label}
+        maxFontSize={12}
+        minFontSize={9.5}
+        targetLength={11}
+        style={{
+          fontWeight: tone === "primary" ? 800 : 700,
+          color: "inherit",
+        }}
+      />
+    </button>
+  )
+}
+
 export default function CommunityDetailScreen({
   community,
   posts,
   requests,
+  members,
   showRequests,
   isPostsLoading,
   isRequestsLoading,
+  isMembersLoading,
+  postsErrorMessage,
+  requestsErrorMessage,
+  membersErrorMessage,
   pendingMembershipAction,
   resolvingRequests,
+  pendingRoleChanges,
   currentUserId,
   pendingPollVotes,
   postLabels,
@@ -58,6 +152,10 @@ export default function CommunityDetailScreen({
   onWriteCommunity,
   onToggleRequests,
   onResolveRequest,
+  onChangeMemberRole,
+  onRetryPosts,
+  onRetryRequests,
+  onRetryMembers,
   onLike,
   onRepost,
   onBookmark,
@@ -74,11 +172,17 @@ export default function CommunityDetailScreen({
   community: CommunitySummary
   posts: Post[]
   requests: CommunityMembershipRequest[]
+  members: CommunityMember[]
   showRequests: boolean
   isPostsLoading: boolean
   isRequestsLoading: boolean
+  isMembersLoading: boolean
+  postsErrorMessage?: string | null
+  requestsErrorMessage?: string | null
+  membersErrorMessage?: string | null
   pendingMembershipAction: boolean
   resolvingRequests: Record<string, boolean>
+  pendingRoleChanges: Record<string, boolean>
   currentUserId?: string | null
   pendingPollVotes: Record<string, boolean>
   postLabels: PostLabels
@@ -88,6 +192,10 @@ export default function CommunityDetailScreen({
   onWriteCommunity: () => void
   onToggleRequests: () => void
   onResolveRequest: (userId: string, action: "approve" | "decline") => void
+  onChangeMemberRole: (userId: string, role: "member" | "moderator") => void
+  onRetryPosts?: () => void
+  onRetryRequests?: () => void
+  onRetryMembers?: () => void
   onLike: (postId: string) => void
   onRepost: (postId: string) => void
   onBookmark: (postId: string) => void
@@ -103,6 +211,19 @@ export default function CommunityDetailScreen({
 }) {
   const canLeave = community.membership_role !== "owner" && community.membership_status !== "none"
   const canWrite = community.can_write
+  const showMembershipAction = community.membership_role !== "owner"
+  const statusHint = membershipHint(community, t)
+  const viewerRoleLabel = community.membership_role !== "none" ? roleLabel(community.membership_role, t) : null
+  const sortedMembers = [...members].sort((left, right) => {
+    const rank = { owner: 0, moderator: 1, member: 2 } as const
+    const roleGap = rank[left.role] - rank[right.role]
+    if (roleGap !== 0) {
+      return roleGap
+    }
+
+    return left.joined_at.localeCompare(right.joined_at)
+  })
+  const membershipActionText = pendingMembershipAction ? t("loading") : membershipLabel(community, t)
 
   return (
     <>
@@ -122,22 +243,43 @@ export default function CommunityDetailScreen({
             type="button"
             onClick={onBack}
             style={{
+              width: 32,
+              height: 32,
+              borderRadius: "50%",
               border: "none",
-              background: "transparent",
+              background: "var(--ui-surface)",
               color: "var(--ui-text)",
-              fontSize: "18px",
-              fontWeight: 800,
               cursor: "pointer",
               padding: 0,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
             }}
           >
-            {"<"}
+            <BackIcon size={18} />
           </button>
           <div style={{ minWidth: 0, flex: 1 }}>
-            <div data-ru-font="display" style={{ fontFamily: "var(--font-sans)", fontSize: "17px", fontWeight: 800, letterSpacing: "-0.5px" }}>
+            <div
+              style={{
+                fontFamily: "var(--font-sans)",
+                fontSize: "16px",
+                fontWeight: 760,
+                letterSpacing: "-0.02em",
+                lineHeight: 1.15,
+              }}
+            >
               {community.name}
             </div>
-            <div style={{ marginTop: "2px", fontSize: "11px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)" }}>
+            <div
+              style={{
+                marginTop: "3px",
+                fontSize: "12px",
+                fontWeight: 500,
+                color: "var(--ui-muted)",
+                fontFamily: "var(--font-sans)",
+                letterSpacing: "-0.01em",
+              }}
+            >
               {visibilityLabel(community.visibility, t)}
             </div>
           </div>
@@ -146,122 +288,210 @@ export default function CommunityDetailScreen({
               type="button"
               onClick={onToggleRequests}
               style={{
-                padding: "10px 12px",
+                minWidth: "112px",
+                minHeight: "40px",
+                padding: "8px 12px",
                 borderRadius: "999px",
                 border: "1px solid var(--ui-border-strongest)",
                 background: showRequests ? "var(--ui-surface-2)" : "transparent",
                 color: "var(--ui-text)",
                 fontFamily: "var(--font-sans)",
-                fontSize: "12px",
-                fontWeight: 700,
                 cursor: "pointer",
               }}
             >
-              {t("communityRequests")}
+              <AdaptiveCommunityLabel
+                label={t("communityModeration")}
+                maxFontSize={12}
+                minFontSize={10.5}
+                targetLength={13}
+                style={{ fontWeight: 700, color: "inherit" }}
+              />
             </button>
           )}
         </div>
       </div>
 
-      <div style={{ padding: "18px 20px 0" }}>
+      <div style={{ padding: "16px 20px 0", display: "grid", gap: "16px" }}>
         <div
           style={{
-            padding: "18px",
-            borderRadius: "24px",
-            background: "var(--ui-panel)",
-            border: "1px solid var(--ui-border)",
-            display: "flex",
-            flexDirection: "column",
+            display: "grid",
             gap: "14px",
+            padding: "4px 2px 16px",
+            borderBottom: "1px solid var(--ui-border)",
           }}
         >
-          <div>
-            <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", marginBottom: "8px" }}>
-              <span style={{ fontSize: "22px", fontWeight: 900, letterSpacing: "-0.05em" }}>
+          <div style={{ display: "flex", gap: "12px", alignItems: "flex-start" }}>
+            <div style={{ minWidth: 0, flex: 1, display: "grid", gap: "10px" }}>
+              <div
+                style={{
+                  fontFamily: "var(--font-sans)",
+                  fontSize: "20px",
+                  fontWeight: 780,
+                  lineHeight: 1.08,
+                  letterSpacing: "-0.03em",
+                  color: "var(--ui-text)",
+                }}
+              >
                 {community.name}
-              </span>
+              </div>
+              <div
+                style={{
+                  fontFamily: "var(--font-sans)",
+                  fontSize: "14px",
+                  fontWeight: 500,
+                  lineHeight: 1.58,
+                  letterSpacing: "-0.01em",
+                  color: "var(--ui-muted-25)",
+                }}
+              >
+                {community.description || t("communityNoDescription")}
+              </div>
+            </div>
+
+            <div
+              style={{
+                marginLeft: "auto",
+                display: "grid",
+                gap: "6px",
+                justifyItems: "end",
+                flexShrink: 0,
+              }}
+            >
               <span
                 style={{
                   display: "inline-flex",
                   alignItems: "center",
                   minHeight: "24px",
-                  padding: "0 10px",
+                  padding: "0 9px",
                   borderRadius: "999px",
                   background: "var(--ui-surface)",
                   color: "var(--ui-muted)",
-                  fontSize: "11px",
-                  fontWeight: 700,
-                  letterSpacing: "0.04em",
+                  fontFamily: "var(--font-sans)",
                   textTransform: "uppercase",
                 }}
               >
-                {visibilityLabel(community.visibility, t)}
+                <AdaptiveCommunityLabel
+                  label={visibilityLabel(community.visibility, t)}
+                  maxFontSize={10}
+                  minFontSize={8.75}
+                  targetLength={10}
+                  style={{ fontWeight: 750, color: "inherit", letterSpacing: "0.08em" }}
+                />
               </span>
-            </div>
-            <div style={{ fontSize: "14px", lineHeight: 1.7, color: "var(--ui-muted-2)" }}>
-              {community.description || t("communityNoDescription")}
+              {viewerRoleLabel && (
+                <span
+                  style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    minHeight: "24px",
+                    padding: "0 9px",
+                    borderRadius: "999px",
+                    background: "var(--ui-surface-2)",
+                    color: "var(--ui-text)",
+                    fontFamily: "var(--font-sans)",
+                  }}
+                >
+                  <AdaptiveCommunityLabel
+                    label={viewerRoleLabel}
+                    maxFontSize={10}
+                    minFontSize={8.75}
+                    targetLength={10}
+                    style={{ fontWeight: 700, color: "inherit" }}
+                  />
+                </span>
+              )}
             </div>
           </div>
 
-          <div style={{ display: "flex", gap: "16px", flexWrap: "wrap", color: "var(--ui-muted)", fontSize: "12px", fontFamily: "var(--font-mono)" }}>
+          <div
+            style={{
+              display: "flex",
+              gap: "14px",
+              flexWrap: "wrap",
+              color: "var(--ui-muted-25)",
+              fontSize: "13px",
+              fontWeight: 500,
+              fontFamily: "var(--font-sans)",
+              lineHeight: 1.45,
+              letterSpacing: "-0.01em",
+            }}
+          >
             <span>{t("communityMembersCount", { count: community.members_count })}</span>
             <span>{t("communityPostsCount", { count: community.posts_count })}</span>
-            <span>{t("communityOwnerBy", { name: community.owner_display_name || community.owner_username || "Industry" })}</span>
           </div>
 
-          <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
             {canWrite && (
-              <button
-                type="button"
+              <DetailControlButton
+                label={t("writeToCommunity")}
                 onClick={onWriteCommunity}
-                style={{
-                  padding: "11px 16px",
-                  borderRadius: "999px",
-                  border: "none",
-                  background: "var(--ui-primary)",
-                  color: "#fff",
-                  fontFamily: "var(--font-sans)",
-                  fontSize: "13px",
-                  fontWeight: 700,
-                  cursor: "pointer",
-                }}
-              >
-                {t("writeToCommunity")}
-              </button>
+                tone="primary"
+                flex={showMembershipAction ? "0 1 auto" : "1 1 100%"}
+                minWidth={showMembershipAction ? "146px" : undefined}
+              />
             )}
-            <button
-              type="button"
-              onClick={() => {
-                if (canLeave) {
-                  onLeaveCommunity(community.id)
-                  return
-                }
+            {showMembershipAction && (
+              <DetailControlButton
+                label={membershipActionText}
+                onClick={() => {
+                  if (canLeave) {
+                    onLeaveCommunity(community.id)
+                    return
+                  }
 
-                if (community.membership_status === "none") {
-                  onJoinCommunity(community.id)
-                }
-              }}
-              disabled={pendingMembershipAction || community.membership_role === "owner"}
+                  if (community.membership_status === "none") {
+                    onJoinCommunity(community.id)
+                  }
+                }}
+                disabled={pendingMembershipAction}
+                flex={canWrite ? "0 1 auto" : "1 1 100%"}
+                minWidth={canWrite ? "112px" : undefined}
+              />
+            )}
+          </div>
+
+          {(community.can_read || statusHint) && (
+            <div
               style={{
-                padding: "11px 16px",
-                borderRadius: "999px",
-                border: "1px solid var(--ui-border-strongest)",
-                background: community.membership_status === "none" ? "transparent" : "var(--ui-surface)",
-                color: "var(--ui-text)",
                 fontFamily: "var(--font-sans)",
                 fontSize: "13px",
-                fontWeight: 700,
-                cursor:
-                  pendingMembershipAction || community.membership_role === "owner"
-                    ? "default"
-                    : "pointer",
-                opacity: pendingMembershipAction ? 0.65 : 1,
+                fontWeight: 500,
+                lineHeight: 1.55,
+                letterSpacing: "-0.01em",
+                color: "var(--ui-muted)",
               }}
             >
-              {pendingMembershipAction ? t("loading") : membershipLabel(community, t)}
-            </button>
-          </div>
+              {statusHint || (canWrite ? t("communityFeedComposerHint") : t("communityFeedEmptyHint"))}
+            </div>
+          )}
         </div>
+
+        {community.can_read && (
+          <div
+            style={{
+              display: "flex",
+              alignItems: "baseline",
+              justifyContent: "space-between",
+              gap: "12px",
+              padding: "0 2px",
+            }}
+          >
+            <div style={{ fontSize: "15px", fontWeight: 780, letterSpacing: "-0.02em", color: "var(--ui-text)" }}>
+              {t("communityFeedTitle")}
+            </div>
+            <div
+              style={{
+                fontFamily: "var(--font-sans)",
+                fontSize: "12px",
+                fontWeight: 500,
+                color: "var(--ui-muted)",
+                letterSpacing: "-0.01em",
+              }}
+            >
+              {t("communityPostsCount", { count: community.posts_count })}
+            </div>
+          </div>
+        )}
 
         {showRequests && community.can_manage_requests && (
           <div
@@ -273,75 +503,303 @@ export default function CommunityDetailScreen({
               background: "var(--ui-panel)",
             }}
           >
-            <div style={{ marginBottom: "12px", fontSize: "15px", fontWeight: 800, letterSpacing: "-0.03em" }}>
-              {t("communityRequests")}
+            <div style={{ marginBottom: "8px", fontSize: "15px", fontWeight: 800, letterSpacing: "-0.03em" }}>
+              {t("communityModeration")}
             </div>
-            {isRequestsLoading ? (
-              <div style={{ color: "var(--ui-muted-2)", fontSize: "14px" }}>{t("loading")}</div>
-            ) : requests.length === 0 ? (
-              <div style={{ color: "var(--ui-muted-2)", fontSize: "14px" }}>{t("communityNoRequests")}</div>
-            ) : (
-              <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-                {requests.map((request) => (
-                  <div
-                    key={request.user.id}
-                    style={{
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      gap: "12px",
-                      padding: "12px 0",
-                      borderBottom: "1px solid var(--ui-border)",
-                    }}
-                  >
-                    <div>
-                      <div style={{ fontSize: "14px", fontWeight: 700 }}>{request.user.display_name}</div>
-                      <div style={{ marginTop: "4px", fontSize: "12px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)" }}>
-                        @{request.user.username}
-                      </div>
+            <div style={{ marginBottom: "16px", fontSize: "13px", lineHeight: 1.6, color: "var(--ui-muted-2)" }}>
+              {community.can_manage_roles ? t("communityModerationHintOwner") : t("communityModerationHintModerator")}
+            </div>
+
+            <div style={{ display: "grid", gap: "14px" }}>
+              <div
+                style={{
+                  padding: "14px",
+                  borderRadius: "18px",
+                  border: "1px solid var(--ui-border)",
+                  background: "var(--ui-surface)",
+                }}
+              >
+                <div style={{ marginBottom: "12px", fontSize: "14px", fontWeight: 800, letterSpacing: "-0.02em" }}>
+                  {t("communityRequests")}
+                </div>
+                {requestsErrorMessage ? (
+                  <div style={{ display: "grid", gap: "10px" }}>
+                    <div style={{ color: "var(--ui-muted-2)", fontSize: "14px", lineHeight: 1.6 }}>
+                      {requestsErrorMessage || t("communityRequestsLoadFailed")}
                     </div>
-                    <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", justifyContent: "flex-end" }}>
+                    {onRetryRequests && (
                       <button
                         type="button"
-                        onClick={() => onResolveRequest(request.user.id, "decline")}
-                        disabled={Boolean(resolvingRequests[request.user.id])}
+                        onClick={onRetryRequests}
                         style={{
+                          width: "fit-content",
+                          minHeight: "40px",
                           padding: "9px 12px",
                           borderRadius: "999px",
                           border: "1px solid var(--ui-border-strongest)",
                           background: "transparent",
                           color: "var(--ui-text)",
                           fontFamily: "var(--font-sans)",
-                          fontSize: "12px",
-                          fontWeight: 700,
                           cursor: "pointer",
                         }}
                       >
-                        {t("decline")}
+                        <AdaptiveCommunityLabel
+                          label={t("tryAgain")}
+                          maxFontSize={12}
+                          minFontSize={10.5}
+                          targetLength={12}
+                          style={{ fontWeight: 700, color: "inherit" }}
+                        />
                       </button>
+                    )}
+                  </div>
+                ) : isRequestsLoading ? (
+                  <div style={{ color: "var(--ui-muted-2)", fontSize: "14px" }}>{t("loading")}</div>
+                ) : requests.length === 0 ? (
+                  <div style={{ color: "var(--ui-muted-2)", fontSize: "14px" }}>{t("communityNoRequests")}</div>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                    {requests.map((request) => (
+                      <div
+                        key={request.user.id}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: "12px",
+                          padding: "12px 0",
+                          borderBottom: "1px solid var(--ui-border)",
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
+                          <UserAvatar
+                            src={request.user.avatar_url}
+                            initials={request.user.avatar_initials}
+                            color={request.user.avatar_color}
+                            size={40}
+                            alt={request.user.display_name}
+                          />
+                          <div style={{ minWidth: 0 }}>
+                            <div style={{ fontSize: "14px", fontWeight: 700 }}>{request.user.display_name}</div>
+                            <div
+                              style={{
+                                marginTop: "4px",
+                                fontSize: "12px",
+                                color: "var(--ui-muted)",
+                                fontFamily: "var(--font-sans)",
+                                letterSpacing: "-0.01em",
+                              }}
+                            >
+                              @{request.user.username}
+                            </div>
+                          </div>
+                        </div>
+                        <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", justifyContent: "flex-end" }}>
+                          <button
+                            type="button"
+                            onClick={() => onResolveRequest(request.user.id, "decline")}
+                            disabled={Boolean(resolvingRequests[request.user.id])}
+                            style={{
+                              minHeight: "40px",
+                              padding: "9px 12px",
+                              borderRadius: "999px",
+                              border: "1px solid var(--ui-border-strongest)",
+                              background: "transparent",
+                              color: "var(--ui-text)",
+                              fontFamily: "var(--font-sans)",
+                              cursor: "pointer",
+                            }}
+                          >
+                            <AdaptiveCommunityLabel
+                              label={t("decline")}
+                              maxFontSize={12}
+                              minFontSize={10.5}
+                              targetLength={12}
+                              style={{ fontWeight: 700, color: "inherit" }}
+                            />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => onResolveRequest(request.user.id, "approve")}
+                            disabled={Boolean(resolvingRequests[request.user.id])}
+                            style={{
+                              minHeight: "40px",
+                              padding: "9px 12px",
+                              borderRadius: "999px",
+                              border: "none",
+                              background: "var(--ui-primary)",
+                              color: "#fff",
+                              fontFamily: "var(--font-sans)",
+                              cursor: "pointer",
+                            }}
+                          >
+                            <AdaptiveCommunityLabel
+                              label={t("approve")}
+                              maxFontSize={12}
+                              minFontSize={10.5}
+                              targetLength={12}
+                              style={{ fontWeight: 700, color: "inherit" }}
+                            />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div
+                style={{
+                  padding: "14px",
+                  borderRadius: "18px",
+                  border: "1px solid var(--ui-border)",
+                  background: "var(--ui-surface)",
+                }}
+              >
+                <div style={{ marginBottom: "12px", fontSize: "14px", fontWeight: 800, letterSpacing: "-0.02em" }}>
+                  {t("communityMembers")}
+                </div>
+                {membersErrorMessage ? (
+                  <div style={{ display: "grid", gap: "10px" }}>
+                    <div style={{ color: "var(--ui-muted-2)", fontSize: "14px", lineHeight: 1.6 }}>
+                      {membersErrorMessage || t("communityMembersLoadFailed")}
+                    </div>
+                    {onRetryMembers && (
                       <button
                         type="button"
-                        onClick={() => onResolveRequest(request.user.id, "approve")}
-                        disabled={Boolean(resolvingRequests[request.user.id])}
+                        onClick={onRetryMembers}
                         style={{
+                          width: "fit-content",
+                          minHeight: "40px",
                           padding: "9px 12px",
                           borderRadius: "999px",
-                          border: "none",
-                          background: "var(--ui-primary)",
-                          color: "#fff",
+                          border: "1px solid var(--ui-border-strongest)",
+                          background: "transparent",
+                          color: "var(--ui-text)",
                           fontFamily: "var(--font-sans)",
-                          fontSize: "12px",
-                          fontWeight: 700,
                           cursor: "pointer",
                         }}
                       >
-                        {t("approve")}
+                        <AdaptiveCommunityLabel
+                          label={t("tryAgain")}
+                          maxFontSize={12}
+                          minFontSize={10.5}
+                          targetLength={12}
+                          style={{ fontWeight: 700, color: "inherit" }}
+                        />
                       </button>
-                    </div>
+                    )}
                   </div>
-                ))}
+                ) : isMembersLoading ? (
+                  <div style={{ color: "var(--ui-muted-2)", fontSize: "14px" }}>{t("loading")}</div>
+                ) : sortedMembers.length === 0 ? (
+                  <div style={{ color: "var(--ui-muted-2)", fontSize: "14px" }}>{t("communityNoMembers")}</div>
+                ) : (
+                  <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                    {sortedMembers.map((member) => {
+                      const isRolePending = Boolean(pendingRoleChanges[member.user.id])
+                      const canToggleRole =
+                        community.can_manage_roles
+                        && member.role !== "owner"
+                      const nextRole = member.role === "moderator" ? "member" : "moderator"
+
+                      return (
+                        <div
+                          key={member.user.id}
+                          style={{
+                            display: "flex",
+                            alignItems: "center",
+                            justifyContent: "space-between",
+                            gap: "12px",
+                            padding: "12px 0",
+                            borderBottom: "1px solid var(--ui-border)",
+                          }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
+                            <UserAvatar
+                              src={member.user.avatar_url}
+                              initials={member.user.avatar_initials}
+                              color={member.user.avatar_color}
+                              size={40}
+                                  alt={member.user.display_name}
+                                />
+                                <div style={{ minWidth: 0 }}>
+                                  <div style={{ fontSize: "14px", fontWeight: 700 }}>{member.user.display_name}</div>
+                                  <div
+                                    style={{
+                                      marginTop: "4px",
+                                      fontSize: "12px",
+                                      color: "var(--ui-muted)",
+                                      fontFamily: "var(--font-sans)",
+                                      letterSpacing: "-0.01em",
+                                    }}
+                                  >
+                                    @{member.user.username}
+                                  </div>
+                                </div>
+                          </div>
+                          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap", justifyContent: "flex-end" }}>
+                            <span
+                              style={{
+                                display: "inline-flex",
+                                alignItems: "center",
+                                minHeight: "28px",
+                                padding: "0 12px",
+                                borderRadius: "999px",
+                                background: "var(--ui-panel)",
+                                color: "var(--ui-text)",
+                                fontSize: "11px",
+                                fontWeight: 700,
+                                letterSpacing: "0.04em",
+                                textTransform: "uppercase",
+                              }}
+                            >
+                              <AdaptiveCommunityLabel
+                                label={roleLabel(member.role, t)}
+                                maxFontSize={11}
+                                minFontSize={9.5}
+                                targetLength={11}
+                                style={{ fontWeight: 700, color: "inherit" }}
+                              />
+                            </span>
+                            {canToggleRole && (
+                              <button
+                                type="button"
+                                onClick={() => onChangeMemberRole(member.user.id, nextRole)}
+                                disabled={isRolePending}
+                                style={{
+                                  minHeight: "40px",
+                                  padding: "9px 12px",
+                                  borderRadius: "999px",
+                                  border: "1px solid var(--ui-border-strongest)",
+                                  background: "transparent",
+                                  color: "var(--ui-text)",
+                                  fontFamily: "var(--font-sans)",
+                                  cursor: "pointer",
+                                  opacity: isRolePending ? 0.65 : 1,
+                                }}
+                              >
+                                <AdaptiveCommunityLabel
+                                  label={isRolePending
+                                    ? t("loading")
+                                    : member.role === "moderator"
+                                      ? t("communityDemoteModerator")
+                                      : t("communityPromoteModerator")}
+                                  maxFontSize={12}
+                                  minFontSize={10}
+                                  targetLength={14}
+                                  style={{ fontWeight: 700, color: "inherit" }}
+                                />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
               </div>
-            )}
+            </div>
           </div>
         )}
 
@@ -358,7 +816,48 @@ export default function CommunityDetailScreen({
               lineHeight: 1.7,
             }}
           >
-            {t("communityPrivateContent")}
+            {statusHint || t("communityPrivateContent")}
+          </div>
+        ) : postsErrorMessage ? (
+          <div
+            style={{
+              marginTop: "16px",
+              padding: "24px 18px",
+              borderRadius: "22px",
+              border: "1px solid var(--ui-border)",
+              background: "var(--ui-panel)",
+              display: "grid",
+              gap: "10px",
+            }}
+          >
+            <div style={{ color: "var(--ui-muted-2)", fontSize: "14px", lineHeight: 1.6 }}>
+              {postsErrorMessage || t("communityPostsLoadFailed")}
+            </div>
+            {onRetryPosts && (
+                <button
+                  type="button"
+                  onClick={onRetryPosts}
+                  style={{
+                    width: "fit-content",
+                    minHeight: "40px",
+                    padding: "10px 14px",
+                    borderRadius: "999px",
+                    border: "1px solid var(--ui-border-strongest)",
+                    background: "transparent",
+                    color: "var(--ui-text)",
+                    fontFamily: "var(--font-sans)",
+                    cursor: "pointer",
+                  }}
+                >
+                  <AdaptiveCommunityLabel
+                    label={t("tryAgain")}
+                    maxFontSize={12}
+                    minFontSize={10.5}
+                    targetLength={12}
+                    style={{ fontWeight: 700, color: "inherit" }}
+                  />
+                </button>
+              )}
           </div>
         ) : (
           <div style={{ marginTop: "16px" }}>
@@ -366,16 +865,23 @@ export default function CommunityDetailScreen({
               posts={posts}
               emptyState={
                 <div
-                  style={{
-                    padding: "32px 18px",
-                    borderRadius: "22px",
-                    border: "1px solid var(--ui-border)",
-                    background: "var(--ui-panel)",
-                    color: "var(--ui-muted-2)",
-                    fontSize: "14px",
-                  }}
-                >
-                  {isPostsLoading ? t("loading") : t("communityNoPosts")}
+                    style={{
+                      padding: "32px 18px",
+                      borderRadius: "22px",
+                      border: "1px solid var(--ui-border)",
+                      background: "var(--ui-panel)",
+                      color: "var(--ui-muted-2)",
+                      fontSize: "14px",
+                    }}
+                  >
+                      <div style={{ fontSize: "15px", fontWeight: 700, color: "var(--ui-text)", letterSpacing: "-0.02em" }}>
+                        {isPostsLoading ? t("loading") : t("communityNoPosts")}
+                      </div>
+                      {!isPostsLoading && (
+                        <div style={{ marginTop: "8px", lineHeight: 1.6 }}>
+                          {t("communityFeedEmptyHint")}
+                        </div>
+                      )}
                 </div>
               }
               currentUserId={currentUserId}

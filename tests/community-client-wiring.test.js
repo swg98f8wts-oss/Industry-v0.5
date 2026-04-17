@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports */
 const test = require("node:test")
 const assert = require("node:assert/strict")
 const fs = require("node:fs")
@@ -27,5 +28,37 @@ test("industry shell renders a dedicated community detail branch outside SearchS
     shellSource,
     /page === "search" && isCommunityDetailActive/,
     "Community detail should render through a dedicated search branch instead of the generic SearchScreen",
+  )
+})
+
+test("industry shell wires community members moderation data into CommunityDetailScreen", () => {
+  assert.match(
+    shellSource,
+    /const activeCommunityMembersKey[\s\S]*\/members`/,
+    "Community detail should fetch members data for moderation flows",
+  )
+
+  assert.match(
+    shellSource,
+    /<CommunityDetailScreen[\s\S]*members=\{activeCommunityMembers\}[\s\S]*onChangeMemberRole=\{\(userId, role\) => \{/,
+    "CommunityDetailScreen should receive members data and a role-management handler",
+  )
+})
+
+test("communities detail route exists so direct navigation does not 404", () => {
+  const communityRoutePath = path.join(
+    __dirname,
+    "..",
+    "app",
+    "(app)",
+    "communities",
+    "[id]",
+    "page.tsx",
+  )
+
+  assert.equal(
+    fs.existsSync(communityRoutePath),
+    true,
+    "Communities detail route should exist so /communities/:id resolves into IndustryShell",
   )
 })

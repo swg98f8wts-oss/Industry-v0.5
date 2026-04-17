@@ -3,6 +3,7 @@ import { toInt } from "@/lib/normalize"
 import { canViewerAccessUserPosts } from "@/lib/server/privacy"
 import type { CommunitySummary } from "@/lib/types"
 import {
+  canManageCommunityRoles,
   canModerateCommunityRequests,
   canReadCommunity,
   canWriteCommunityPost,
@@ -24,7 +25,7 @@ export type CommunityAccessRow = {
   created_at: string
   updated_at: string | null
   membership_status: "pending" | "accepted" | null
-  membership_role: "owner" | "member" | null
+  membership_role: "owner" | "moderator" | "member" | null
 }
 
 type PostAccessRow = {
@@ -34,7 +35,7 @@ type PostAccessRow = {
   visibility: CommunityVisibility | null
   owner_user_id: string | null
   membership_status: "pending" | "accepted" | null
-  membership_role: "owner" | "member" | null
+  membership_role: "owner" | "moderator" | "member" | null
 }
 
 type CommentAccessRow = {
@@ -46,14 +47,14 @@ type CommentAccessRow = {
   visibility: CommunityVisibility | null
   owner_user_id: string | null
   membership_status: "pending" | "accepted" | null
-  membership_role: "owner" | "member" | null
+  membership_role: "owner" | "moderator" | "member" | null
 }
 
 function normalizeMembershipStatus(status: "pending" | "accepted" | null): CommunityMembershipStatus {
   return status ?? "none"
 }
 
-function normalizeRole(role: "owner" | "member" | null): CommunityRole {
+function normalizeRole(role: "owner" | "moderator" | "member" | null): CommunityRole {
   return role ?? "none"
 }
 
@@ -85,6 +86,10 @@ function toCommunityViewerState(
       role,
       isOwner,
     }),
+    canManageRoles: canManageCommunityRoles({
+      role,
+      isOwner,
+    }),
   }
 }
 
@@ -111,6 +116,7 @@ export function mapCommunitySummaryRow(
     can_read: viewerState.canRead,
     can_write: viewerState.canWrite,
     can_manage_requests: viewerState.canManageRequests,
+    can_manage_roles: viewerState.canManageRoles,
   }
 }
 

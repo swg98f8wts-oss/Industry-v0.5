@@ -1,6 +1,6 @@
 export type CommunityVisibility = "public" | "restricted" | "private"
 export type CommunityMembershipStatus = "none" | "pending" | "accepted"
-export type CommunityRole = "owner" | "member" | "none"
+export type CommunityRole = "owner" | "moderator" | "member" | "none"
 
 export function isAcceptedCommunityMember(status: CommunityMembershipStatus) {
   return status === "accepted"
@@ -37,6 +37,16 @@ export function canWriteCommunityPost({
 }
 
 export function canModerateCommunityRequests({
+  role,
+  isOwner,
+}: {
+  role: CommunityRole
+  isOwner: boolean
+}) {
+  return isOwner || role === "owner" || role === "moderator"
+}
+
+export function canManageCommunityRoles({
   role,
   isOwner,
 }: {

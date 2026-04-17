@@ -5,6 +5,7 @@ import {
   canReadCommunity,
   canWriteCommunityPost,
   canModerateCommunityRequests,
+  canManageCommunityRoles,
   resolveJoinStatusForVisibility,
 } from "../lib/server/communities/policy"
 
@@ -71,6 +72,13 @@ test("owners always keep read and moderation access", () => {
 
   assert.equal(canModerateCommunityRequests({ role: "owner", isOwner: true }), true)
   assert.equal(canModerateCommunityRequests({ role: "member", isOwner: false }), false)
+  assert.equal(canManageCommunityRoles({ role: "owner", isOwner: true }), true)
+})
+
+test("moderators can review requests without gaining owner-only role management", () => {
+  assert.equal(canModerateCommunityRequests({ role: "moderator", isOwner: false }), true)
+  assert.equal(canManageCommunityRoles({ role: "moderator", isOwner: false }), false)
+  assert.equal(canManageCommunityRoles({ role: "member", isOwner: false }), false)
 })
 
 test("only accepted members can write community posts", () => {

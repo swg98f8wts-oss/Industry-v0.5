@@ -1,0 +1,50 @@
+- generic [active] [ref=e1]:
+  - alert [ref=e6]
+  - generic [ref=e34]:
+    - generic [ref=e35]:
+      - generic:
+        - generic: ↓
+        - generic: Pull to refresh
+      - generic [ref=e295]:
+        - button [ref=e296] [cursor=pointer]:
+          - img [ref=e297]
+        - generic [ref=e299]:
+          - generic [ref=e300]: Public feed check 1809
+          - generic [ref=e301]: Public
+      - generic [ref=e302]:
+        - generic [ref=e303]:
+          - generic [ref=e304]:
+            - generic [ref=e305]:
+              - generic [ref=e307]: Public
+              - generic [ref=e309]: Member
+            - generic [ref=e310]: Public feed check 1809
+            - generic [ref=e311]: Public community for feed-first verification
+          - generic [ref=e312]:
+            - generic [ref=e313]: 2 members
+            - generic [ref=e314]: 0 posts
+        - generic [ref=e315]:
+          - generic [ref=e316]:
+            - generic [ref=e317]: Community feed
+            - generic [ref=e318]: Start a post for people who already care about this topic.
+          - generic [ref=e319]:
+            - button "Write to community" [ref=e320] [cursor=pointer]:
+              - generic [ref=e321]: Write to community
+            - button "Leave" [ref=e322] [cursor=pointer]:
+              - generic [ref=e323]: Leave
+        - generic [ref=e324]:
+          - generic [ref=e325]: Community feed
+          - generic [ref=e326]: 0 posts
+        - generic [ref=e328]:
+          - generic [ref=e329]: There are no posts in this community yet.
+          - generic [ref=e330]: Be the first to give this community momentum.
+    - navigation [ref=e52]:
+      - button [ref=e53] [cursor=pointer]:
+        - img [ref=e55]
+      - button [ref=e58] [cursor=pointer]:
+        - img [ref=e61]
+      - button [ref=e64] [cursor=pointer]:
+        - img [ref=e66]
+      - button [ref=e69] [cursor=pointer]:
+        - img [ref=e71]
+      - button [ref=e73] [cursor=pointer]:
+        - img [ref=e75]

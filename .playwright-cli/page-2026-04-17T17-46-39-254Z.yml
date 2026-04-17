@@ -1,0 +1,41 @@
+- generic [active] [ref=e1]:
+  - alert [ref=e6]
+  - generic [ref=e34]:
+    - generic [ref=e35]:
+      - generic:
+        - generic: ↓
+        - generic: Pull to refresh
+      - generic [ref=e254]:
+        - button [ref=e255] [cursor=pointer]:
+          - img [ref=e256]
+        - generic [ref=e258]:
+          - generic [ref=e259]: Public mo2l2a8k
+          - generic [ref=e260]: Public
+      - generic [ref=e261]:
+        - generic [ref=e262]:
+          - generic [ref=e263]:
+            - generic [ref=e264]:
+              - generic [ref=e265]: Public mo2l2a8k
+              - generic [ref=e266]: Public
+              - generic [ref=e267]: Member
+            - generic [ref=e268]: Public community for smoke flow
+          - generic [ref=e269]:
+            - generic [ref=e270]: 4 members
+            - generic [ref=e271]: 0 posts
+          - generic [ref=e272]:
+            - button "Write to community" [ref=e273] [cursor=pointer]
+            - button "Leave" [ref=e274] [cursor=pointer]
+        - generic [ref=e276]: Loading...
+    - navigation [ref=e76]:
+      - button [ref=e77] [cursor=pointer]:
+        - img [ref=e79]
+      - button [ref=e82] [cursor=pointer]:
+        - img [ref=e85]
+      - button [ref=e88] [cursor=pointer]:
+        - img [ref=e90]
+      - button [ref=e93] [cursor=pointer]:
+        - img [ref=e95]
+      - button "1" [ref=e97] [cursor=pointer]:
+        - generic [ref=e98]:
+          - img [ref=e99]
+          - generic: "1"

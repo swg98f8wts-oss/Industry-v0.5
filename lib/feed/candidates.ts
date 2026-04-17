@@ -426,6 +426,20 @@ export async function loadForYouCandidates(
   mergeBucketCandidates('personalized', personalized, followedAuthorSet, viewerSignals, merged)
   mergeBucketCandidates('high_quality', highQuality, followedAuthorSet, viewerSignals, merged)
   mergeBucketCandidates('exploration', exploration, followedAuthorSet, viewerSignals, merged)
+
+  if (merged.size === 0 && recentPool.length > 0) {
+    mergeBucketCandidates(
+      'exploration',
+      recentPool
+        .slice()
+        .sort(compareByCreatedAtDesc)
+        .slice(0, Math.max(pageSize * 3, 30)),
+      followedAuthorSet,
+      viewerSignals,
+      merged,
+    )
+  }
+
   logForYouDebug('candidates.merged', {
     ms: Date.now() - startedAt,
     merged: merged.size,

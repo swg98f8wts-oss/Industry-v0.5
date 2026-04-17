@@ -1,0 +1,56 @@
+- generic [ref=e1]:
+  - alert [ref=e6]
+  - generic [ref=e34]:
+    - generic [ref=e35]:
+      - generic:
+        - generic: ↓
+        - generic: Pull to refresh
+      - generic [ref=e38]: Search
+      - generic [ref=e39]:
+        - generic [ref=e40]:
+          - img [ref=e41]
+          - textbox "Search posts, people..." [active] [ref=e44]
+        - generic [ref=e45]:
+          - button "Posts" [ref=e46] [cursor=pointer]
+          - button "Tags" [ref=e47] [cursor=pointer]
+          - button "Accounts" [ref=e48] [cursor=pointer]
+          - button "Communities" [ref=e49] [cursor=pointer]
+        - generic [ref=e50]:
+          - generic [ref=e51]: Trending
+          - generic [ref=e52] [cursor=pointer]:
+            - generic [ref=e53]: "#compose"
+            - generic [ref=e54]: 2 posts
+          - generic [ref=e55] [cursor=pointer]:
+            - generic [ref=e56]: "#design"
+            - generic [ref=e57]: 2 posts
+          - generic [ref=e58] [cursor=pointer]:
+            - generic [ref=e59]: "#product"
+            - generic [ref=e60]: 2 posts
+          - generic [ref=e61] [cursor=pointer]:
+            - generic [ref=e62]: "#industry"
+            - generic [ref=e63]: 2 posts
+          - generic [ref=e64] [cursor=pointer]:
+            - generic [ref=e65]: "#notifications"
+            - generic [ref=e66]: 1 posts
+          - generic [ref=e67] [cursor=pointer]:
+            - generic [ref=e68]: "#b2b"
+            - generic [ref=e69]: 1 posts
+          - generic [ref=e70] [cursor=pointer]:
+            - generic [ref=e71]: "#ops"
+            - generic [ref=e72]: 1 posts
+          - generic [ref=e73] [cursor=pointer]:
+            - generic [ref=e74]: "#pricing"
+            - generic [ref=e75]: 1 posts
+    - navigation [ref=e76]:
+      - button [ref=e77] [cursor=pointer]:
+        - img [ref=e79]
+      - button [ref=e82] [cursor=pointer]:
+        - img [ref=e85]
+      - button [ref=e88] [cursor=pointer]:
+        - img [ref=e90]
+      - button [ref=e93] [cursor=pointer]:
+        - img [ref=e95]
+      - button "1" [ref=e97] [cursor=pointer]:
+        - generic [ref=e98]:
+          - img [ref=e99]
+          - generic: "1"

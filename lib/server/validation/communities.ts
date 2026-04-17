@@ -26,6 +26,13 @@ export const resolveCommunityRequestPayloadSchema = z.object({
   action: z.enum(["approve", "decline"]),
 }).strip()
 
+export const communityMemberRoleSchema = z.enum(["member", "moderator"])
+
+export const updateCommunityMemberRolePayloadSchema = z.object({
+  userId: z.string().uuid("Invalid user id"),
+  role: communityMemberRoleSchema,
+}).strip()
+
 export function getCommunityValidationErrorMessage(error: z.ZodError) {
   return getValidationErrorMessage(error)
 }

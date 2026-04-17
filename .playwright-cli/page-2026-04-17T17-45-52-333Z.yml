@@ -1,0 +1,159 @@
+- generic [active] [ref=e1]:
+  - alert [ref=e6]
+  - generic [ref=e34]:
+    - generic [ref=e35]:
+      - generic:
+        - generic: ↓
+        - generic: Pull to refresh
+      - generic [ref=e38]: Search
+      - generic [ref=e39]:
+        - generic [ref=e40]:
+          - img [ref=e41]
+          - textbox "Search posts, people..." [ref=e44]
+        - generic [ref=e45]:
+          - button "Posts" [ref=e46] [cursor=pointer]
+          - button "Tags" [ref=e47] [cursor=pointer]
+          - button "Accounts" [ref=e48] [cursor=pointer]
+          - button "Communities" [ref=e49] [cursor=pointer]
+        - generic [ref=e102]:
+          - generic [ref=e103]:
+            - generic [ref=e104]:
+              - generic [ref=e105]:
+                - generic [ref=e106]: / Industry
+                - generic [ref=e107]: Discover communities
+              - generic [ref=e108]: Communities
+              - generic [ref=e109]: Communities are where it is easier to earn attention. A post inside a community reaches a more relevant audience than a regular one.
+            - button "Create community" [ref=e110] [cursor=pointer]:
+              - generic [ref=e111]: +
+              - generic [ref=e112]: Create community
+            - generic [ref=e113]:
+              - generic [ref=e114]: "Public: join now"
+              - generic [ref=e115]: "Restricted: request to post"
+              - generic [ref=e116]: "Private: request to enter"
+          - generic [ref=e117]:
+            - generic [ref=e118]: Discover communities
+            - generic [ref=e119]:
+              - generic [ref=e120]:
+                - generic [ref=e122]:
+                  - generic [ref=e123]:
+                    - generic [ref=e124]: Private seq2l8fly
+                    - generic [ref=e125]: Private
+                  - generic [ref=e126]: Private community e2e
+                - generic [ref=e127]:
+                  - generic [ref=e128]: 1 members
+                  - generic [ref=e129]: 0 posts
+                - generic [ref=e130]:
+                  - button "Request access" [ref=e131] [cursor=pointer]
+                  - button "Open" [ref=e132] [cursor=pointer]
+              - generic [ref=e133]:
+                - generic [ref=e135]:
+                  - generic [ref=e136]:
+                    - generic [ref=e137]: Restricted seq2l8fly
+                    - generic [ref=e138]: Restricted
+                  - generic [ref=e139]: Restricted community e2e
+                - generic [ref=e140]:
+                  - generic [ref=e141]: 3 members
+                  - generic [ref=e142]: 1 posts
+                - generic [ref=e143]:
+                  - button "Request access" [ref=e144] [cursor=pointer]
+                  - button "Open" [ref=e145] [cursor=pointer]
+              - generic [ref=e146]:
+                - generic [ref=e148]:
+                  - generic [ref=e149]:
+                    - generic [ref=e150]: Public seq2l8fly
+                    - generic [ref=e151]: Public
+                  - generic [ref=e152]: Public community e2e
+                - generic [ref=e153]:
+                  - generic [ref=e154]: 2 members
+                  - generic [ref=e155]: 1 posts
+                - generic [ref=e156]:
+                  - button "Join" [ref=e157] [cursor=pointer]
+                  - button "Open" [ref=e158] [cursor=pointer]
+              - generic [ref=e159]:
+                - generic [ref=e161]:
+                  - generic [ref=e162]:
+                    - generic [ref=e163]: Public mo2l2a8k
+                    - generic [ref=e164]: Public
+                  - generic [ref=e165]: Public community for smoke flow
+                - generic [ref=e166]:
+                  - generic [ref=e167]: 3 members
+                  - generic [ref=e168]: 0 posts
+                - generic [ref=e169]:
+                  - button "Join" [disabled] [ref=e170]
+                  - button "Open" [ref=e171] [cursor=pointer]
+              - generic [ref=e172]:
+                - generic [ref=e174]:
+                  - generic [ref=e175]:
+                    - generic [ref=e176]: Restricted mo2l2a8k
+                    - generic [ref=e177]: Restricted
+                  - generic [ref=e178]: Restricted community for moderation smoke flow
+                - generic [ref=e179]:
+                  - generic [ref=e180]: 1 members
+                  - generic [ref=e181]: 0 posts
+                - generic [ref=e182]:
+                  - button "Request access" [ref=e183] [cursor=pointer]
+                  - button "Open" [ref=e184] [cursor=pointer]
+              - generic [ref=e185]:
+                - generic [ref=e187]:
+                  - generic [ref=e188]:
+                    - generic [ref=e189]: Private mo2l2a8k
+                    - generic [ref=e190]: Private
+                  - generic [ref=e191]: Private community for decline smoke flow
+                - generic [ref=e192]:
+                  - generic [ref=e193]: 1 members
+                  - generic [ref=e194]: 0 posts
+                - generic [ref=e195]:
+                  - button "Request access" [ref=e196] [cursor=pointer]
+                  - button "Open" [ref=e197] [cursor=pointer]
+              - generic [ref=e198]:
+                - generic [ref=e200]:
+                  - generic [ref=e201]:
+                    - generic [ref=e202]: Private mo2l2a8k
+                    - generic [ref=e203]: Private
+                  - generic [ref=e204]: Private community for decline smoke flow
+                - generic [ref=e205]:
+                  - generic [ref=e206]: 1 members
+                  - generic [ref=e207]: 0 posts
+                - generic [ref=e208]:
+                  - button "Request access" [ref=e209] [cursor=pointer]
+                  - button "Open" [ref=e210] [cursor=pointer]
+              - generic [ref=e211]:
+                - generic [ref=e213]:
+                  - generic [ref=e214]:
+                    - generic [ref=e215]: Restricted mo2l2a8k
+                    - generic [ref=e216]: Restricted
+                  - generic [ref=e217]: Restricted community for moderation smoke flow
+                - generic [ref=e218]:
+                  - generic [ref=e219]: 2 members
+                  - generic [ref=e220]: 1 posts
+                - generic [ref=e221]:
+                  - button "Request access" [ref=e222] [cursor=pointer]
+                  - button "Open" [ref=e223] [cursor=pointer]
+              - generic [ref=e224]:
+                - generic [ref=e226]:
+                  - generic [ref=e227]:
+                    - generic [ref=e228]: Public mo2l2a8k
+                    - generic [ref=e229]: Public
+                  - generic [ref=e230]: Public community for smoke flow
+                - generic [ref=e231]:
+                  - generic [ref=e232]: 1 members
+                  - generic [ref=e233]: 0 posts
+                - generic [ref=e234]:
+                  - button "Join" [ref=e235] [cursor=pointer]
+                  - button "Open" [ref=e236] [cursor=pointer]
+          - generic [ref=e237]:
+            - generic [ref=e238]: My communities
+            - generic [ref=e239]: You have not joined any communities yet.
+    - navigation [ref=e76]:
+      - button [ref=e77] [cursor=pointer]:
+        - img [ref=e79]
+      - button [ref=e82] [cursor=pointer]:
+        - img [ref=e85]
+      - button [ref=e88] [cursor=pointer]:
+        - img [ref=e90]
+      - button [ref=e93] [cursor=pointer]:
+        - img [ref=e95]
+      - button "1" [ref=e97] [cursor=pointer]:
+        - generic [ref=e98]:
+          - img [ref=e99]
+          - generic: "1"
