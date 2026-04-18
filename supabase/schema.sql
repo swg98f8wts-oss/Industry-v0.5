@@ -33,6 +33,7 @@ create table if not exists communities (
   id uuid primary key default gen_random_uuid(),
   name text not null,
   description text not null default '',
+  banner_url text,
   visibility text not null,
   owner_user_id uuid not null references users(id) on delete cascade,
   members_count integer not null default 0,

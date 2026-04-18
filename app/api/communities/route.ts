@@ -68,6 +68,7 @@ export async function GET(request: NextRequest) {
               SELECT c.id,
                      c.name,
                      c.description,
+                     to_jsonb(c)->>'banner_url' as banner_url,
                      c.visibility,
                      c.owner_user_id,
                      owner.username as owner_username,
@@ -99,6 +100,7 @@ export async function GET(request: NextRequest) {
             SELECT c.id,
                    c.name,
                    c.description,
+                   to_jsonb(c)->>'banner_url' as banner_url,
                    c.visibility,
                    c.owner_user_id,
                    owner.username as owner_username,
@@ -166,6 +168,8 @@ export async function POST(request: NextRequest) {
       }
 
       const { name, description, visibility } = parsed.data
+      const hasBannerUrl = Object.prototype.hasOwnProperty.call(parsed.data, "bannerUrl")
+      const nextBannerUrl = parsed.data.bannerUrl ?? null
       const rows = await withDbRetry((db) => db<CommunityAccessRow[]>`
         WITH inserted_community AS (
           INSERT INTO communities (
@@ -173,6 +177,7 @@ export async function POST(request: NextRequest) {
             description,
             visibility,
             owner_user_id,
+            ${hasBannerUrl ? db`banner_url,` : db``}
             members_count,
             posts_count,
             created_at,
@@ -183,6 +188,7 @@ export async function POST(request: NextRequest) {
             ${description},
             ${visibility},
             ${session.userId},
+            ${hasBannerUrl ? db`${nextBannerUrl},` : db``}
             1,
             0,
             NOW(),
@@ -205,6 +211,7 @@ export async function POST(request: NextRequest) {
         SELECT c.id,
                c.name,
                c.description,
+               to_jsonb(c)->>'banner_url' as banner_url,
                c.visibility,
                c.owner_user_id,
                owner.username as owner_username,
@@ -223,6 +230,21 @@ export async function POST(request: NextRequest) {
         community: mapCommunitySummaryRow(rows[0], session.userId),
       }, { status: 201 })
     } catch (error) {
+      if (
+        error
+        && typeof error === "object"
+        && "code" in error
+        && error.code === "42703"
+        && "message" in error
+        && typeof error.message === "string"
+        && error.message.includes("banner_url")
+      ) {
+        return NextResponse.json(
+          { error: "Community banners are temporarily unavailable until the remote schema is updated" },
+          { status: 409 },
+        )
+      }
+
       console.error("Community create error:", error)
       return NextResponse.json({ error: "Failed to create community" }, { status: 500 })
     }

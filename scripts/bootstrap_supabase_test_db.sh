@@ -12,7 +12,7 @@ fi
 
 for file in "$MIGRATIONS_DIR"/*.sql; do
   file_name="$(basename "$file")"
-  version="${file_name%.sql}"
+  version="${file_name%%_*}"
   echo "Applying migration $file_name..."
 
   while IFS= read -r encoded_statement; do

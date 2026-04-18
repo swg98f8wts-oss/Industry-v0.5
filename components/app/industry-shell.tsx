@@ -4336,18 +4336,42 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     name: string
     description: string
     visibility: CommunitySummary["visibility"]
+    bannerFile?: File | null
   }) => {
     if (creatingCommunity) {
-      return
+      return false
     }
 
     setCreatingCommunity(true)
 
     try {
+      let bannerUrl: string | null = null
+      if (input.bannerFile) {
+        const formData = new FormData()
+        formData.append("file", input.bannerFile)
+        formData.append("scope", "banners")
+
+        const uploadRes = await fetch("/api/upload", {
+          method: "POST",
+          body: formData,
+        })
+        const uploadData = await uploadRes.json().catch(() => null)
+        if (!uploadRes.ok || !uploadData?.url) {
+          throw new Error(uploadData?.error || t("somethingWrong"))
+        }
+
+        bannerUrl = String(uploadData.url)
+      }
+
       const res = await fetch("/api/communities", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(input),
+        body: JSON.stringify({
+          name: input.name,
+          description: input.description,
+          visibility: input.visibility,
+          ...(bannerUrl ? { bannerUrl } : {}),
+        }),
       })
       const data = await res.json().catch(() => null)
       if (!res.ok || !data?.community?.id) {
@@ -4357,10 +4381,12 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
       await revalidateCommunityCollections()
       setSearchQuery("")
       handleOpenCommunity(String(data.community.id))
+      return true
     } catch (error) {
       if (typeof window !== "undefined") {
         window.alert(error instanceof Error ? error.message : t("somethingWrong"))
       }
+      return false
     } finally {
       setCreatingCommunity(false)
     }
@@ -4421,6 +4447,33 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
       })
     }
   }, [pendingCommunityMembershipActions, revalidateCommunityCollections, t])
+
+  const handleUpdateCommunityBanner = useCallback(async (bannerUrl: string | null) => {
+    if (!activeCommunityId) {
+      return
+    }
+
+    try {
+      const res = await fetch(`/api/communities/${activeCommunityId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bannerUrl }),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || t("somethingWrong"))
+      }
+
+      if (activeCommunityDetailKey && data?.community) {
+        await mutate(activeCommunityDetailKey, { community: data.community }, false)
+      }
+    } catch (error) {
+      if (typeof window !== "undefined") {
+        window.alert(error instanceof Error ? error.message : t("somethingWrong"))
+      }
+      throw error
+    }
+  }, [activeCommunityDetailKey, activeCommunityId, t])
 
   const handleWriteCommunityPost = useCallback(() => {
     if (!activeCommunity) {
@@ -5006,6 +5059,9 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
               onLeaveCommunity={(communityId) => {
                 void handleLeaveCommunity(communityId)
               }}
+              onUpdateBanner={(bannerUrl) => {
+                void handleUpdateCommunityBanner(bannerUrl)
+              }}
               onWriteCommunity={handleWriteCommunityPost}
               onToggleRequests={() => setShowCommunityRequests((current) => !current)}
               onResolveRequest={(userId, action) => {
@@ -5193,9 +5249,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
                   onRetry={() => {
                     void revalidateCommunityCollections()
                   }}
-                  onCreateCommunity={(input) => {
-                    void handleCreateCommunity(input)
-                  }}
+                  onCreateCommunity={handleCreateCommunity}
                   onOpenCommunity={handleOpenCommunity}
                   onJoinCommunity={(communityId) => {
                     void handleJoinCommunity(communityId)

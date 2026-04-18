@@ -8,6 +8,7 @@ test("community summaries expose moderator moderation access without owner-only 
     id: "community-1",
     name: "Builders",
     description: "Community for builders",
+    banner_url: null,
     visibility: "restricted",
     owner_user_id: "owner-1",
     owner_username: "owner",
@@ -32,6 +33,7 @@ test("community summaries keep owner role management enabled", () => {
     id: "community-1",
     name: "Builders",
     description: "Community for builders",
+    banner_url: "https://cdn.example.com/community-banner.png",
     visibility: "private",
     owner_user_id: "owner-1",
     owner_username: "owner",
@@ -49,4 +51,5 @@ test("community summaries keep owner role management enabled", () => {
   assert.equal(summary.can_manage_roles, true)
   assert.equal(summary.can_read, true)
   assert.equal(summary.can_write, true)
+  assert.equal(summary.banner_url, "https://cdn.example.com/community-banner.png")
 })

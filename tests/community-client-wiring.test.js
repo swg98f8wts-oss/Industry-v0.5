@@ -5,7 +5,9 @@ const fs = require("node:fs")
 const path = require("node:path")
 
 const shellPath = path.join(__dirname, "..", "components", "app", "industry-shell.tsx")
+const searchScreenPath = path.join(__dirname, "..", "components", "app", "screens", "search-screen.tsx")
 const shellSource = fs.readFileSync(shellPath, "utf8")
+const searchScreenSource = fs.readFileSync(searchScreenPath, "utf8")
 
 test("industry shell wires communities search content into SearchScreen", () => {
   assert.match(
@@ -45,6 +47,14 @@ test("industry shell wires community members moderation data into CommunityDetai
   )
 })
 
+test("industry shell wires community banner updates into CommunityDetailScreen", () => {
+  assert.match(
+    shellSource,
+    /<CommunityDetailScreen[\s\S]*onUpdateBanner=\{\(bannerUrl\) => \{/,
+    "CommunityDetailScreen should receive a banner update handler so owners can manage the community header",
+  )
+})
+
 test("communities detail route exists so direct navigation does not 404", () => {
   const communityRoutePath = path.join(
     __dirname,
@@ -60,5 +70,19 @@ test("communities detail route exists so direct navigation does not 404", () => 
     fs.existsSync(communityRoutePath),
     true,
     "Communities detail route should exist so /communities/:id resolves into IndustryShell",
+  )
+})
+
+test("search filters stay in one horizontal scroll row", () => {
+  assert.match(
+    searchScreenSource,
+    /overflowX:\s*"auto"/,
+    "Search filters should scroll horizontally when there are too many to fit",
+  )
+
+  assert.match(
+    searchScreenSource,
+    /flexWrap:\s*"nowrap"/,
+    "Search filters should remain in one line instead of wrapping onto a second row",
   )
 })

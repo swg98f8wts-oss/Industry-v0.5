@@ -16,6 +16,7 @@ export type CommunityAccessRow = {
   id: string
   name: string
   description: string
+  banner_url: string | null
   visibility: CommunityVisibility
   owner_user_id: string
   owner_username: string
@@ -103,6 +104,7 @@ export function mapCommunitySummaryRow(
     id: row.id,
     name: row.name,
     description: row.description,
+    banner_url: row.banner_url,
     visibility: row.visibility,
     owner_user_id: row.owner_user_id,
     owner_username: row.owner_username,
@@ -129,6 +131,7 @@ export async function loadCommunityViewerState(
     SELECT c.id,
            c.name,
            c.description,
+           to_jsonb(c)->>'banner_url' as banner_url,
            c.visibility,
            c.owner_user_id,
            owner.username as owner_username,
@@ -214,6 +217,7 @@ export async function loadPostAccessContext(
     id: row.community_id,
     name: "",
     description: "",
+    banner_url: null,
     visibility: row.visibility,
     owner_user_id: row.owner_user_id,
     owner_username: "",
@@ -291,6 +295,7 @@ export async function loadCommentAccessContext(
     id: row.community_id,
     name: "",
     description: "",
+    banner_url: null,
     visibility: row.visibility,
     owner_user_id: row.owner_user_id,
     owner_username: "",

@@ -1,11 +1,18 @@
 "use client"
 
+import { useCallback, useEffect, useRef, useState } from "react"
+import type { ChangeEvent } from "react"
+
 import PostStream from "@/components/app/post-stream"
 import { AdaptiveCommunityLabel } from "@/components/app/screens/community-ui-primitives"
+import ImageCropModal from "@/components/image-crop-modal"
 import { BackIcon } from "@/components/icons"
 import type { PostLabels } from "@/components/post-card"
 import UserAvatar from "@/components/user-avatar"
+import { ProfileBanner } from "@/components/app/screens/profile-screen"
 import type { CommunityMember, CommunityMembershipRequest, CommunitySummary, Post } from "@/lib/types"
+
+const COMMUNITY_BANNER_HEIGHT = 176
 
 function visibilityLabel(
   visibility: CommunitySummary["visibility"],
@@ -149,6 +156,7 @@ export default function CommunityDetailScreen({
   onBack,
   onJoinCommunity,
   onLeaveCommunity,
+  onUpdateBanner,
   onWriteCommunity,
   onToggleRequests,
   onResolveRequest,
@@ -189,6 +197,7 @@ export default function CommunityDetailScreen({
   onBack: () => void
   onJoinCommunity: (communityId: string) => void
   onLeaveCommunity: (communityId: string) => void
+  onUpdateBanner: (bannerUrl: string | null) => Promise<void> | void
   onWriteCommunity: () => void
   onToggleRequests: () => void
   onResolveRequest: (userId: string, action: "approve" | "decline") => void
@@ -209,7 +218,13 @@ export default function CommunityDetailScreen({
   onVotePoll?: (postId: string, optionId: string) => void
   t: (key: string, params?: Record<string, string | number>) => string
 }) {
+  const bannerInputRef = useRef<HTMLInputElement>(null)
+  const [bannerUploading, setBannerUploading] = useState(false)
+  const [pendingBannerCrop, setPendingBannerCrop] = useState<{
+    objectUrl: string
+  } | null>(null)
   const canLeave = community.membership_role !== "owner" && community.membership_status !== "none"
+  const canManageBanner = community.membership_role === "owner"
   const canWrite = community.can_write
   const showMembershipAction = community.membership_role !== "owner"
   const statusHint = membershipHint(community, t)
@@ -224,6 +239,72 @@ export default function CommunityDetailScreen({
     return left.joined_at.localeCompare(right.joined_at)
   })
   const membershipActionText = pendingMembershipAction ? t("loading") : membershipLabel(community, t)
+  const ownerBannerActionText = bannerUploading
+    ? t("loading")
+    : community.banner_url
+      ? t("adjustBanner")
+      : t("uploadBanner")
+
+  useEffect(() => {
+    return () => {
+      if (pendingBannerCrop?.objectUrl) {
+        URL.revokeObjectURL(pendingBannerCrop.objectUrl)
+      }
+    }
+  }, [pendingBannerCrop])
+
+  const uploadBannerImage = useCallback(async (file: File) => {
+    const formData = new FormData()
+    formData.append("file", file)
+    formData.append("scope", "banners")
+
+    const res = await fetch("/api/upload", {
+      method: "POST",
+      body: formData,
+    })
+    const data = await res.json().catch(() => null)
+    if (!res.ok || !data?.url) {
+      throw new Error(data?.error || t("somethingWrong"))
+    }
+
+    return data.url as string
+  }, [t])
+
+  const handleBannerFileSelect = useCallback((event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    event.target.value = ""
+    if (!file) {
+      return
+    }
+
+    setPendingBannerCrop({
+      objectUrl: URL.createObjectURL(file),
+    })
+  }, [])
+
+  const handleBannerCropClose = useCallback(() => {
+    setPendingBannerCrop(null)
+  }, [])
+
+  const handleBannerCropApply = useCallback(async (file: File) => {
+    if (!pendingBannerCrop) {
+      return
+    }
+
+    setBannerUploading(true)
+
+    try {
+      const bannerUrl = await uploadBannerImage(file)
+      await onUpdateBanner(bannerUrl)
+      setPendingBannerCrop(null)
+    } catch (error) {
+      if (typeof window !== "undefined") {
+        window.alert(error instanceof Error ? error.message : t("somethingWrong"))
+      }
+    } finally {
+      setBannerUploading(false)
+    }
+  }, [onUpdateBanner, pendingBannerCrop, t, uploadBannerImage])
 
   return (
     <>
@@ -316,23 +397,148 @@ export default function CommunityDetailScreen({
           style={{
             display: "grid",
             gap: "14px",
-            padding: "4px 2px 16px",
+            padding: "0 2px 16px",
             borderBottom: "1px solid var(--ui-border)",
           }}
         >
-          <div style={{ display: "flex", gap: "12px", alignItems: "flex-start" }}>
+          <input
+            ref={bannerInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/gif,image/webp"
+            onChange={handleBannerFileSelect}
+            style={{ display: "none" }}
+          />
+
+          <div
+            style={{
+              position: "relative",
+              margin: "-16px -22px 0",
+              overflow: "hidden",
+            }}
+          >
+            <ProfileBanner
+              url={community.banner_url}
+              seed={community.id}
+              height={COMMUNITY_BANNER_HEIGHT}
+            />
+            <div
+              aria-hidden
+              style={{
+                position: "absolute",
+                inset: 0,
+                background: "linear-gradient(180deg, rgba(0, 0, 0, 0.08) 0%, transparent 22%, var(--ui-bg) 100%)",
+                pointerEvents: "none",
+              }}
+            />
+            {canManageBanner && (
+              <button
+                type="button"
+                onClick={() => bannerInputRef.current?.click()}
+                disabled={bannerUploading}
+                style={{
+                  position: "absolute",
+                  top: "14px",
+                  right: "14px",
+                  minHeight: "36px",
+                  padding: "8px 12px",
+                  borderRadius: "999px",
+                  border: "1px solid var(--ui-border-strongest)",
+                  background: "var(--ui-bg-glass)",
+                  color: "var(--ui-text)",
+                  fontFamily: "var(--font-sans)",
+                  cursor: bannerUploading ? "default" : "pointer",
+                  opacity: bannerUploading ? 0.72 : 1,
+                  backdropFilter: "blur(12px)",
+                }}
+              >
+                <AdaptiveCommunityLabel
+                  label={ownerBannerActionText}
+                  maxFontSize={11.5}
+                  minFontSize={9.5}
+                  targetLength={14}
+                  style={{ fontWeight: 700, color: "inherit" }}
+                />
+              </button>
+            )}
+          </div>
+
+          <div style={{ display: "flex", gap: "12px", alignItems: "flex-start", marginTop: "-34px", position: "relative" }}>
             <div style={{ minWidth: 0, flex: 1, display: "grid", gap: "10px" }}>
               <div
                 style={{
-                  fontFamily: "var(--font-sans)",
-                  fontSize: "20px",
-                  fontWeight: 780,
-                  lineHeight: 1.08,
-                  letterSpacing: "-0.03em",
-                  color: "var(--ui-text)",
+                  display: "flex",
+                  gap: "8px",
+                  alignItems: "flex-start",
+                  justifyContent: "space-between",
+                  flexWrap: "wrap",
                 }}
               >
-                {community.name}
+                <div
+                  style={{
+                    fontFamily: "var(--font-sans)",
+                    fontSize: "20px",
+                    fontWeight: 780,
+                    lineHeight: 1.08,
+                    letterSpacing: "-0.03em",
+                    color: "var(--ui-text)",
+                  }}
+                >
+                  {community.name}
+                </div>
+                <div
+                  style={{
+                    marginLeft: "auto",
+                    display: "flex",
+                    gap: "6px",
+                    alignItems: "center",
+                    flexWrap: "wrap",
+                    justifyContent: "flex-end",
+                  }}
+                >
+                  <span
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      minHeight: "24px",
+                      padding: "0 9px",
+                      borderRadius: "999px",
+                      background: "var(--ui-surface)",
+                      color: "var(--ui-muted)",
+                      fontFamily: "var(--font-sans)",
+                      textTransform: "uppercase",
+                    }}
+                  >
+                    <AdaptiveCommunityLabel
+                      label={visibilityLabel(community.visibility, t)}
+                      maxFontSize={10}
+                      minFontSize={8.75}
+                      targetLength={10}
+                      style={{ fontWeight: 750, color: "inherit", letterSpacing: "0.08em" }}
+                    />
+                  </span>
+                  {viewerRoleLabel && (
+                    <span
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        minHeight: "24px",
+                        padding: "0 9px",
+                        borderRadius: "999px",
+                        background: "var(--ui-surface-2)",
+                        color: "var(--ui-text)",
+                        fontFamily: "var(--font-sans)",
+                      }}
+                    >
+                      <AdaptiveCommunityLabel
+                        label={viewerRoleLabel}
+                        maxFontSize={10}
+                        minFontSize={8.75}
+                        targetLength={10}
+                        style={{ fontWeight: 700, color: "inherit" }}
+                      />
+                    </span>
+                  )}
+                </div>
               </div>
               <div
                 style={{
@@ -346,60 +552,6 @@ export default function CommunityDetailScreen({
               >
                 {community.description || t("communityNoDescription")}
               </div>
-            </div>
-
-            <div
-              style={{
-                marginLeft: "auto",
-                display: "grid",
-                gap: "6px",
-                justifyItems: "end",
-                flexShrink: 0,
-              }}
-            >
-              <span
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  minHeight: "24px",
-                  padding: "0 9px",
-                  borderRadius: "999px",
-                  background: "var(--ui-surface)",
-                  color: "var(--ui-muted)",
-                  fontFamily: "var(--font-sans)",
-                  textTransform: "uppercase",
-                }}
-              >
-                <AdaptiveCommunityLabel
-                  label={visibilityLabel(community.visibility, t)}
-                  maxFontSize={10}
-                  minFontSize={8.75}
-                  targetLength={10}
-                  style={{ fontWeight: 750, color: "inherit", letterSpacing: "0.08em" }}
-                />
-              </span>
-              {viewerRoleLabel && (
-                <span
-                  style={{
-                    display: "inline-flex",
-                    alignItems: "center",
-                    minHeight: "24px",
-                    padding: "0 9px",
-                    borderRadius: "999px",
-                    background: "var(--ui-surface-2)",
-                    color: "var(--ui-text)",
-                    fontFamily: "var(--font-sans)",
-                  }}
-                >
-                  <AdaptiveCommunityLabel
-                    label={viewerRoleLabel}
-                    maxFontSize={10}
-                    minFontSize={8.75}
-                    targetLength={10}
-                    style={{ fontWeight: 700, color: "inherit" }}
-                  />
-                </span>
-              )}
             </div>
           </div>
 
@@ -902,6 +1054,28 @@ export default function CommunityDetailScreen({
           </div>
         )}
       </div>
+
+      {pendingBannerCrop && (
+        <ImageCropModal
+          mode="banner"
+          src={pendingBannerCrop.objectUrl}
+          labels={{
+            adjustPhoto: t("adjustPhoto"),
+            adjustBanner: t("adjustBanner"),
+            zoom: t("zoom"),
+            loading: t("loading"),
+            cancel: t("cancel"),
+            usePhoto: t("usePhoto"),
+            useBanner: t("useBanner"),
+            zoomOut: t("zoomOut"),
+            zoomIn: t("zoomIn"),
+          }}
+          onClose={handleBannerCropClose}
+          onApply={(file) => {
+            void handleBannerCropApply(file)
+          }}
+        />
+      )}
     </>
   )
 }

@@ -169,12 +169,24 @@ const listMigrationFiles = async () => {
     .sort()
 }
 
+const parseMigrationFileName = (fileName) => {
+  const versionMatch = fileName.match(/^(\d{14})_(.+)\.sql$/i)
+  if (!versionMatch) {
+    throw new Error(`Unsupported migration filename format: ${fileName}`)
+  }
+
+  return {
+    version: versionMatch[1],
+    fileName,
+  }
+}
+
 const appliedRows = await loadAppliedVersions()
 const appliedVersions = new Set(appliedRows.map((row) => row.version))
 const migrationFiles = await listMigrationFiles()
 
 for (const fileName of migrationFiles) {
-  const version = fileName.replace(/\.sql$/i, '')
+  const { version } = parseMigrationFileName(fileName)
   if (appliedVersions.has(version)) {
     continue
   }

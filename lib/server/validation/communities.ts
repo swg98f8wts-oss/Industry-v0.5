@@ -1,6 +1,10 @@
 import { z } from "zod"
 
-import { getValidationErrorMessage, normalizeTextBlock } from "@/lib/server/validation/common"
+import {
+  getValidationErrorMessage,
+  normalizeTextBlock,
+  optionalNullableUrlSchema,
+} from "@/lib/server/validation/common"
 
 const communityNameSchema = z
   .string()
@@ -19,7 +23,15 @@ export const createCommunityPayloadSchema = z.object({
   name: communityNameSchema,
   description: communityDescriptionSchema,
   visibility: communityVisibilitySchema,
+  bannerUrl: optionalNullableUrlSchema("Banner URL"),
 }).strip()
+
+export const updateCommunityPayloadSchema = z.object({
+  bannerUrl: optionalNullableUrlSchema("Banner URL"),
+}).strip().refine(
+  (value) => Object.keys(value).length > 0,
+  { message: "At least one community field is required" },
+)
 
 export const resolveCommunityRequestPayloadSchema = z.object({
   userId: z.string().uuid("Invalid user id"),

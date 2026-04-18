@@ -103,6 +103,123 @@ test("community detail stays feed-first instead of reintroducing a hero card", (
   )
 })
 
+test("communities intro uses an ambient section instead of a bordered hero card", () => {
+  assert.match(
+    panelSource,
+    /communityAmbientGlow/,
+    "Communities intro should use a subtle animated ambient glow behind the copy",
+  )
+
+  assert.match(
+    panelSource,
+    /communityAmbientSweep/,
+    "Communities intro should layer in a second animated accent so the background feels alive instead of flat",
+  )
+
+  assert.doesNotMatch(
+    panelSource,
+    /!trimmedSearchQuery && \(\s*<div[\s\S]*borderRadius:\s*"24px"[\s\S]*communityValueProposition/,
+    "Communities intro should read like a page section with a divider, not a standalone hero card",
+  )
+
+  assert.match(
+    panelSource,
+    /communityValueReachHint[\s\S]*onClick=\{\(\) => setShowCreateForm\(true\)\}/,
+    "Create community CTA should sit below the intro description in the normal content flow",
+  )
+
+  assert.match(
+    panelSource,
+    /communityIntroEyebrow/,
+    "Communities intro should use a product eyebrow instead of reusing the discover CTA copy",
+  )
+
+  assert.match(
+    panelSource,
+    /onClick=\{\(\) => setShowCreateForm\(true\)\}[\s\S]*width:\s*"100%"/,
+    "Create community CTA should span the available width so it reads like the primary action for the feature",
+  )
+})
+
+test("communities intro keeps the eyebrow quiet and opens a centered create modal with banner upload", () => {
+  assert.match(
+    panelSource,
+    /justifyContent:\s*"space-between"[\s\S]*communityIntroEyebrow/,
+    "Communities intro eyebrow should sit quietly in the top-right instead of reading like a pill CTA",
+  )
+
+  assert.match(
+    panelSource,
+    /showCreateForm && !trimmedSearchQuery[\s\S]*position:\s*"fixed"/,
+    "Create community flow should open as a centered modal overlay instead of expanding inline in the feed",
+  )
+
+  assert.match(
+    panelSource,
+    /ProfileBanner/,
+    "Create community modal should reuse the shared banner presentation for the optional banner preview",
+  )
+
+  assert.match(
+    panelSource,
+    /ImageCropModal/,
+    "Create community modal should reuse the shared crop flow for banner uploads",
+  )
+})
+
+test("community detail reuses the shared banner primitive and owner banner controls", () => {
+  assert.match(
+    detailSource,
+    /ProfileBanner/,
+    "Community detail should reuse the shared banner primitive for the header image",
+  )
+
+  assert.match(
+    detailSource,
+    /community\.banner_url/,
+    "Community detail should render the stored community banner when present",
+  )
+
+  assert.match(
+    detailSource,
+    /onUpdateBanner/,
+    "Community detail should expose an owner-only callback for banner updates",
+  )
+})
+
+test("community APIs stay backward-compatible while remote banner migration is rolling out", () => {
+  const routePath = path.join(__dirname, "..", "app", "api", "communities", "route.ts")
+  const detailRoutePath = path.join(__dirname, "..", "app", "api", "communities", "[id]", "route.ts")
+  const servicePath = path.join(__dirname, "..", "lib", "server", "communities", "service.ts")
+  const routeSource = fs.readFileSync(routePath, "utf8")
+  const detailRouteSource = fs.readFileSync(detailRoutePath, "utf8")
+  const serviceSource = fs.readFileSync(servicePath, "utf8")
+
+  assert.match(
+    routeSource,
+    /to_jsonb\(c\)->>'banner_url' as banner_url/,
+    "Communities listing should tolerate remotes where banner_url has not been migrated yet",
+  )
+
+  assert.match(
+    routeSource,
+    /bannerUrl/,
+    "Communities create route should accept an optional banner URL for the create modal flow",
+  )
+
+  assert.match(
+    detailRouteSource,
+    /to_jsonb\(c\)->>'banner_url' as banner_url/,
+    "Community detail should tolerate remotes where banner_url has not been migrated yet",
+  )
+
+  assert.match(
+    serviceSource,
+    /to_jsonb\(c\)->>'banner_url' as banner_url/,
+    "Community access helpers should tolerate remotes where banner_url has not been migrated yet",
+  )
+})
+
 test("community labels shrink before overflowing instead of wrapping out of the control", () => {
   assert.match(
     primitivesSource,

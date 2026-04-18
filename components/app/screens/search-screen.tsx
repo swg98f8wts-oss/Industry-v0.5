@@ -158,7 +158,20 @@ export default function SearchScreen({
             </button>
           )}
         </div>
-        <div style={{ display: "flex", gap: "8px", marginBottom: "20px", flexWrap: "wrap" }}>
+        <div
+          style={{
+            display: "flex",
+            gap: "8px",
+            marginBottom: "20px",
+            flexWrap: "nowrap",
+            overflowX: "auto",
+            overflowY: "hidden",
+            scrollbarWidth: "none",
+            WebkitOverflowScrolling: "touch",
+            msOverflowStyle: "none",
+            paddingBottom: "2px",
+          }}
+        >
           {([
             ["posts", t("searchPosts")],
             ["tags", t("searchTags")],
@@ -170,8 +183,7 @@ export default function SearchScreen({
               type="button"
               onClick={() => onSearchFilterChange(key)}
               style={{
-                flex: isRussian ? "0 0 auto" : 1,
-                minWidth: isRussian ? "unset" : 0,
+                flex: "0 0 auto",
                 padding: isRussian ? "10px 11px" : "10px 12px",
                 borderRadius: "999px",
                 border: "1px solid var(--ui-border-strongest)",

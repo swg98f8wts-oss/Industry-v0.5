@@ -39,6 +39,7 @@ export interface CommunitySummary {
   id: string
   name: string
   description: string
+  banner_url?: string | null
   visibility: CommunityVisibility
   owner_user_id: string
   owner_username?: string
