@@ -26,6 +26,10 @@ const optionalQuotedPostIdSchema = z
   .union([z.string().uuid('Invalid quoted post id'), z.undefined(), z.null()])
   .transform((value) => value ?? null)
 
+const optionalCommunityIdSchema = z
+  .union([z.string().uuid('Invalid community id'), z.undefined(), z.null()])
+  .transform((value) => value ?? null)
+
 const optionalPollOptionsSchema = z
   .union([z.array(z.string()), z.undefined(), z.null()])
   .transform((value) => (
@@ -49,6 +53,7 @@ export const createPostPayloadSchema = z.object({
   imageUrl: optionalImageUrlSchema,
   media: optionalPostMediaSchema,
   quotedPostId: optionalQuotedPostIdSchema,
+  communityId: optionalCommunityIdSchema,
   pollOptions: optionalPollOptionsSchema,
   tags: optionalTagsSchema,
 }).strip()

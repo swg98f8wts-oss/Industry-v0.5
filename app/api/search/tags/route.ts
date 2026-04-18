@@ -29,7 +29,9 @@ export async function GET(request: NextRequest) {
           const rows = await withDbRetry((db) => db`
             SELECT pt.tag as tag, COUNT(*)::int as count
             FROM post_tags pt
+            JOIN posts p ON p.id = pt.post_id
             WHERE pt.tag LIKE ${`${query}%`}
+              AND p.community_id IS NULL
             GROUP BY pt.tag
             ORDER BY count DESC, tag ASC
             LIMIT 20

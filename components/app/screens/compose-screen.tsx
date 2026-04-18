@@ -26,6 +26,7 @@ export default function ComposeScreen({
   overLimit,
   remaining,
   posting,
+  community,
   fileInputRef,
   composeTextareaRef,
   onDraftChange,
@@ -59,6 +60,11 @@ export default function ComposeScreen({
   overLimit: boolean
   remaining: number
   posting: boolean
+  community?: {
+    id: string
+    name: string
+    visibility: "public" | "restricted" | "private"
+  } | null
   fileInputRef: React.RefObject<HTMLInputElement | null>
   composeTextareaRef: React.RefObject<HTMLTextAreaElement | null>
   onDraftChange: (value: string, caretPosition?: number | null) => void
@@ -118,7 +124,7 @@ export default function ComposeScreen({
             data-ru-font="display"
             style={{ flex: 1, fontFamily: "var(--font-sans)", fontSize: "17px", fontWeight: 800, letterSpacing: "-0.5px", textAlign: "center" }}
           >
-            {t("newPost")}
+            {community ? t("writeToCommunity") : t("newPost")}
           </div>
         </div>
       </div>
@@ -142,9 +148,27 @@ export default function ComposeScreen({
               <span style={{ fontSize: "15px", fontWeight: 700 }}>{currentUser.display_name}</span>
               <span style={{ fontSize: "13px", fontFamily: "var(--font-mono)", color: "var(--ui-muted)" }}>@{currentUser.username}</span>
             </div>
+            {community && (
+              <div
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  minHeight: "28px",
+                  padding: "0 12px",
+                  borderRadius: "999px",
+                  background: "var(--ui-surface)",
+                  color: "var(--ui-primary)",
+                  fontSize: "12px",
+                  fontWeight: 700,
+                  marginBottom: "10px",
+                }}
+              >
+                {community.name}
+              </div>
+            )}
             <textarea
               ref={composeTextareaRef}
-              placeholder={t("whatHappening")}
+              placeholder={community ? t("communityComposePlaceholder") : t("whatHappening")}
               value={draft}
               onChange={(event) => onDraftChange(event.target.value, event.target.selectionStart)}
               onClick={(event) => onDraftClick(event.currentTarget.value, event.currentTarget.selectionStart)}

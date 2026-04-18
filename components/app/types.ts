@@ -11,7 +11,7 @@ export type AppPage =
 
 export type SettingsTab = "appearance" | "notifications" | "privacy" | "account"
 
-export type SearchFilter = "posts" | "tags" | "accounts"
+export type SearchFilter = "posts" | "tags" | "accounts" | "communities"
 
 export type ProfileTab = "posts" | "bookmarks"
 

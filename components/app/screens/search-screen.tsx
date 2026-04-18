@@ -1,5 +1,7 @@
 "use client"
 
+import type { ReactNode } from "react"
+
 import UserAvatar from "@/components/user-avatar"
 import TagPill from "@/components/tag-pill"
 import { NavSearchIcon as SearchIcon } from "@/components/icons"
@@ -46,6 +48,7 @@ export default function SearchScreen({
   onHide,
   onReport,
   onVotePoll,
+  communitiesContent,
   t,
 }: {
   isRussian: boolean
@@ -80,6 +83,7 @@ export default function SearchScreen({
   onHide: (postId: string) => void
   onReport: (postId: string) => void
   onVotePoll: (postId: string, optionId: string) => void
+  communitiesContent?: ReactNode
   t: (key: string, params?: Record<string, string | number>) => string
 }) {
   const hasPendingSearchQuery =
@@ -154,19 +158,32 @@ export default function SearchScreen({
             </button>
           )}
         </div>
-        <div style={{ display: "flex", gap: "8px", marginBottom: "20px", flexWrap: "wrap" }}>
+        <div
+          style={{
+            display: "flex",
+            gap: "8px",
+            marginBottom: "20px",
+            flexWrap: "nowrap",
+            overflowX: "auto",
+            overflowY: "hidden",
+            scrollbarWidth: "none",
+            WebkitOverflowScrolling: "touch",
+            msOverflowStyle: "none",
+            paddingBottom: "2px",
+          }}
+        >
           {([
             ["posts", t("searchPosts")],
             ["tags", t("searchTags")],
             ["accounts", t("searchAccounts")],
+            ["communities", t("searchCommunities")],
           ] as const).map(([key, label]) => (
             <button
               key={key}
               type="button"
               onClick={() => onSearchFilterChange(key)}
               style={{
-                flex: isRussian ? "0 0 auto" : 1,
-                minWidth: isRussian ? "unset" : 0,
+                flex: "0 0 auto",
                 padding: isRussian ? "10px 11px" : "10px 12px",
                 borderRadius: "999px",
                 border: "1px solid var(--ui-border-strongest)",
@@ -183,7 +200,9 @@ export default function SearchScreen({
             </button>
           ))}
         </div>
-        {searchQuery.trim().length === 0 ? (
+        {searchFilter === "communities" ? (
+          communitiesContent
+        ) : searchQuery.trim().length === 0 ? (
           <div>
             <div style={{ fontSize: "18px", fontWeight: 800, letterSpacing: "-0.5px", marginBottom: "12px" }}>{t("trending")}</div>
             {trending.map((trend) => (

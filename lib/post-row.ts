@@ -36,6 +36,11 @@ export interface NormalizedPostRow {
   reposted: boolean
   bookmarked: boolean
   bookmarks_count?: number
+  community: {
+    id: string
+    name: string
+    visibility: "public" | "restricted" | "private"
+  } | null
   quoted_post: NormalizedQuotedPostRow | null
 }
 
@@ -60,6 +65,13 @@ export function normalizePostRow(post: Record<string, unknown>): NormalizedPostR
     liked: toBool(post.liked),
     reposted: toBool(post.reposted),
     bookmarked: toBool(post.bookmarked),
+    community: post.community_id && post.community_name && post.community_visibility
+      ? {
+          id: String(post.community_id),
+          name: String(post.community_name),
+          visibility: String(post.community_visibility) as "public" | "restricted" | "private",
+        }
+      : null,
     quoted_post: post.quoted_id ? {
       id: String(post.quoted_id),
       content: String(post.quoted_content ?? ''),

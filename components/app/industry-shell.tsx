@@ -17,6 +17,8 @@ import TagPill from "@/components/tag-pill"
 import HomeFeed from "@/components/app/screens/home-feed"
 import SearchScreen from "@/components/app/screens/search-screen"
 import ComposeScreen from "@/components/app/screens/compose-screen"
+import CommunitiesSearchPanel from "@/components/app/screens/communities-search-panel"
+import CommunityDetailScreen from "@/components/app/screens/community-detail-screen"
 import NotificationsScreen from "@/components/app/screens/notifications-screen"
 import ProfileScreen, {
   ProfileActionButton,
@@ -45,7 +47,16 @@ import {
   QuoteIcon,
   MoreIcon,
 } from "@/components/icons"
-import type { Post, User, Comment, SearchTag, AppNotification } from "@/lib/types"
+import type {
+  AppNotification,
+  Comment,
+  CommunityMember,
+  CommunityMembershipRequest,
+  CommunitySummary,
+  Post,
+  SearchTag,
+  User,
+} from "@/lib/types"
 import { getTranslator, type Locale, type Translator } from "@/lib/i18n"
 import { trackPostEvent } from "@/lib/events/track"
 import { extractPostEmbeds } from "@/lib/post-embeds"
@@ -82,6 +93,12 @@ type SocialGraphResponse = {
 const DEFAULT_PRIVACY = {
   privateAccount: false,
   allowMessages: true,
+}
+
+function getReadableErrorMessage(error: unknown, fallback: string) {
+  return error instanceof Error && error.message
+    ? error.message
+    : fallback
 }
 
 function AppEntrySplash({ t }: { t: Translator }) {
@@ -2599,6 +2616,13 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
   const [privacy, setPrivacy] = useState(DEFAULT_PRIVACY)
   const [searchFilter, setSearchFilter] = useState<SearchFilter>("posts")
   const [activeTag, setActiveTag] = useState<string | null>(null)
+  const [activeCommunityId, setActiveCommunityId] = useState<string | null>(null)
+  const [communityComposeTarget, setCommunityComposeTarget] = useState<CommunitySummary | null>(null)
+  const [creatingCommunity, setCreatingCommunity] = useState(false)
+  const [showCommunityRequests, setShowCommunityRequests] = useState(false)
+  const [pendingCommunityMembershipActions, setPendingCommunityMembershipActions] = useState<Record<string, boolean>>({})
+  const [resolvingCommunityRequests, setResolvingCommunityRequests] = useState<Record<string, boolean>>({})
+  const [updatingCommunityMemberRoles, setUpdatingCommunityMemberRoles] = useState<Record<string, boolean>>({})
   const [searchQuery, setSearchQuery] = useState("")
   const [emailDraft, setEmailDraft] = useState("")
   const [emailCurrentPassword, setEmailCurrentPassword] = useState("")
@@ -2783,6 +2807,88 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
       : null,
     fetcher
   )
+  const {
+    data: myCommunitiesData,
+    error: myCommunitiesError,
+    isLoading: isMyCommunitiesLoading,
+    isValidating: isMyCommunitiesValidating,
+  } = useSWR(
+    authed && page === "search" && searchFilter === "communities" && !activeCommunityId && !debouncedSearchQuery.trim()
+      ? "/api/communities?scope=mine"
+      : null,
+    fetcher,
+  )
+  const {
+    data: discoverCommunitiesData,
+    error: discoverCommunitiesError,
+    isLoading: isDiscoverCommunitiesLoading,
+    isValidating: isDiscoverCommunitiesValidating,
+  } = useSWR(
+    authed && page === "search" && searchFilter === "communities" && !activeCommunityId && !debouncedSearchQuery.trim()
+      ? "/api/communities?scope=discover"
+      : null,
+    fetcher,
+  )
+  const {
+    data: communitySearchData,
+    error: communitySearchError,
+    isLoading: isCommunitySearchLoading,
+    isValidating: isCommunitySearchValidating,
+  } = useSWR(
+    authed && page === "search" && searchFilter === "communities" && !activeCommunityId && debouncedSearchQuery.trim()
+      ? `/api/communities?scope=discover&search=${encodeURIComponent(debouncedSearchQuery)}`
+      : null,
+    fetcher,
+  )
+  const activeCommunityDetailKey =
+    authed && activeCommunityId
+      ? `/api/communities/${encodeURIComponent(activeCommunityId)}`
+      : null
+  const {
+    data: activeCommunityData,
+    error: activeCommunityError,
+    isLoading: isActiveCommunityLoading,
+  } = useSWR(
+    activeCommunityDetailKey,
+    fetcher,
+  )
+  const activeCommunityPostsKey =
+    authed && activeCommunityId && activeCommunityData?.community?.can_read
+      ? `/api/communities/${encodeURIComponent(activeCommunityId)}/posts`
+      : null
+  const {
+    data: activeCommunityPostsData,
+    error: activeCommunityPostsError,
+    isLoading: isActiveCommunityPostsLoading,
+    isValidating: isActiveCommunityPostsValidating,
+  } = useSWR(
+    activeCommunityPostsKey,
+    fetcher,
+  )
+  const activeCommunityRequestsKey =
+    authed && activeCommunityId && showCommunityRequests && activeCommunityData?.community?.can_manage_requests
+      ? `/api/communities/${encodeURIComponent(activeCommunityId)}/requests`
+      : null
+  const {
+    data: activeCommunityRequestsData,
+    error: activeCommunityRequestsError,
+    isLoading: isActiveCommunityRequestsLoading,
+  } = useSWR(
+    activeCommunityRequestsKey,
+    fetcher,
+  )
+  const activeCommunityMembersKey =
+    authed && activeCommunityId && showCommunityRequests && activeCommunityData?.community?.can_manage_requests
+      ? `/api/communities/${encodeURIComponent(activeCommunityId)}/members`
+      : null
+  const {
+    data: activeCommunityMembersData,
+    error: activeCommunityMembersError,
+    isLoading: isActiveCommunityMembersLoading,
+  } = useSWR(
+    activeCommunityMembersKey,
+    fetcher,
+  )
 
   useEffect(() => {
     if (meData) {
@@ -2839,6 +2945,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
   const buildPostPath = useCallback((postId: string) => `/post/${encodeURIComponent(postId)}`, [])
   const buildUserPath = useCallback((username: string) => `/u/${encodeURIComponent(username)}`, [])
   const buildTagPath = useCallback((tag: string) => `/tag/${encodeURIComponent(normalizeTag(tag))}`, [])
+  const buildCommunityPath = useCallback((communityId: string) => `/communities/${encodeURIComponent(communityId)}`, [])
 
   const replacePath = useCallback((path: string) => {
     if (pathname === path) return
@@ -2853,6 +2960,10 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
   const getBasePath = useCallback((options?: { excludeOverlayProfile?: boolean }) => {
     if (!options?.excludeOverlayProfile && viewingProfileUsername) {
       return buildUserPath(viewingProfileUsername)
+    }
+
+    if (activeCommunityId) {
+      return buildCommunityPath(activeCommunityId)
     }
 
     if (page === "profile" && currentUser?.username) {
@@ -2884,7 +2995,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     }
 
     return "/"
-  }, [activeTag, buildTagPath, buildUserPath, currentUser?.username, page, searchFilter, viewingProfileUsername])
+  }, [activeCommunityId, activeTag, buildCommunityPath, buildTagPath, buildUserPath, currentUser?.username, page, searchFilter, viewingProfileUsername])
 
   const openComments = useCallback((
     post: Post,
@@ -2968,6 +3079,38 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
   ), [hiddenPostIdSet])
   const searchAccounts: User[] = searchAccountsData?.users || []
   const searchTags: SearchTag[] = searchTagsData?.tags || []
+  const myCommunities: CommunitySummary[] = myCommunitiesData?.communities || []
+  const discoverCommunities: CommunitySummary[] = discoverCommunitiesData?.communities || []
+  const communitySearchResults: CommunitySummary[] = communitySearchData?.communities || []
+  const activeCommunity: CommunitySummary | null = activeCommunityData?.community || null
+  const isCommunityDetailActive =
+    page === "search" && searchFilter === "communities" && Boolean(activeCommunityId)
+  const activeCommunityPosts: Post[] = useMemo(
+    () => filterHiddenPosts(activeCommunityPostsData?.posts || []),
+    [activeCommunityPostsData?.posts, filterHiddenPosts],
+  )
+  const activeCommunityRequests: CommunityMembershipRequest[] = activeCommunityRequestsData?.requests || []
+  const activeCommunityMembers: CommunityMember[] = activeCommunityMembersData?.members || []
+  const communitiesPanelError =
+    debouncedSearchQuery.trim().length > 0
+      ? communitySearchError
+      : myCommunitiesError || discoverCommunitiesError
+  const communitiesPanelErrorMessage =
+    communitiesPanelError
+      ? getReadableErrorMessage(communitiesPanelError, t("somethingWrong"))
+      : null
+  const activeCommunityPostsErrorMessage =
+    activeCommunityPostsError
+      ? getReadableErrorMessage(activeCommunityPostsError, t("communityPostsLoadFailed"))
+      : null
+  const activeCommunityRequestsErrorMessage =
+    activeCommunityRequestsError
+      ? getReadableErrorMessage(activeCommunityRequestsError, t("communityRequestsLoadFailed"))
+      : null
+  const activeCommunityMembersErrorMessage =
+    activeCommunityMembersError
+      ? getReadableErrorMessage(activeCommunityMembersError, t("communityMembersLoadFailed"))
+      : null
   const tagPosts: Post[] = useMemo(
     () => filterHiddenPosts(tagPostsData?.posts || []),
     [filterHiddenPosts, tagPostsData?.posts],
@@ -3002,11 +3145,21 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     }
   }, [activeTag, searchFilter])
 
+  useEffect(() => {
+    if (searchFilter !== "communities" && activeCommunityId) {
+      setActiveCommunityId(null)
+      setShowCommunityRequests(false)
+    }
+  }, [activeCommunityId, searchFilter])
+
   const applyPathState = useCallback(async (pathname: string) => {
     const segments = pathname.split("/").filter(Boolean)
 
     if (pathname === "/search") {
       setPage("search")
+      setActiveTag(null)
+      setActiveCommunityId(null)
+      setShowCommunityRequests(false)
       setCommentsTarget(null)
       clearViewingProfile()
       return
@@ -3047,14 +3200,29 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
         setSearchFilter("tags")
         setSearchQuery(normalizeTag(displayTag))
         setActiveTag(displayTag)
+        setActiveCommunityId(null)
+        setShowCommunityRequests(false)
         setCommentsTarget(null)
         clearViewingProfile()
         return
       }
     }
 
+    if (segments[0] === "communities" && segments[1]) {
+      setPage("search")
+      setSearchFilter("communities")
+      setActiveTag(null)
+      setActiveCommunityId(decodeURIComponent(segments[1]))
+      setShowCommunityRequests(false)
+      setCommentsTarget(null)
+      clearViewingProfile()
+      return
+    }
+
     if (segments[0] === "u" && segments[1]) {
       const username = decodeURIComponent(segments[1])
+      setActiveCommunityId(null)
+      setShowCommunityRequests(false)
       setCommentsTarget(null)
 
       if (currentUser?.username === username) {
@@ -3079,6 +3247,8 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
       return
     }
 
+    setActiveCommunityId(null)
+    setShowCommunityRequests(false)
     setCommentsTarget(null)
     clearViewingProfile()
     setPage("home")
@@ -3105,10 +3275,44 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
       viewingProfile ? `/api/posts?userId=${viewingProfile}` : null,
       searchQuery.trim() && searchFilter === "posts" ? `/api/posts?search=${encodeURIComponent(searchQuery)}` : null,
       activeTag && searchFilter === "tags" ? `/api/posts?tag=${encodeURIComponent(normalizeTag(activeTag))}` : null,
+      activeCommunityPostsKey,
     ]
 
     return keys.filter((key): key is string => Boolean(key))
-  }, [activeTag, currentUser, searchFilter, searchQuery, viewingProfile])
+  }, [activeCommunityPostsKey, activeTag, currentUser, searchFilter, searchQuery, viewingProfile])
+
+  const getCommunityCacheKeys = useCallback(() => {
+    const keys = [
+      page === "search" && searchFilter === "communities" && !activeCommunityId && !debouncedSearchQuery.trim()
+        ? "/api/communities?scope=mine"
+        : null,
+      page === "search" && searchFilter === "communities" && !activeCommunityId && !debouncedSearchQuery.trim()
+        ? "/api/communities?scope=discover"
+        : null,
+      page === "search" && searchFilter === "communities" && !activeCommunityId && debouncedSearchQuery.trim()
+        ? `/api/communities?scope=discover&search=${encodeURIComponent(debouncedSearchQuery)}`
+        : null,
+      activeCommunityDetailKey,
+      activeCommunityPostsKey,
+      activeCommunityRequestsKey,
+      activeCommunityMembersKey,
+    ]
+
+    return keys.filter((key): key is string => Boolean(key))
+  }, [
+    activeCommunityDetailKey,
+    activeCommunityId,
+    activeCommunityMembersKey,
+    activeCommunityPostsKey,
+    activeCommunityRequestsKey,
+    debouncedSearchQuery,
+    page,
+    searchFilter,
+  ])
+
+  const revalidateCommunityCollections = useCallback(async () => {
+    await Promise.all(getCommunityCacheKeys().map((key) => mutate(key)))
+  }, [getCommunityCacheKeys])
 
   const revalidatePostCollections = useCallback(() => {
     void mutateForYouFeed()
@@ -3204,6 +3408,34 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     }
   }, [currentUser, mutateForYouFeed])
 
+  const insertPostIntoCommunityCollection = useCallback((post: Post, communityId: string) => {
+    const communityPostsKey = `/api/communities/${communityId}/posts`
+    const communityDetailKey = `/api/communities/${communityId}`
+    const prepend = (posts: Post[]) => [post, ...posts.filter((existing) => existing.id !== post.id)]
+
+    mutate(
+      communityPostsKey,
+      (prev: PostsResponse | undefined) =>
+        prev ? { ...prev, posts: prepend(prev.posts) } : { posts: [post], nextCursor: null },
+      false,
+    )
+
+    mutate(
+      communityDetailKey,
+      (prev: { community?: CommunitySummary } | undefined) =>
+        prev?.community
+          ? {
+              ...prev,
+              community: {
+                ...prev.community,
+                posts_count: Number(prev.community.posts_count) + 1,
+              },
+            }
+          : prev,
+      false,
+    )
+  }, [])
+
   const {
     data: likedData,
     error: likedError,
@@ -3279,6 +3511,25 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
         activeTag === null &&
         trimmedDebouncedSearchQuery.length > 0 &&
         (searchTagsData === undefined || isSearchTagsLoading || isSearchTagsValidating)
+      ) ||
+      (
+        searchFilter === "communities" &&
+        activeCommunityId === null &&
+        trimmedDebouncedSearchQuery.length === 0 &&
+        (
+          myCommunitiesData === undefined
+          || discoverCommunitiesData === undefined
+          || isMyCommunitiesLoading
+          || isMyCommunitiesValidating
+          || isDiscoverCommunitiesLoading
+          || isDiscoverCommunitiesValidating
+        )
+      ) ||
+      (
+        searchFilter === "communities" &&
+        activeCommunityId === null &&
+        trimmedDebouncedSearchQuery.length > 0 &&
+        (communitySearchData === undefined || isCommunitySearchLoading || isCommunitySearchValidating)
       )
     ))
   const visibleFeedPosts = useMemo(
@@ -3321,6 +3572,21 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
         tasks.push(mutate(`/api/posts?tag=${encodeURIComponent(normalizeTag(activeTag))}`))
       } else if (searchFilter === "tags" && trimmedSearchQuery) {
         tasks.push(mutate(`/api/search/tags?q=${encodeURIComponent(trimmedSearchQuery)}`))
+      } else if (searchFilter === "communities" && activeCommunityId) {
+        if (activeCommunityDetailKey) {
+          tasks.push(mutate(activeCommunityDetailKey))
+        }
+        if (activeCommunityPostsKey) {
+          tasks.push(mutate(activeCommunityPostsKey))
+        }
+        if (activeCommunityRequestsKey) {
+          tasks.push(mutate(activeCommunityRequestsKey))
+        }
+      } else if (searchFilter === "communities" && trimmedSearchQuery) {
+        tasks.push(mutate(`/api/communities?scope=discover&search=${encodeURIComponent(trimmedSearchQuery)}`))
+      } else if (searchFilter === "communities") {
+        tasks.push(mutate("/api/communities?scope=mine"))
+        tasks.push(mutate("/api/communities?scope=discover"))
       } else {
         tasks.push(mutate("/api/search/trending"))
       }
@@ -3348,6 +3614,10 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
       await Promise.allSettled(tasks)
     }
   }, [
+    activeCommunityDetailKey,
+    activeCommunityId,
+    activeCommunityPostsKey,
+    activeCommunityRequestsKey,
     activeTag,
     authed,
     currentUser?.id,
@@ -3770,6 +4040,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     const finalized = consumeCompletedHashtags(draft.endsWith(" ") ? draft : `${draft} `)
     const finalDraft = finalized.text.trim()
     const finalTags = Array.from(new Set([...draftTags, ...finalized.tags])).slice(0, 12)
+    const targetCommunityId = communityComposeTarget?.id ?? null
 
     if ((!finalDraft && mediaFiles.length === 0 && trimmedPollOptions.length < 2) || incompletePoll || posting) return
     setPosting(true)
@@ -3798,6 +4069,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
           content: finalDraft,
           tags: finalTags,
           media,
+          communityId: targetCommunityId,
           pollOptions: trimmedPollOptions.length >= 2 ? trimmedPollOptions : undefined,
         }),
       })
@@ -3809,9 +4081,19 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
       const data = await res.json()
 
       resetCompose()
-      navigateToPage("home", "replace")
-      insertPostIntoCollections(data.post)
-      revalidatePostCollections()
+      if (targetCommunityId && data.post?.community) {
+        insertPostIntoCommunityCollection(data.post as Post, targetCommunityId)
+        setPage("search")
+        setSearchFilter("communities")
+        setActiveCommunityId(targetCommunityId)
+        setCommunityComposeTarget(null)
+        replacePath(buildCommunityPath(targetCommunityId))
+        revalidateCommunityCollections()
+      } else {
+        navigateToPage("home", "replace")
+        insertPostIntoCollections(data.post)
+        revalidatePostCollections()
+      }
     } catch (error) {
       console.error("Compose post failed:", error)
       if (typeof window !== "undefined") {
@@ -3942,42 +4224,61 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     const navigate = historyMode === "replace" ? replacePath : pushPath
 
     if (nextPage === "profile" && currentUser?.username) {
+      setActiveCommunityId(null)
+      setShowCommunityRequests(false)
+      setCommunityComposeTarget(null)
       clearViewingProfile()
       navigate(buildUserPath(currentUser.username))
       return
     }
 
     if (nextPage === "settings") {
+      setActiveCommunityId(null)
+      setShowCommunityRequests(false)
+      setCommunityComposeTarget(null)
       clearViewingProfile()
       navigate("/settings")
       return
     }
 
     if (nextPage === "notifications") {
+      setActiveCommunityId(null)
+      setShowCommunityRequests(false)
+      setCommunityComposeTarget(null)
       clearViewingProfile()
       navigate("/notifications")
       return
     }
 
     if (nextPage === "search") {
+      setActiveCommunityId(null)
+      setShowCommunityRequests(false)
+      setCommunityComposeTarget(null)
       clearViewingProfile()
       navigate("/search")
       return
     }
 
     if (nextPage === "compose") {
+      setCommunityComposeTarget(null)
       clearViewingProfile()
       navigate("/compose")
       return
     }
 
     if (nextPage === "likes") {
+      setActiveCommunityId(null)
+      setShowCommunityRequests(false)
+      setCommunityComposeTarget(null)
       clearViewingProfile()
       navigate("/likes")
       return
     }
 
     if (nextPage !== "profile") {
+      setActiveCommunityId(null)
+      setShowCommunityRequests(false)
+      setCommunityComposeTarget(null)
       clearViewingProfile()
     }
     navigate("/")
@@ -4002,11 +4303,257 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     setActiveTag(displayTag)
     setSearchFilter("tags")
     setSearchQuery(normalizeTag(displayTag))
+    setActiveCommunityId(null)
+    setShowCommunityRequests(false)
     clearViewingProfile()
     setPage("search")
     setCommentsTarget(null)
     pushPath(buildTagPath(displayTag))
   }, [buildTagPath, clearViewingProfile, pushPath])
+
+  const handleOpenCommunity = useCallback((communityId: string) => {
+    setPage("search")
+    setSearchFilter("communities")
+    setActiveTag(null)
+    setActiveCommunityId(communityId)
+    setShowCommunityRequests(false)
+    clearViewingProfile()
+    setCommentsTarget(null)
+    pushPath(buildCommunityPath(communityId))
+  }, [buildCommunityPath, clearViewingProfile, pushPath])
+
+  const handleCloseCommunityDetail = useCallback(() => {
+    setPage("search")
+    setSearchFilter("communities")
+    setActiveCommunityId(null)
+    setShowCommunityRequests(false)
+    setCommentsTarget(null)
+    clearViewingProfile()
+    replacePath("/search")
+  }, [clearViewingProfile, replacePath])
+
+  const handleCreateCommunity = useCallback(async (input: {
+    name: string
+    description: string
+    visibility: CommunitySummary["visibility"]
+    bannerFile?: File | null
+  }) => {
+    if (creatingCommunity) {
+      return false
+    }
+
+    setCreatingCommunity(true)
+
+    try {
+      let bannerUrl: string | null = null
+      if (input.bannerFile) {
+        const formData = new FormData()
+        formData.append("file", input.bannerFile)
+        formData.append("scope", "banners")
+
+        const uploadRes = await fetch("/api/upload", {
+          method: "POST",
+          body: formData,
+        })
+        const uploadData = await uploadRes.json().catch(() => null)
+        if (!uploadRes.ok || !uploadData?.url) {
+          throw new Error(uploadData?.error || t("somethingWrong"))
+        }
+
+        bannerUrl = String(uploadData.url)
+      }
+
+      const res = await fetch("/api/communities", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: input.name,
+          description: input.description,
+          visibility: input.visibility,
+          ...(bannerUrl ? { bannerUrl } : {}),
+        }),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok || !data?.community?.id) {
+        throw new Error(data?.error || t("somethingWrong"))
+      }
+
+      await revalidateCommunityCollections()
+      setSearchQuery("")
+      handleOpenCommunity(String(data.community.id))
+      return true
+    } catch (error) {
+      if (typeof window !== "undefined") {
+        window.alert(error instanceof Error ? error.message : t("somethingWrong"))
+      }
+      return false
+    } finally {
+      setCreatingCommunity(false)
+    }
+  }, [creatingCommunity, handleOpenCommunity, revalidateCommunityCollections, t])
+
+  const handleJoinCommunity = useCallback(async (communityId: string) => {
+    if (pendingCommunityMembershipActions[communityId]) {
+      return
+    }
+
+    setPendingCommunityMembershipActions((current) => ({ ...current, [communityId]: true }))
+
+    try {
+      const res = await fetch(`/api/communities/${communityId}/join`, { method: "POST" })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || t("somethingWrong"))
+      }
+
+      await revalidateCommunityCollections()
+    } catch (error) {
+      if (typeof window !== "undefined") {
+        window.alert(error instanceof Error ? error.message : t("somethingWrong"))
+      }
+    } finally {
+      setPendingCommunityMembershipActions((current) => {
+        const next = { ...current }
+        delete next[communityId]
+        return next
+      })
+    }
+  }, [pendingCommunityMembershipActions, revalidateCommunityCollections, t])
+
+  const handleLeaveCommunity = useCallback(async (communityId: string) => {
+    if (pendingCommunityMembershipActions[communityId]) {
+      return
+    }
+
+    setPendingCommunityMembershipActions((current) => ({ ...current, [communityId]: true }))
+
+    try {
+      const res = await fetch(`/api/communities/${communityId}/leave`, { method: "POST" })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || t("somethingWrong"))
+      }
+
+      await revalidateCommunityCollections()
+    } catch (error) {
+      if (typeof window !== "undefined") {
+        window.alert(error instanceof Error ? error.message : t("somethingWrong"))
+      }
+    } finally {
+      setPendingCommunityMembershipActions((current) => {
+        const next = { ...current }
+        delete next[communityId]
+        return next
+      })
+    }
+  }, [pendingCommunityMembershipActions, revalidateCommunityCollections, t])
+
+  const handleUpdateCommunityBanner = useCallback(async (bannerUrl: string | null) => {
+    if (!activeCommunityId) {
+      return
+    }
+
+    try {
+      const res = await fetch(`/api/communities/${activeCommunityId}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ bannerUrl }),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || t("somethingWrong"))
+      }
+
+      if (activeCommunityDetailKey && data?.community) {
+        await mutate(activeCommunityDetailKey, { community: data.community }, false)
+      }
+    } catch (error) {
+      if (typeof window !== "undefined") {
+        window.alert(error instanceof Error ? error.message : t("somethingWrong"))
+      }
+      throw error
+    }
+  }, [activeCommunityDetailKey, activeCommunityId, t])
+
+  const handleWriteCommunityPost = useCallback(() => {
+    if (!activeCommunity) {
+      return
+    }
+
+    setCommunityComposeTarget(activeCommunity)
+    setPage("compose")
+    pushPath("/compose")
+  }, [activeCommunity, pushPath])
+
+  const handleResolveCommunityRequest = useCallback(async (
+    userId: string,
+    action: "approve" | "decline",
+  ) => {
+    if (!activeCommunityId || resolvingCommunityRequests[userId]) {
+      return
+    }
+
+    setResolvingCommunityRequests((current) => ({ ...current, [userId]: true }))
+
+    try {
+      const res = await fetch(`/api/communities/${activeCommunityId}/requests`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId, action }),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || t("somethingWrong"))
+      }
+
+      await revalidateCommunityCollections()
+    } catch (error) {
+      if (typeof window !== "undefined") {
+        window.alert(error instanceof Error ? error.message : t("somethingWrong"))
+      }
+    } finally {
+      setResolvingCommunityRequests((current) => {
+        const next = { ...current }
+        delete next[userId]
+        return next
+      })
+    }
+  }, [activeCommunityId, revalidateCommunityCollections, resolvingCommunityRequests, t])
+
+  const handleChangeCommunityMemberRole = useCallback(async (
+    userId: string,
+    role: "member" | "moderator",
+  ) => {
+    if (!activeCommunityId || updatingCommunityMemberRoles[userId]) {
+      return
+    }
+
+    setUpdatingCommunityMemberRoles((current) => ({ ...current, [userId]: true }))
+
+    try {
+      const res = await fetch(`/api/communities/${activeCommunityId}/members`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ userId, role }),
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || t("somethingWrong"))
+      }
+
+      await revalidateCommunityCollections()
+    } catch (error) {
+      if (typeof window !== "undefined") {
+        window.alert(error instanceof Error ? error.message : t("somethingWrong"))
+      }
+    } finally {
+      setUpdatingCommunityMemberRoles((current) => {
+        const next = { ...current }
+        delete next[userId]
+        return next
+      })
+    }
+  }, [activeCommunityId, revalidateCommunityCollections, t, updatingCommunityMemberRoles])
 
   const handleNotificationOpen = useCallback(() => {
     navigateToPage("notifications")
@@ -4483,7 +5030,158 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
           )}
 
           {/* ── SEARCH ── */}
-          {page === "search" && (
+          {page === "search" && isCommunityDetailActive && activeCommunity && (
+            <CommunityDetailScreen
+              community={activeCommunity}
+              posts={activeCommunityPosts}
+              requests={activeCommunityRequests}
+              members={activeCommunityMembers}
+              showRequests={showCommunityRequests}
+              isPostsLoading={
+                isActiveCommunityPostsLoading
+                || (isActiveCommunityPostsValidating && activeCommunityPostsData === undefined)
+              }
+              isRequestsLoading={isActiveCommunityRequestsLoading}
+              isMembersLoading={isActiveCommunityMembersLoading}
+              postsErrorMessage={activeCommunityPostsErrorMessage}
+              requestsErrorMessage={activeCommunityRequestsErrorMessage}
+              membersErrorMessage={activeCommunityMembersErrorMessage}
+              pendingMembershipAction={Boolean(activeCommunityId && pendingCommunityMembershipActions[activeCommunityId])}
+              resolvingRequests={resolvingCommunityRequests}
+              pendingRoleChanges={updatingCommunityMemberRoles}
+              currentUserId={currentUser?.id}
+              pendingPollVotes={pendingPollVotes}
+              postLabels={postLabels}
+              onBack={handleCloseCommunityDetail}
+              onJoinCommunity={(communityId) => {
+                void handleJoinCommunity(communityId)
+              }}
+              onLeaveCommunity={(communityId) => {
+                void handleLeaveCommunity(communityId)
+              }}
+              onUpdateBanner={(bannerUrl) => {
+                void handleUpdateCommunityBanner(bannerUrl)
+              }}
+              onWriteCommunity={handleWriteCommunityPost}
+              onToggleRequests={() => setShowCommunityRequests((current) => !current)}
+              onResolveRequest={(userId, action) => {
+                void handleResolveCommunityRequest(userId, action)
+              }}
+              onChangeMemberRole={(userId, role) => {
+                void handleChangeCommunityMemberRole(userId, role)
+              }}
+              onRetryPosts={() => {
+                if (activeCommunityPostsKey) {
+                  void mutate(activeCommunityPostsKey)
+                }
+              }}
+              onRetryRequests={() => {
+                if (activeCommunityRequestsKey) {
+                  void mutate(activeCommunityRequestsKey)
+                }
+              }}
+              onRetryMembers={() => {
+                if (activeCommunityMembersKey) {
+                  void mutate(activeCommunityMembersKey)
+                }
+              }}
+              onLike={handleLike}
+              onRepost={handleRepost}
+              onBookmark={handleBookmark}
+              onQuoteRepost={setQuoteTarget}
+              onOpenComments={openComments}
+              onOpenProfile={handleOpenProfile}
+              onDelete={handleDeletePost}
+              onShare={handleSharePost}
+              onHide={handleHidePost}
+              onReport={handleReportPost}
+              onVotePoll={handleVotePoll}
+              t={t}
+            />
+          )}
+
+          {page === "search" && isCommunityDetailActive && !activeCommunity && (
+            <>
+              <div
+                style={{
+                  position: "sticky",
+                  top: 0,
+                  zIndex: 100,
+                  background: "var(--ui-bg-glass)",
+                  backdropFilter: "blur(18px)",
+                  borderBottom: "1px solid var(--ui-border)",
+                  padding: "0 20px",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: "12px", padding: "14px 0" }}>
+                  <button
+                    type="button"
+                    onClick={handleCloseCommunityDetail}
+                    style={{
+                      width: 32,
+                      height: 32,
+                      borderRadius: "50%",
+                      border: "none",
+                      background: "var(--ui-surface)",
+                      color: "var(--ui-text)",
+                      cursor: "pointer",
+                      padding: 0,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <BackIcon size={18} />
+                  </button>
+                  <div
+                    data-ru-font="display"
+                    style={{ fontFamily: "var(--font-sans)", fontSize: "17px", fontWeight: 800, letterSpacing: "-0.5px" }}
+                  >
+                    {t("communities")}
+                  </div>
+                </div>
+              </div>
+              <div style={{ padding: "18px 20px 0" }}>
+                <div
+                  style={{
+                    padding: "24px 18px",
+                    borderRadius: "22px",
+                    border: "1px solid var(--ui-border)",
+                    background: "var(--ui-panel)",
+                    color: "var(--ui-muted-2)",
+                    fontSize: "14px",
+                    lineHeight: 1.7,
+                  }}
+                >
+                  {isActiveCommunityLoading ? t("loading") : t("communityUnavailable")}
+                </div>
+                {!isActiveCommunityLoading && activeCommunityError && activeCommunityDetailKey && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void mutate(activeCommunityDetailKey)
+                    }}
+                    style={{
+                      marginTop: "12px",
+                      padding: "10px 14px",
+                      borderRadius: "999px",
+                      border: "1px solid var(--ui-border-strongest)",
+                      background: "transparent",
+                      color: "var(--ui-text)",
+                      fontFamily: "var(--font-sans)",
+                      fontSize: "12px",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {t("tryAgain")}
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+
+          {page === "search" && !isCommunityDetailActive && (
             <SearchScreen
               isRussian={isRussian}
               isSearching={isSearching}
@@ -4538,6 +5236,30 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
               onHide={handleHidePost}
               onReport={handleReportPost}
               onVotePoll={handleVotePoll}
+              communitiesContent={(
+                <CommunitiesSearchPanel
+                  searchQuery={searchQuery}
+                  isSearching={isSearching}
+                  myCommunities={myCommunities}
+                  discoverCommunities={discoverCommunities}
+                  searchResults={communitySearchResults}
+                  creatingCommunity={creatingCommunity}
+                  pendingMembershipActions={pendingCommunityMembershipActions}
+                  errorMessage={communitiesPanelErrorMessage}
+                  onRetry={() => {
+                    void revalidateCommunityCollections()
+                  }}
+                  onCreateCommunity={handleCreateCommunity}
+                  onOpenCommunity={handleOpenCommunity}
+                  onJoinCommunity={(communityId) => {
+                    void handleJoinCommunity(communityId)
+                  }}
+                  onLeaveCommunity={(communityId) => {
+                    void handleLeaveCommunity(communityId)
+                  }}
+                  t={t}
+                />
+              )}
               t={t}
             />
           )}
@@ -4561,6 +5283,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
               overLimit={overLimit}
               remaining={remaining}
               posting={posting}
+              community={communityComposeTarget}
               fileInputRef={fileInputRef}
               composeTextareaRef={composeTextareaRef}
               onDraftChange={handleDraftChange}

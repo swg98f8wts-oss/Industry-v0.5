@@ -18,7 +18,7 @@ import {
 } from '@/lib/post-media-store'
 import { attachPollsToPosts, loadPollsByPostId } from '@/lib/post-polls'
 import { attachTagsToPosts, loadTagsByPostIds } from '@/lib/post-tags'
-import { canViewerAccessUserPosts } from '@/lib/server/privacy'
+import { loadPostAccessContext } from '@/lib/server/communities/service'
 import { enqueueBackgroundJob } from '@/lib/server/jobs/queue'
 import { processImmediateBackgroundJobsSafely } from '@/lib/server/jobs/processor'
 
@@ -91,14 +91,16 @@ async function getPostById(postId: string, userId: string | null) {
 
     return db`
       WITH target_post AS (
-        SELECT p.id, p.content, p.image_url, p.quoted_post_id, p.is_repost, p.original_post_id, p.created_at,
+        SELECT p.id, p.content, p.image_url, p.quoted_post_id, p.is_repost, p.original_post_id, p.community_id, p.created_at,
                p.likes_count, p.comments_count, p.reposts_count, p.bookmarks_count,
+               c.name as community_name, c.visibility as community_visibility,
                u.id as user_id, u.username, u.display_name, u.avatar_url, u.avatar_color, u.avatar_initials,
                qp.id as quoted_id, qp.content as quoted_content, qp.image_url as quoted_image_url,
                qu.username as quoted_username, qu.display_name as quoted_display_name,
                qu.avatar_url as quoted_avatar_url, qu.avatar_color as quoted_avatar_color, qu.avatar_initials as quoted_avatar_initials
         FROM posts p
         JOIN users u ON u.id = p.user_id
+        LEFT JOIN communities c ON c.id = p.community_id
         LEFT JOIN posts qp ON qp.id = p.quoted_post_id
         LEFT JOIN users qu ON qu.id = qp.user_id
         WHERE p.id = ${postId}
@@ -131,8 +133,8 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
       return NextResponse.json({ error: 'Post not found' }, { status: 404 })
     }
 
-    const canViewPost = await canViewerAccessUserPosts(session?.userId || null, post.user_id)
-    if (!canViewPost) {
+    const accessContext = await withDbRetry((db) => loadPostAccessContext(db, session?.userId || null, postId))
+    if (!accessContext?.canRead) {
       return NextResponse.json({ error: 'Post not found' }, { status: 404 })
     }
 
@@ -160,7 +162,9 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
     }
 
     const rows = await withDbRetry((db) => db`
-      SELECT user_id, image_url FROM posts WHERE id = ${postId}
+      SELECT user_id, image_url, community_id
+      FROM posts
+      WHERE id = ${postId}
     `)
 
     if (rows.length === 0) {
@@ -183,6 +187,15 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
       DELETE FROM posts WHERE id = ${postId}
     `)
 
+    if (rows[0].community_id) {
+      await withDbRetry((db) => db`
+        UPDATE communities
+        SET posts_count = GREATEST(COALESCE(posts_count, 0) - 1, 0),
+            updated_at = NOW()
+        WHERE id = ${rows[0].community_id as string}
+      `)
+    }
+
     if (urlsToDelete.length > 0) {
       try {
         await enqueueBackgroundJob('storage_delete_public_files', {
@@ -195,6 +208,10 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
 
     after(async () => {
       await processImmediateBackgroundJobsSafely()
+
+      if (rows[0].community_id) {
+        return
+      }
 
       try {
         await invalidateFeedCachesForUserAndFollowers(session.userId)

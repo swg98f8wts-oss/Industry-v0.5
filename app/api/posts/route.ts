@@ -25,6 +25,7 @@ import { attachMediaToPosts, insertPostMediaByPostId, loadPostMediaByPostIds } f
 import { attachPollsToPosts, loadPollsByPostId } from '@/lib/post-polls'
 import { createMentionNotifications } from '@/lib/notifications'
 import { attachTagsToPosts, insertPostTags, loadTagsByPostIds, normalizePostTags } from '@/lib/post-tags'
+import { loadCommunityViewerState, loadPostAccessContext } from '@/lib/server/communities/service'
 import { canViewerAccessUserPosts } from '@/lib/server/privacy'
 import { createPostPayloadSchema, getPostValidationErrorMessage } from '@/lib/server/validation/posts'
 
@@ -172,6 +173,7 @@ export async function GET(request: NextRequest) {
                 LEFT JOIN posts qp ON qp.id = p.quoted_post_id
                 LEFT JOIN users qu ON qu.id = qp.user_id
                 WHERE p.is_repost = false
+                  AND p.community_id IS NULL
                   AND (
                     COALESCE(u.is_private, false) = false
                     OR ${userId ? db`p.user_id = ${userId}` : db`false`}
@@ -222,6 +224,7 @@ export async function GET(request: NextRequest) {
           if (tag) {
             whereClause = db`
               WHERE p.is_repost = false
+                AND p.community_id IS NULL
                 AND EXISTS (
                   SELECT 1
                   FROM post_tags pt
@@ -234,6 +237,7 @@ export async function GET(request: NextRequest) {
             whereClause = db`
               WHERE p.user_id = ${profileUserId}
                 AND p.is_repost = false
+                AND p.community_id IS NULL
                 AND (
                   COALESCE(u.is_private, false) = false
                   OR ${userId ? db`p.user_id = ${userId}` : db`false`}
@@ -260,11 +264,13 @@ export async function GET(request: NextRequest) {
                 )
                 OR p.user_id = ${userId}
               )
+                AND p.community_id IS NULL
                 ${cursorFilter}
             `
           } else if (decodedCollectionCursor) {
             whereClause = db`
-              WHERE (
+              WHERE p.community_id IS NULL
+                AND (
                 p.created_at < ${decodedCollectionCursor.createdAt}
                 OR (p.created_at = ${decodedCollectionCursor.createdAt} AND p.id < ${decodedCollectionCursor.id})
               )
@@ -399,20 +405,48 @@ export async function POST(request: NextRequest) {
     if (!parsed.success) {
       return NextResponse.json({ error: getPostValidationErrorMessage(parsed.error) }, { status: 400 })
     }
-    const { content, imageUrl, media, quotedPostId, pollOptions, tags } = parsed.data
+    const { content, imageUrl, media, quotedPostId, communityId, pollOptions, tags } = parsed.data
     const normalizedPollOptions = pollOptions
     const normalizedTags = normalizePostTags(tags)
 
+    if (communityId && quotedPostId) {
+      return NextResponse.json({ error: 'Community posts cannot quote repost' }, { status: 400 })
+    }
+
+    if (communityId) {
+      const communityState = await withDbRetry((db) => loadCommunityViewerState(db, session.userId, communityId))
+      if (!communityState) {
+        return NextResponse.json({ error: 'Community not found' }, { status: 404 })
+      }
+
+      if (!communityState.canWrite) {
+        return NextResponse.json({ error: 'Only accepted members can post in this community' }, { status: 403 })
+      }
+    }
+
+    if (quotedPostId) {
+      const quotedPost = await withDbRetry((db) => loadPostAccessContext(db, session.userId, quotedPostId))
+      if (!quotedPost || !quotedPost.canRead) {
+        return NextResponse.json({ error: 'Quoted post not found' }, { status: 404 })
+      }
+
+      if (quotedPost.isCommunityPost) {
+        return NextResponse.json({ error: 'Community posts cannot be quoted' }, { status: 400 })
+      }
+    }
+
     const rows = await withDbRetry((db) => db`
         WITH inserted_post AS (
-          INSERT INTO posts (user_id, content, image_url, quoted_post_id)
-          VALUES (${session.userId}, ${content || ''}, ${imageUrl || null}, ${quotedPostId || null})
-          RETURNING id, user_id, content, image_url, quoted_post_id, is_repost, original_post_id, created_at
+          INSERT INTO posts (user_id, content, image_url, quoted_post_id, community_id)
+          VALUES (${session.userId}, ${content || ''}, ${imageUrl || null}, ${quotedPostId || null}, ${communityId || null})
+          RETURNING id, user_id, content, image_url, quoted_post_id, is_repost, original_post_id, community_id, created_at
         )
-        SELECT ip.id, ip.content, ip.image_url, ip.quoted_post_id, ip.is_repost, ip.original_post_id, ip.created_at,
+        SELECT ip.id, ip.content, ip.image_url, ip.quoted_post_id, ip.is_repost, ip.original_post_id, ip.community_id, ip.created_at,
+               c.name as community_name, c.visibility as community_visibility,
                u.id as user_id, u.username, u.display_name, u.avatar_url, u.avatar_color, u.avatar_initials
         FROM inserted_post ip
         JOIN users u ON u.id = ip.user_id
+        LEFT JOIN communities c ON c.id = ip.community_id
       `)
 
     const insertedPost = rows[0] as Record<string, unknown>
@@ -502,22 +536,31 @@ export async function POST(request: NextRequest) {
       await withDbRetry((db) => insertPostTags(db, insertedPost.id as string, normalizedTags))
     }
 
-    after(async () => {
-      try {
-        await invalidateFeedCachesForUserAndFollowers(session.userId)
-        await invalidateGuestForYouFeedCaches()
-        await invalidateUserProfileCaches({ userIds: [session.userId] })
-      } catch (cacheError) {
-        console.error('Post create cache invalidation error:', cacheError)
-      }
+    if (communityId) {
+      await withDbRetry((db) => db`
+        UPDATE communities
+        SET posts_count = GREATEST(COALESCE(posts_count, 0) + 1, 0),
+            updated_at = NOW()
+        WHERE id = ${communityId}
+      `)
+    } else {
+      after(async () => {
+        try {
+          await invalidateFeedCachesForUserAndFollowers(session.userId)
+          await invalidateGuestForYouFeedCaches()
+          await invalidateUserProfileCaches({ userIds: [session.userId] })
+        } catch (cacheError) {
+          console.error('Post create cache invalidation error:', cacheError)
+        }
 
-      try {
-        await refreshForYouCandidateSetForUserAndFollowers(session.userId)
-        await refreshForYouCandidateSets([null])
-      } catch (feedRefreshError) {
-        console.error('Post create feed refresh error:', feedRefreshError)
-      }
-    })
+        try {
+          await refreshForYouCandidateSetForUserAndFollowers(session.userId)
+          await refreshForYouCandidateSets([null])
+        } catch (feedRefreshError) {
+          console.error('Post create feed refresh error:', feedRefreshError)
+        }
+      })
+    }
 
     return NextResponse.json({
       post: {
@@ -531,6 +574,13 @@ export async function POST(request: NextRequest) {
         liked: false,
         reposted: false,
         bookmarked: false,
+        community: insertedPost.community_id && insertedPost.community_name && insertedPost.community_visibility
+          ? {
+              id: String(insertedPost.community_id),
+              name: String(insertedPost.community_name),
+              visibility: String(insertedPost.community_visibility) as 'public' | 'restricted' | 'private',
+            }
+          : null,
         quoted_post: null,
         poll,
       }

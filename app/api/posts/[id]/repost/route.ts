@@ -1,6 +1,7 @@
 import { after, NextRequest, NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
+import { loadPostAccessContext } from '@/lib/server/communities/service'
 import { invalidateFeedCachesForUsers, invalidateGuestForYouFeedCaches } from '@/lib/server/cache/invalidation'
 import { refreshForYouCandidateSets } from '@/lib/server/feed/for-you-pipeline'
 
@@ -10,6 +11,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
     const { id: postId } = await params
+    const accessContext = await withDbRetry((db) => loadPostAccessContext(db, session.userId, postId))
+    if (!accessContext?.canRead) {
+      return NextResponse.json({ error: 'Post not found' }, { status: 404 })
+    }
+
+    if (accessContext.communityId) {
+      return NextResponse.json({ error: 'Community posts cannot be reposted' }, { status: 403 })
+    }
 
     const rows = await withDbRetry((db) => db`
       WITH deleted AS (

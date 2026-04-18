@@ -13,6 +13,8 @@ import { sanitizeRenderableMediaUrl } from "@/lib/media-url"
 type ProfileBannerProps = {
   url?: string | null
   seed?: string | null
+  height?: number
+  allowBlob?: boolean
 }
 
 type ProfileStatItemProps = {
@@ -97,8 +99,8 @@ function getProfileBannerPalette(seed?: string | null) {
   }
 }
 
-export function ProfileBanner({ url, seed }: ProfileBannerProps) {
-  const safeUrl = sanitizeRenderableMediaUrl(url)
+export function ProfileBanner({ url, seed, height = PROFILE_BANNER_HEIGHT, allowBlob = false }: ProfileBannerProps) {
+  const safeUrl = sanitizeRenderableMediaUrl(url, allowBlob ? { allowBlob: true } : undefined)
   const palette = getProfileBannerPalette(seed)
 
   if (safeUrl) {
@@ -108,7 +110,7 @@ export function ProfileBanner({ url, seed }: ProfileBannerProps) {
         alt=""
         style={{
           width: "100%",
-          height: `${PROFILE_BANNER_HEIGHT}px`,
+          height: `${height}px`,
           objectFit: "cover",
           display: "block",
         }}
@@ -120,7 +122,7 @@ export function ProfileBanner({ url, seed }: ProfileBannerProps) {
     <div
       style={{
         position: "relative",
-        height: `${PROFILE_BANNER_HEIGHT}px`,
+        height: `${height}px`,
         overflow: "hidden",
         background: palette.base,
       }}

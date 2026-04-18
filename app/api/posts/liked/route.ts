@@ -26,6 +26,7 @@ export async function GET() {
         LEFT JOIN posts qp ON qp.id = p.quoted_post_id
         LEFT JOIN users qu ON qu.id = qp.user_id
         WHERE l.user_id = ${session.userId}
+          AND p.community_id IS NULL
         ORDER BY l.created_at DESC, p.id DESC
         LIMIT 50
       ),

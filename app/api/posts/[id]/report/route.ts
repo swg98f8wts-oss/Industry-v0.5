@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
+import { loadPostAccessContext } from '@/lib/server/communities/service'
 
 export async function POST(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -14,15 +15,12 @@ export async function POST(_request: NextRequest, { params }: { params: Promise<
       return NextResponse.json({ error: 'Post id is required' }, { status: 400 })
     }
 
-    const rows = await withDbRetry((db) => db`
-      SELECT user_id FROM posts WHERE id = ${postId}
-    `)
-
-    if (rows.length === 0) {
+    const accessContext = await withDbRetry((db) => loadPostAccessContext(db, session.userId, postId))
+    if (!accessContext?.canRead) {
       return NextResponse.json({ error: 'Post not found' }, { status: 404 })
     }
 
-    if (rows[0].user_id === session.userId) {
+    if (accessContext.authorUserId === session.userId) {
       return NextResponse.json({ error: 'You cannot report your own post' }, { status: 400 })
     }
 

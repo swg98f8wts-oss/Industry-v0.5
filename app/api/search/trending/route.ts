@@ -44,6 +44,7 @@ async function loadTrendingTags(
     FROM post_tags pt
     JOIN posts p ON p.id = pt.post_id
     WHERE p.is_repost = false
+      AND p.community_id IS NULL
       ${lookbackFilter}
       ${excludeFilter}
     GROUP BY pt.tag
