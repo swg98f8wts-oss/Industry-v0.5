@@ -1,15 +1,19 @@
 import postgres from 'postgres'
 import { withIsolatedDbRetry } from '@/lib/db'
 import { toInt } from '@/lib/normalize'
+import { selectRecentBackfillCandidates } from '@/lib/feed/recent-backfill'
 import type { CandidateBucket, FeedCandidate, FeedCandidateMetrics, ViewerAuthorSignals } from '@/lib/feed/types'
 
 type Db = ReturnType<typeof postgres>
 
 const PERSONALIZATION_LOOKBACK_DAYS = 90
+const RECENT_POOL_LOOKBACK_DAYS = PERSONALIZATION_LOOKBACK_DAYS
 const FOLLOWED_BUCKET_DAYS = 7
 const PERSONALIZED_BUCKET_DAYS = 14
 const HIGH_QUALITY_BUCKET_DAYS = 7
 const EXPLORATION_BUCKET_DAYS = 3
+const MINIMUM_RANKED_CANDIDATE_MULTIPLIER = 2
+const MINIMUM_RANKED_CANDIDATE_FLOOR = 18
 
 type ViewerAuthorSignalRow = {
   author_id: string
@@ -246,7 +250,7 @@ async function loadRecentCandidatePool(
     limit: number
   },
 ) {
-  const recentStart = subtractDays(snapshotAt, PERSONALIZED_BUCKET_DAYS)
+  const recentStart = subtractDays(snapshotAt, RECENT_POOL_LOOKBACK_DAYS)
   const rows = await db<CandidateBaseRow[]>`
     SELECT p.id,
            p.user_id,
@@ -426,6 +430,17 @@ export async function loadForYouCandidates(
   mergeBucketCandidates('personalized', personalized, followedAuthorSet, viewerSignals, merged)
   mergeBucketCandidates('high_quality', highQuality, followedAuthorSet, viewerSignals, merged)
   mergeBucketCandidates('exploration', exploration, followedAuthorSet, viewerSignals, merged)
+
+  const minimumRankedCandidateCount = Math.max(
+    pageSize * MINIMUM_RANKED_CANDIDATE_MULTIPLIER,
+    MINIMUM_RANKED_CANDIDATE_FLOOR,
+  )
+  const recentBackfill = selectRecentBackfillCandidates(
+    recentPool,
+    merged.keys(),
+    minimumRankedCandidateCount,
+  )
+  mergeBucketCandidates('recent_backfill', recentBackfill, followedAuthorSet, viewerSignals, merged)
 
   if (merged.size === 0 && recentPool.length > 0) {
     mergeBucketCandidates(
