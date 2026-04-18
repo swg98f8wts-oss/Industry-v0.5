@@ -116,6 +116,12 @@ test("communities intro uses an ambient section instead of a bordered hero card"
     "Communities intro should layer in a second animated accent so the background feels alive instead of flat",
   )
 
+  assert.match(
+    panelSource,
+    /overflow:\s*"hidden"/,
+    "Communities intro should clip its ambient background so the mobile page does not drift horizontally",
+  )
+
   assert.doesNotMatch(
     panelSource,
     /!trimmedSearchQuery && \(\s*<div[\s\S]*borderRadius:\s*"24px"[\s\S]*communityValueProposition/,
@@ -184,6 +190,20 @@ test("community detail reuses the shared banner primitive and owner banner contr
     detailSource,
     /onUpdateBanner/,
     "Community detail should expose an owner-only callback for banner updates",
+  )
+})
+
+test("community detail disables horizontal pan on the shared scroll container", () => {
+  assert.match(
+    shellSource,
+    /overflowX:\s*page === "search" && isCommunityDetailActive \? "hidden" : undefined/,
+    "Community detail should clamp horizontal overflow at the shared scroll container level",
+  )
+
+  assert.match(
+    shellSource,
+    /touchAction:\s*page === "search" && isCommunityDetailActive \? "pan-y" : undefined/,
+    "Community detail should tell touch input to stay vertical on the shared scroll container",
   )
 })
 

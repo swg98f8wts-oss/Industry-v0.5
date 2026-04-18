@@ -4914,10 +4914,13 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
           style={{
             height: "100dvh",
             overflowY: "auto",
+            overflowX: page === "search" && isCommunityDetailActive ? "hidden" : undefined,
             paddingBottom: APP_SHELL_BOTTOM_OFFSET,
             scrollPaddingTop: "96px",
             scrollPaddingBottom: APP_SHELL_BOTTOM_OFFSET,
             overscrollBehaviorY: "contain",
+            overscrollBehaviorX: page === "search" && isCommunityDetailActive ? "none" : undefined,
+            touchAction: page === "search" && isCommunityDetailActive ? "pan-y" : undefined,
             WebkitOverflowScrolling: "touch",
           }}
         >

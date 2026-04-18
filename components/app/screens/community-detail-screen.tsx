@@ -310,6 +310,15 @@ export default function CommunityDetailScreen({
     <>
       <div
         style={{
+          width: "100%",
+          maxWidth: "100%",
+          overflowX: "hidden",
+          overscrollBehaviorX: "none",
+          touchAction: "pan-y",
+        }}
+      >
+      <div
+        style={{
           position: "sticky",
           top: 0,
           zIndex: 100,
@@ -1053,6 +1062,7 @@ export default function CommunityDetailScreen({
             />
           </div>
         )}
+      </div>
       </div>
 
       {pendingBannerCrop && (

@@ -486,8 +486,10 @@ export default function CommunitiesSearchPanel({
         <div
           style={{
             position: "relative",
-            overflow: "visible",
+            overflow: "hidden",
             isolation: "isolate",
+            maxWidth: "100%",
+            touchAction: "pan-y",
             padding: "10px 0 22px",
             borderBottom: "1px solid var(--ui-border)",
             display: "grid",
