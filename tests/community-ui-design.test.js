@@ -8,22 +8,24 @@ const panelPath = path.join(__dirname, "..", "components", "app", "screens", "co
 const detailPath = path.join(__dirname, "..", "components", "app", "screens", "community-detail-screen.tsx")
 const shellPath = path.join(__dirname, "..", "components", "app", "industry-shell.tsx")
 const primitivesPath = path.join(__dirname, "..", "components", "app", "screens", "community-ui-primitives.tsx")
+const i18nPath = path.join(__dirname, "..", "lib", "i18n.ts")
 const panelSource = fs.readFileSync(panelPath, "utf8")
 const detailSource = fs.readFileSync(detailPath, "utf8")
 const shellSource = fs.readFileSync(shellPath, "utf8")
 const primitivesSource = fs.readFileSync(primitivesPath, "utf8")
+const i18nSource = fs.readFileSync(i18nPath, "utf8")
 
-test("communities panel uses a dedicated value proposition", () => {
+test("communities panel keeps only the short value proposition in the intro", () => {
   assert.match(
     panelSource,
     /communityValueProposition/,
     "Communities panel should explain why communities matter right at the top",
   )
 
-  assert.match(
+  assert.doesNotMatch(
     panelSource,
     /communityValueReachHint/,
-    "Communities panel should clarify the audience-reach benefit of posting inside a community",
+    "Communities panel should drop the longer audience-reach paragraph from the intro",
   )
 })
 
@@ -147,19 +149,7 @@ test("community detail stays feed-first instead of reintroducing a hero card", (
   )
 })
 
-test("communities intro uses an ambient section instead of a bordered hero card", () => {
-  assert.match(
-    panelSource,
-    /communityAmbientGlow/,
-    "Communities intro should use a subtle animated ambient glow behind the copy",
-  )
-
-  assert.match(
-    panelSource,
-    /communityAmbientSweep/,
-    "Communities intro should layer in a second animated accent so the background feels alive instead of flat",
-  )
-
+test("communities intro keeps a clean section without animated ambient background or explainer pills", () => {
   assert.match(
     panelSource,
     /overflow:\s*"hidden"/,
@@ -174,14 +164,26 @@ test("communities intro uses an ambient section instead of a bordered hero card"
 
   assert.match(
     panelSource,
-    /communityValueReachHint[\s\S]*onClick=\{\(\) => setShowCreateForm\(true\)\}/,
-    "Create community CTA should sit below the intro description in the normal content flow",
+    /communityValueProposition[\s\S]*onClick=\{\(\) => setShowCreateForm\(true\)\}/,
+    "Create community CTA should sit right below the short intro description in the normal content flow",
   )
 
   assert.match(
     panelSource,
     /communityIntroEyebrow/,
     "Communities intro should use a product eyebrow instead of reusing the discover CTA copy",
+  )
+
+  assert.doesNotMatch(
+    panelSource,
+    /communityAmbientGlow|communityAmbientSweep|communityAmbientMesh/,
+    "Communities intro should not keep the animated ambient gradient layers after the cleanup",
+  )
+
+  assert.doesNotMatch(
+    panelSource,
+    /communityAccessPublicPill|communityAccessRestrictedPill|communityAccessPrivatePill|accessPills/,
+    "Communities intro should remove the fake filter-like explainer pills",
   )
 
   assert.match(
@@ -234,6 +236,38 @@ test("community detail reuses the shared banner primitive and owner banner contr
     detailSource,
     /onUpdateBanner/,
     "Community detail should expose an owner-only callback for banner updates",
+  )
+})
+
+test("community counters define plural forms for English and Russian member labels", () => {
+  assert.match(
+    i18nSource,
+    /communityMembersCount_one:\s*'{{count}} member'/,
+    "English member counter should use the singular plural-form key",
+  )
+
+  assert.match(
+    i18nSource,
+    /communityMembersCount_other:\s*'{{count}} members'/,
+    "English member counter should use the plural plural-form key",
+  )
+
+  assert.match(
+    i18nSource,
+    /communityMembersCount_one:\s*'{{count}} участник'/,
+    "Russian member counter should use the singular form for 1",
+  )
+
+  assert.match(
+    i18nSource,
+    /communityMembersCount_few:\s*'{{count}} участника'/,
+    "Russian member counter should use the few form for 2-4",
+  )
+
+  assert.match(
+    i18nSource,
+    /communityMembersCount_many:\s*'{{count}} участников'/,
+    "Russian member counter should use the many form for 5+",
   )
 })
 

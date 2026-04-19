@@ -188,13 +188,13 @@ export default function CommunitiesSearchPanel({
   discoverCommunities,
   searchResults,
   creatingCommunity,
-  pendingMembershipActions,
+  pendingMembershipActions: _pendingMembershipActions,
   errorMessage,
   onRetry,
   onCreateCommunity,
   onOpenCommunity,
-  onJoinCommunity,
-  onLeaveCommunity,
+  onJoinCommunity: _onJoinCommunity,
+  onLeaveCommunity: _onLeaveCommunity,
   t,
 }: {
   searchQuery: string
@@ -227,11 +227,6 @@ export default function CommunitiesSearchPanel({
   const bannerInputRef = useRef<HTMLInputElement>(null)
 
   const trimmedSearchQuery = searchQuery.trim()
-  const accessPills = [
-    t("communityAccessPublicPill"),
-    t("communityAccessRestrictedPill"),
-    t("communityAccessPrivatePill"),
-  ]
 
   const sections = useMemo(() => {
     if (trimmedSearchQuery) {
@@ -350,101 +345,17 @@ export default function CommunitiesSearchPanel({
       {!trimmedSearchQuery && (
         <div
           style={{
-            position: "relative",
             overflow: "hidden",
-            isolation: "isolate",
             maxWidth: "100%",
             touchAction: "pan-y",
             padding: "10px 0 22px",
             borderBottom: "1px solid var(--ui-border)",
             display: "grid",
-            gap: "18px",
+            gap: "14px",
           }}
         >
           <div
-            aria-hidden
             style={{
-              position: "absolute",
-              width: "284px",
-              height: "284px",
-              left: "-96px",
-              top: "-84px",
-              borderRadius: "999px",
-              background: "radial-gradient(circle, rgba(29, 155, 240, 0.22) 0%, rgba(29, 155, 240, 0.08) 34%, transparent 76%)",
-              filter: "blur(38px)",
-              opacity: 0.72,
-              animation: "communityAmbientGlow 22s ease-in-out infinite alternate",
-              pointerEvents: "none",
-            }}
-          />
-          <div
-            aria-hidden
-            style={{
-              position: "absolute",
-              width: "238px",
-              height: "238px",
-              right: "-54px",
-              top: "-52px",
-              borderRadius: "999px",
-              background: "radial-gradient(circle, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.03) 32%, transparent 76%)",
-              filter: "blur(34px)",
-              opacity: 0.28,
-              animation: "communityAmbientSweep 30s ease-in-out infinite alternate",
-              pointerEvents: "none",
-            }}
-          />
-          <div
-            aria-hidden
-            style={{
-              position: "absolute",
-              width: "262px",
-              height: "262px",
-              left: "28%",
-              bottom: "-138px",
-              borderRadius: "999px",
-              background: "radial-gradient(circle, rgba(29, 155, 240, 0.12) 0%, rgba(255, 255, 255, 0.04) 32%, transparent 74%)",
-              filter: "blur(44px)",
-              opacity: 0.24,
-              animation: "communityAmbientMesh 26s ease-in-out infinite alternate",
-              pointerEvents: "none",
-            }}
-          />
-          <div
-            aria-hidden
-            style={{
-              position: "absolute",
-              width: "180px",
-              height: "180px",
-              right: "8%",
-              bottom: "-58px",
-              borderRadius: "999px",
-              background: "radial-gradient(circle, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.03) 30%, transparent 70%)",
-              filter: "blur(26px)",
-              opacity: 0.18,
-              animation: "communityAmbientGlow 20s ease-in-out infinite alternate-reverse",
-              mixBlendMode: "screen",
-              pointerEvents: "none",
-            }}
-          />
-          <div
-            aria-hidden
-            style={{
-              position: "absolute",
-              left: "10%",
-              right: "16%",
-              top: "68px",
-              height: "1px",
-              background: "linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.12) 30%, rgba(29, 155, 240, 0.14) 58%, transparent 100%)",
-              opacity: 0.28,
-              filter: "blur(1px)",
-              pointerEvents: "none",
-            }}
-          />
-
-          <div
-            style={{
-              position: "relative",
-              zIndex: 1,
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
@@ -475,7 +386,7 @@ export default function CommunitiesSearchPanel({
             </span>
           </div>
 
-          <div style={{ position: "relative", zIndex: 1, display: "grid", gap: "14px" }}>
+          <div style={{ display: "grid", gap: "14px" }}>
             <div
               style={{
                 fontFamily: "var(--font-sans)",
@@ -484,7 +395,6 @@ export default function CommunitiesSearchPanel({
                 lineHeight: 0.98,
                 letterSpacing: "-0.045em",
                 color: "var(--ui-text)",
-                textShadow: "0 12px 34px rgba(0, 0, 0, 0.34)",
               }}
             >
               {t("communities")}
@@ -501,7 +411,7 @@ export default function CommunitiesSearchPanel({
                 letterSpacing: "-0.01em",
               }}
             >
-              {t("communityValueProposition")} {t("communityValueReachHint")}
+              {t("communityValueProposition")}
             </div>
 
             <button
@@ -551,39 +461,6 @@ export default function CommunitiesSearchPanel({
                 style={{ fontWeight: 800, color: "inherit" }}
               />
             </button>
-          </div>
-
-          <div style={{ position: "relative", zIndex: 1, display: "grid", gap: "10px", justifyItems: "start" }}>
-            {accessPills.map((label) => (
-              <span
-                key={label}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  minHeight: "36px",
-                  padding: "0 13px",
-                  borderRadius: "999px",
-                  border: "1px solid var(--ui-border)",
-                  background: "var(--ui-surface-1)",
-                  color: "var(--ui-text-strong)",
-                  boxShadow: "inset 0 1px 0 var(--ui-border)",
-                  backdropFilter: "blur(12px)",
-                  fontFamily: "var(--font-sans)",
-                  fontSize: "12px",
-                  fontWeight: 650,
-                  lineHeight: 1.1,
-                  letterSpacing: "-0.01em",
-                }}
-              >
-                <AdaptiveCommunityLabel
-                  label={label}
-                  maxFontSize={12}
-                  minFontSize={10}
-                  targetLength={18}
-                  style={{ fontWeight: 650, color: "inherit" }}
-                />
-              </span>
-            ))}
           </div>
         </div>
       )}
