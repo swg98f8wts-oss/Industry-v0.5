@@ -236,6 +236,7 @@ export async function loadPostAccessContext(
     communityId: row.community_id,
     canRead: state.canRead,
     canWrite: state.canWrite,
+    canManagePosts: state.canManageRequests,
     isCommunityPost: true,
   }
 }

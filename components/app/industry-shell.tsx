@@ -2600,12 +2600,18 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
   const { cache } = useSWRConfig()
   const router = useRouter()
   const pathname = usePathname() || "/"
+  const latestPathnameRef = useRef(pathname)
+  const postRouteRequestIdRef = useRef(0)
+  const commentsTargetRef = useRef<Post | null>(null)
+  const commentsReturnPathRef = useRef<string | null>(null)
+  latestPathnameRef.current = pathname
   const [authed, setAuthed] = useState<boolean | null>(null)
   const [allowInitialReveal, setAllowInitialReveal] = useState(false)
   const [page, setPage] = useState<AppPage>("home")
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("appearance")
   const [quoteTarget, setQuoteTarget] = useState<Post | null>(null)
   const [commentsTarget, setCommentsTarget] = useState<Post | null>(null)
+  const [commentsReturnPath, setCommentsReturnPath] = useState<string | null>(null)
   const [socialListView, setSocialListView] = useState<{
     userId: string
     type: "following" | "followers"
@@ -2997,6 +3003,86 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     return "/"
   }, [activeCommunityId, activeTag, buildCommunityPath, buildTagPath, buildUserPath, currentUser?.username, page, searchFilter, viewingProfileUsername])
 
+  const syncUiStateToPath = useCallback((nextPathname: string) => {
+    const segments = nextPathname.split("/").filter(Boolean)
+
+    if (nextPathname === "/search") {
+      setPage("search")
+      setActiveTag(null)
+      setActiveCommunityId(null)
+      setShowCommunityRequests(false)
+      clearViewingProfile()
+      return
+    }
+
+    if (nextPathname === "/compose") {
+      setPage("compose")
+      clearViewingProfile()
+      return
+    }
+
+    if (nextPathname === "/likes") {
+      setPage("likes")
+      clearViewingProfile()
+      return
+    }
+
+    if (nextPathname === "/settings") {
+      setPage("settings")
+      clearViewingProfile()
+      return
+    }
+
+    if (nextPathname === "/notifications") {
+      setPage("notifications")
+      clearViewingProfile()
+      return
+    }
+
+    if (segments[0] === "tag" && segments[1]) {
+      const displayTag = toDisplayTag(decodeURIComponent(segments[1]))
+      if (displayTag) {
+        setPage("search")
+        setSearchFilter("tags")
+        setSearchQuery(normalizeTag(displayTag))
+        setActiveTag(displayTag)
+        setActiveCommunityId(null)
+        setShowCommunityRequests(false)
+        clearViewingProfile()
+        return
+      }
+    }
+
+    if (segments[0] === "communities" && segments[1]) {
+      setPage("search")
+      setSearchFilter("communities")
+      setActiveTag(null)
+      setActiveCommunityId(decodeURIComponent(segments[1]))
+      setShowCommunityRequests(false)
+      clearViewingProfile()
+      return
+    }
+
+    if (segments[0] === "u" && segments[1] && currentUser?.username === decodeURIComponent(segments[1])) {
+      setPage("profile")
+      clearViewingProfile()
+      return
+    }
+
+    setActiveCommunityId(null)
+    setShowCommunityRequests(false)
+    clearViewingProfile()
+    setPage("home")
+  }, [clearViewingProfile, currentUser?.username])
+
+  useEffect(() => {
+    commentsTargetRef.current = commentsTarget
+    if (!commentsTarget) {
+      commentsReturnPathRef.current = null
+      setCommentsReturnPath(null)
+    }
+  }, [commentsTarget])
+
   const openComments = useCallback((
     post: Post,
     historyMode: "push" | "replace" | "none" = "push",
@@ -3006,29 +3092,50 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
       trackPostEvent({ postId: post.id, eventType: "open_comments" }, { minIntervalMs: 3_000 })
     }
 
+    commentsTargetRef.current = post
     setCommentsTarget(post)
+
+    if (historyMode !== "none") {
+      const returnPath = getBasePath()
+      commentsReturnPathRef.current = returnPath
+      setCommentsReturnPath(returnPath)
+    }
 
     if (historyMode === "push") {
       pushPath(buildPostPath(post.id))
     } else if (historyMode === "replace") {
       replacePath(buildPostPath(post.id))
     }
-  }, [buildPostPath, pushPath, replacePath])
+  }, [buildPostPath, getBasePath, pushPath, replacePath])
 
   const closeComments = useCallback((historyMode: "replace" | "none" = "replace") => {
+    const targetPath = commentsReturnPathRef.current || commentsReturnPath || getBasePath()
+    postRouteRequestIdRef.current += 1
+    commentsTargetRef.current = null
+    commentsReturnPathRef.current = null
     setCommentsTarget(null)
+    syncUiStateToPath(targetPath)
 
     if (historyMode === "replace") {
-      replacePath(getBasePath())
+      replacePath(targetPath)
     }
-  }, [getBasePath, replacePath])
+  }, [commentsReturnPath, getBasePath, replacePath, syncUiStateToPath])
 
   const openPostById = useCallback(async (
     postId: string,
     historyMode: "push" | "replace" | "none" = "push",
     options?: { trackEvent?: boolean },
+    expectedPathname?: string,
+    expectedRequestId?: number,
   ) => {
     const data = await fetcher(`/api/posts/${postId}`)
+    if (expectedPathname && latestPathnameRef.current !== expectedPathname) {
+      return
+    }
+    if (expectedRequestId && postRouteRequestIdRef.current !== expectedRequestId) {
+      return
+    }
+
     if (data?.post) {
       openComments(data.post as Post, historyMode, options)
     }
@@ -3153,6 +3260,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
   }, [activeCommunityId, searchFilter])
 
   const applyPathState = useCallback(async (pathname: string) => {
+    const routeRequestId = ++postRouteRequestIdRef.current
     const segments = pathname.split("/").filter(Boolean)
 
     if (pathname === "/search") {
@@ -3241,9 +3349,24 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     }
 
     if (segments[0] === "post" && segments[1]) {
+      const postId = decodeURIComponent(segments[1])
+
+      if (commentsReturnPathRef.current && commentsReturnPathRef.current !== pathname) {
+        if (commentsTargetRef.current?.id === postId) {
+          return
+        }
+
+        await openPostById(postId, "none", { trackEvent: false }, pathname, routeRequestId)
+        return
+      }
+
+      if (latestPathnameRef.current !== pathname) {
+        return
+      }
+
       clearViewingProfile()
       setPage("home")
-      await openPostById(decodeURIComponent(segments[1]), "none", { trackEvent: false })
+      await openPostById(postId, "none", { trackEvent: false }, pathname, routeRequestId)
       return
     }
 
@@ -3252,7 +3375,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     setCommentsTarget(null)
     clearViewingProfile()
     setPage("home")
-  }, [clearViewingProfile, currentUser?.username, openPostById, setViewingProfile, setViewingProfileUsername])
+  }, [clearViewingProfile, currentUser?.username, openPostById, pathname, setViewingProfile, setViewingProfileUsername])
 
   useEffect(() => {
     if (authed !== true) return
@@ -3863,21 +3986,32 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     const previousMe = cache.get("/api/auth/me") as { user: User | null } | undefined
     const deletedCommentsTarget = commentsTarget?.id === postId ? commentsTarget : null
     const deletedQuoteTarget = quoteTarget?.id === postId ? quoteTarget : null
+    const targetPost =
+      deletedCommentsTarget
+      || deletedQuoteTarget
+      || previousForYouPages.flatMap((page) => page.posts).find((post) => post.id === postId)
+      || previousEntries
+        .flatMap(([, value]) => value?.posts || [])
+        .find((post) => post.id === postId)
+    const isDeletingOwnPost = targetPost?.user_id === currentUser.id
+    const isDeletingCommunityPost = Boolean(targetPost?.community?.id)
 
     patchPostCollections((posts) => posts.filter((post) => post.id !== postId))
-    mutateMe(
-      (prev: { user: User | null } | undefined) => {
-        if (!prev?.user) return prev
-        return {
-          ...prev,
-          user: {
-            ...prev.user,
-            posts_count: Math.max(0, Number(prev.user.posts_count || 0) - 1),
-          },
-        }
-      },
-      false,
-    )
+    if (isDeletingOwnPost) {
+      mutateMe(
+        (prev: { user: User | null } | undefined) => {
+          if (!prev?.user) return prev
+          return {
+            ...prev,
+            user: {
+              ...prev.user,
+              posts_count: Math.max(0, Number(prev.user.posts_count || 0) - 1),
+            },
+          }
+        },
+        false,
+      )
+    }
 
     if (deletedCommentsTarget) closeComments()
     if (deletedQuoteTarget) setQuoteTarget(null)
@@ -3898,6 +4032,9 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     }
 
     revalidatePostCollections()
+    if (isDeletingCommunityPost) {
+      void revalidateCommunityCollections()
+    }
     void mutateMe()
   }, [
     cache,
@@ -3910,6 +4047,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     mutateForYouFeed,
     patchPostCollections,
     quoteTarget,
+    revalidateCommunityCollections,
     revalidatePostCollections,
     buildPostPath,
     replacePath,
@@ -4448,7 +4586,12 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     }
   }, [pendingCommunityMembershipActions, revalidateCommunityCollections, t])
 
-  const handleUpdateCommunityBanner = useCallback(async (bannerUrl: string | null) => {
+  const handleUpdateCommunity = useCallback(async (input: {
+    name?: string
+    description?: string
+    visibility?: CommunitySummary["visibility"]
+    bannerUrl?: string | null
+  }) => {
     if (!activeCommunityId) {
       return
     }
@@ -4457,7 +4600,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
       const res = await fetch(`/api/communities/${activeCommunityId}`, {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ bannerUrl }),
+        body: JSON.stringify(input),
       })
       const data = await res.json().catch(() => null)
       if (!res.ok) {
@@ -4467,13 +4610,48 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
       if (activeCommunityDetailKey && data?.community) {
         await mutate(activeCommunityDetailKey, { community: data.community }, false)
       }
+
+      await revalidateCommunityCollections()
     } catch (error) {
       if (typeof window !== "undefined") {
         window.alert(error instanceof Error ? error.message : t("somethingWrong"))
       }
       throw error
     }
-  }, [activeCommunityDetailKey, activeCommunityId, t])
+  }, [activeCommunityDetailKey, activeCommunityId, revalidateCommunityCollections, t])
+
+  const handleUpdateCommunityBanner = useCallback(async (bannerUrl: string | null) => {
+    await handleUpdateCommunity({ bannerUrl })
+  }, [handleUpdateCommunity])
+
+  const handleDeleteCommunity = useCallback(async () => {
+    if (!activeCommunityId) {
+      return
+    }
+
+    if (typeof window !== "undefined" && !window.confirm(t("communityDeleteCommunityConfirm"))) {
+      return
+    }
+
+    try {
+      const res = await fetch(`/api/communities/${activeCommunityId}`, {
+        method: "DELETE",
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) {
+        throw new Error(data?.error || t("somethingWrong"))
+      }
+
+      await revalidateCommunityCollections()
+      revalidatePostCollections()
+      handleCloseCommunityDetail()
+    } catch (error) {
+      if (typeof window !== "undefined") {
+        window.alert(error instanceof Error ? error.message : t("somethingWrong"))
+      }
+      throw error
+    }
+  }, [activeCommunityId, handleCloseCommunityDetail, revalidateCommunityCollections, revalidatePostCollections, t])
 
   const handleWriteCommunityPost = useCallback(() => {
     if (!activeCommunity) {
@@ -5064,6 +5242,12 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
               }}
               onUpdateBanner={(bannerUrl) => {
                 void handleUpdateCommunityBanner(bannerUrl)
+              }}
+              onUpdateCommunity={(input) => {
+                void handleUpdateCommunity(input)
+              }}
+              onDeleteCommunity={() => {
+                void handleDeleteCommunity()
               }}
               onWriteCommunity={handleWriteCommunityPost}
               onToggleRequests={() => setShowCommunityRequests((current) => !current)}
