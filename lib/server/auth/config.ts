@@ -3,7 +3,6 @@ import type { JWT } from 'next-auth/jwt'
 import Apple from 'next-auth/providers/apple'
 import Credentials from 'next-auth/providers/credentials'
 import Google from 'next-auth/providers/google'
-import VK from 'next-auth/providers/vk'
 import bcrypt from 'bcryptjs'
 import { withDbRetry } from '@/lib/server/db'
 import { getAuthProvider, getAuthSecret, getOAuthCredentials } from '@/lib/server/auth/env'
@@ -57,13 +56,11 @@ function buildCredentialsProvider() {
 function buildOAuthProviders() {
   const googleCredentials = getOAuthCredentials('google')
   const appleCredentials = getOAuthCredentials('apple')
-  const vkCredentials = getOAuthCredentials('vk')
 
   return [
     buildCredentialsProvider(),
     ...(googleCredentials ? [Google(googleCredentials)] : []),
     ...(appleCredentials ? [Apple(appleCredentials)] : []),
-    ...(vkCredentials ? [VK(vkCredentials)] : []),
   ]
 }
 

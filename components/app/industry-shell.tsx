@@ -531,6 +531,41 @@ function GoogleAuthButton({
   )
 }
 
+function SocialAuthButton({
+  disabled,
+  label,
+  loading,
+  onClick,
+}: {
+  disabled?: boolean
+  label: string
+  loading?: boolean
+  onClick: () => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      style={{
+        width: "100%",
+        padding: "12px 14px",
+        borderRadius: "100px",
+        border: "1px solid var(--ui-border-stronger)",
+        background: "var(--ui-panel)",
+        color: "var(--ui-text)",
+        fontSize: "14px",
+        fontWeight: 700,
+        fontFamily: "var(--font-sans)",
+        cursor: disabled ? "default" : "pointer",
+        opacity: disabled ? 0.7 : 1,
+      }}
+    >
+      {loading ? "..." : label}
+    </button>
+  )
+}
+
 // ── Auth Screen ──
 function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
   const [mode, setMode] = useState<"login" | "register">("login")
@@ -547,7 +582,7 @@ function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
   const [loading, setLoading] = useState(false)
   const [socialLoading, setSocialLoading] = useState<string | null>(null)
   const [resendLoading, setResendLoading] = useState(false)
-  const { data: providersData } = useSWR("/api/auth/providers", fetcher)
+  const { data: providersData } = useSWR("/api/auth/social-providers", fetcher)
   const socialProviders = {
     google: Boolean(providersData?.google),
     apple: Boolean(providersData?.apple),
@@ -612,6 +647,26 @@ function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
       window.clearInterval(intervalId)
     }
   }, [authHeroLines.length, step])
+
+  useEffect(() => {
+    if (typeof window === "undefined") return
+
+    const params = new URLSearchParams(window.location.search)
+    const authError = params.get("authError")
+    if (!authError) return
+
+    const message = authError === "social_not_configured"
+      ? t("socialNotConfigured")
+      : authError === "social_login_failed"
+        ? t("socialLoginFailed")
+        : t("somethingWrong")
+
+    setError(message)
+    params.delete("authError")
+    const nextSearch = params.toString()
+    const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}${window.location.hash}`
+    window.history.replaceState({}, "", nextUrl)
+  }, [t])
 
   const handleSubmit = async () => {
     setError("")
@@ -683,6 +738,12 @@ function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
     }
     setError("")
     setSocialLoading(provider)
+    if (provider === "vk") {
+      if (typeof window !== "undefined") {
+        window.location.href = "/api/auth/vk/start?next=%2F"
+      }
+      return
+    }
     try {
       const res = await signIn(provider, { redirect: false, callbackUrl: "/" })
       if (!res || res.error) {
@@ -785,13 +846,31 @@ function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
           }}
           style={{ display: "flex", flexDirection: "column", gap: step === "verify" ? "14px" : "12px" }}
         >
-          {step === "auth" && mode === "login" && socialProviders.google && (
+          {step === "auth" && mode === "login" && hasSocialProviders && (
             <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginBottom: "2px" }}>
-              <GoogleAuthButton
-                loading={socialLoading === "google"}
-                onClick={() => handleSocial("google")}
-                label={t("signInWithGoogle")}
-              />
+              {socialProviders.google && (
+                <GoogleAuthButton
+                  loading={socialLoading === "google"}
+                  onClick={() => handleSocial("google")}
+                  label={t("signInWithGoogle")}
+                />
+              )}
+              {socialProviders.apple && (
+                <SocialAuthButton
+                  disabled={!!socialLoading}
+                  loading={socialLoading === "apple"}
+                  onClick={() => handleSocial("apple")}
+                  label={t("continueWithApple")}
+                />
+              )}
+              {socialProviders.vk && (
+                <SocialAuthButton
+                  disabled={!!socialLoading}
+                  loading={socialLoading === "vk"}
+                  onClick={() => handleSocial("vk")}
+                  label={t("continueWithVk")}
+                />
+              )}
               <div style={{ display: "flex", alignItems: "center", gap: "10px", marginTop: "2px" }}>
                 <div style={{ height: 1, background: "var(--ui-border)", flex: 1 }} />
                 <span style={{ fontSize: "12px", color: "var(--ui-muted)" }}>{t("orDivider")}</span>
@@ -802,52 +881,28 @@ function AuthScreen({ onAuth, t }: { onAuth: () => void; t: Translator }) {
           {step === "auth" && mode === "register" && hasSocialProviders && (
             <div style={{ display: "flex", flexDirection: "column", gap: "10px", marginBottom: "2px" }}>
               {socialProviders.google && (
-                <button
-                  type="button"
-                  onClick={() => handleSocial("google")}
+                <SocialAuthButton
                   disabled={!!socialLoading}
-                  style={{
-                    width: "100%", padding: "12px 14px", borderRadius: "100px",
-                    border: "1px solid var(--ui-border-stronger)", background: "var(--ui-panel)",
-                    color: "var(--ui-text)", fontSize: "14px", fontWeight: 700,
-                    fontFamily: "var(--font-sans)", cursor: "pointer",
-                    opacity: socialLoading ? 0.7 : 1,
-                  }}
-                >
-                  {socialLoading === "google" ? "..." : t("continueWithGoogle")}
-                </button>
+                  loading={socialLoading === "google"}
+                  onClick={() => handleSocial("google")}
+                  label={t("continueWithGoogle")}
+                />
               )}
               {socialProviders.apple && (
-                <button
-                  type="button"
-                  onClick={() => handleSocial("apple")}
+                <SocialAuthButton
                   disabled={!!socialLoading}
-                  style={{
-                    width: "100%", padding: "12px 14px", borderRadius: "100px",
-                    border: "1px solid var(--ui-border-stronger)", background: "var(--ui-panel)",
-                    color: "var(--ui-text)", fontSize: "14px", fontWeight: 700,
-                    fontFamily: "var(--font-sans)", cursor: "pointer",
-                    opacity: socialLoading ? 0.7 : 1,
-                  }}
-                >
-                  {socialLoading === "apple" ? "..." : t("continueWithApple")}
-                </button>
+                  loading={socialLoading === "apple"}
+                  onClick={() => handleSocial("apple")}
+                  label={t("continueWithApple")}
+                />
               )}
               {socialProviders.vk && (
-                <button
-                  type="button"
-                  onClick={() => handleSocial("vk")}
+                <SocialAuthButton
                   disabled={!!socialLoading}
-                  style={{
-                    width: "100%", padding: "12px 14px", borderRadius: "100px",
-                    border: "1px solid var(--ui-border-stronger)", background: "var(--ui-panel)",
-                    color: "var(--ui-text)", fontSize: "14px", fontWeight: 700,
-                    fontFamily: "var(--font-sans)", cursor: "pointer",
-                    opacity: socialLoading ? 0.7 : 1,
-                  }}
-                >
-                  {socialLoading === "vk" ? "..." : t("continueWithVk")}
-                </button>
+                  loading={socialLoading === "vk"}
+                  onClick={() => handleSocial("vk")}
+                  label={t("continueWithVk")}
+                />
               )}
               <div style={{ display: "flex", alignItems: "center", gap: "10px", marginTop: "2px" }}>
                 <div style={{ height: 1, background: "var(--ui-border)", flex: 1 }} />

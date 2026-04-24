@@ -18,6 +18,14 @@ export const mobileGoogleLoginPayloadSchema = z.object({
   platform: z.enum(['android', 'ios']),
 }).strip()
 
+export const mobileVkLoginPayloadSchema = z.object({
+  code: z.string().trim().min(1, 'VK authorization code is required'),
+  codeVerifier: z.string().trim().min(43, 'VK code verifier is invalid').max(128, 'VK code verifier is invalid'),
+  deviceId: z.string().trim().min(1, 'VK device identifier is required'),
+  redirectUri: z.string().trim().min(1, 'VK redirect URI is required'),
+  state: z.string().trim().min(1, 'VK auth state is required'),
+}).strip()
+
 export const registerPayloadSchema = z.object({
   username: usernameSchema,
   displayName: displayNameSchema,

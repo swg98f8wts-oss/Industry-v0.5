@@ -3,13 +3,12 @@ import { readEnv, readFirstEnv, resolveProvider } from '../env'
 const DEV_AUTH_SECRET = 'industry-dev-auth-secret'
 
 export type AuthProvider = 'authjs'
-export type OAuthProviderName = 'google' | 'apple' | 'vk'
+export type OAuthProviderName = 'google' | 'apple'
 export type MobileGooglePlatform = 'android' | 'ios'
 
 const OAUTH_ENV_KEYS: Record<OAuthProviderName, [string, string]> = {
   google: ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'],
   apple: ['APPLE_CLIENT_ID', 'APPLE_CLIENT_SECRET'],
-  vk: ['VK_CLIENT_ID', 'VK_CLIENT_SECRET'],
 }
 
 export function getAuthProvider() {
@@ -64,4 +63,34 @@ export function getGoogleIdTokenAllowedClientIds(platform?: MobileGooglePlatform
     platformClientId,
     ...splitEnvList(readEnv('GOOGLE_MOBILE_CLIENT_IDS')),
   ].filter((value): value is string => typeof value === 'string' && value.length > 0)))
+}
+
+export function getVkClientId() {
+  return readEnv('VK_CLIENT_ID')
+}
+
+export function getVkWebRedirectUri(baseUrl?: string) {
+  const configuredRedirectUri = readEnv('VK_WEB_REDIRECT_URI')
+  if (configuredRedirectUri) {
+    return configuredRedirectUri
+  }
+
+  const authUrl = getAuthUrl() || baseUrl
+  if (!authUrl) {
+    return undefined
+  }
+
+  return new URL('/api/auth/vk/callback', authUrl).toString()
+}
+
+export function getVkMobileRedirectUris() {
+  return splitEnvList(readFirstEnv(['VK_MOBILE_REDIRECT_URIS', 'VK_MOBILE_REDIRECT_URI']))
+}
+
+export function getSocialProviderAvailability() {
+  return {
+    apple: Boolean(getOAuthCredentials('apple')),
+    google: Boolean(getOAuthCredentials('google')),
+    vk: Boolean(getVkClientId()),
+  }
 }
