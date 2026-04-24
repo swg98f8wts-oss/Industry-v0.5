@@ -1,9 +1,10 @@
-import { readEnv, readFirstEnv, resolveProvider } from '@/lib/server/env'
+import { readEnv, readFirstEnv, resolveProvider } from '../env'
 
 const DEV_AUTH_SECRET = 'industry-dev-auth-secret'
 
 export type AuthProvider = 'authjs'
 export type OAuthProviderName = 'google' | 'apple' | 'vk'
+export type MobileGooglePlatform = 'android' | 'ios'
 
 const OAUTH_ENV_KEYS: Record<OAuthProviderName, [string, string]> = {
   google: ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'],
@@ -38,4 +39,29 @@ export function getOAuthCredentials(provider: OAuthProviderName) {
   }
 
   return { clientId, clientSecret }
+}
+
+function splitEnvList(value: string | undefined) {
+  if (!value) {
+    return []
+  }
+
+  return value
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean)
+}
+
+export function getGoogleIdTokenAllowedClientIds(platform?: MobileGooglePlatform) {
+  const platformClientId = platform === 'ios'
+    ? readEnv('GOOGLE_IOS_CLIENT_ID')
+    : platform === 'android'
+      ? readEnv('GOOGLE_ANDROID_CLIENT_ID')
+      : undefined
+
+  return Array.from(new Set([
+    readEnv('GOOGLE_CLIENT_ID'),
+    platformClientId,
+    ...splitEnvList(readEnv('GOOGLE_MOBILE_CLIENT_IDS')),
+  ].filter((value): value is string => typeof value === 'string' && value.length > 0)))
 }

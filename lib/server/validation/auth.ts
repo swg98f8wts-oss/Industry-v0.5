@@ -13,6 +13,11 @@ export const loginPayloadSchema = z.object({
   password: requiredPasswordSchema,
 }).strip()
 
+export const mobileGoogleLoginPayloadSchema = z.object({
+  idToken: z.string().trim().min(1, 'Google ID token is required'),
+  platform: z.enum(['android', 'ios']),
+}).strip()
+
 export const registerPayloadSchema = z.object({
   username: usernameSchema,
   displayName: displayNameSchema,
