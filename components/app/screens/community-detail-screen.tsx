@@ -13,6 +13,7 @@ import { ProfileBanner } from "@/components/app/screens/profile-screen"
 import type { CommunityMember, CommunityMembershipRequest, CommunitySummary, Post } from "@/lib/types"
 
 const COMMUNITY_BANNER_HEIGHT = 176
+const COMMUNITY_STICKY_ACTIONS_TOP = "68px"
 
 function visibilityLabel(
   visibility: CommunitySummary["visibility"],
@@ -27,6 +28,21 @@ function visibilityLabel(
   }
 
   return t("communityPublic")
+}
+
+function visibilityDescription(
+  visibility: CommunitySummary["visibility"],
+  t: (key: string, params?: Record<string, string | number>) => string,
+) {
+  if (visibility === "restricted") {
+    return t("communityVisibilityRestrictedHint")
+  }
+
+  if (visibility === "private") {
+    return t("communityVisibilityPrivateHint")
+  }
+
+  return t("communityVisibilityPublicHint")
 }
 
 function membershipLabel(
@@ -157,6 +173,8 @@ export default function CommunityDetailScreen({
   onJoinCommunity,
   onLeaveCommunity,
   onUpdateBanner,
+  onUpdateCommunity,
+  onDeleteCommunity,
   onWriteCommunity,
   onToggleRequests,
   onResolveRequest,
@@ -199,6 +217,12 @@ export default function CommunityDetailScreen({
   onJoinCommunity: (communityId: string) => void
   onLeaveCommunity: (communityId: string) => void
   onUpdateBanner: (bannerUrl: string | null) => Promise<void> | void
+  onUpdateCommunity: (input: {
+    name: string
+    description: string
+    visibility: CommunitySummary["visibility"]
+  }) => Promise<void> | void
+  onDeleteCommunity: () => Promise<void> | void
   onWriteCommunity: () => void
   onToggleRequests: () => void
   onResolveRequest: (userId: string, action: "approve" | "decline") => void
@@ -222,15 +246,25 @@ export default function CommunityDetailScreen({
 }) {
   const bannerInputRef = useRef<HTMLInputElement>(null)
   const [bannerUploading, setBannerUploading] = useState(false)
+  const [showEditCommunity, setShowEditCommunity] = useState(false)
+  const [savingCommunityDetails, setSavingCommunityDetails] = useState(false)
+  const [deletingCommunity, setDeletingCommunity] = useState(false)
+  const [editName, setEditName] = useState(community.name)
+  const [editDescription, setEditDescription] = useState(community.description)
+  const [editVisibility, setEditVisibility] = useState<CommunitySummary["visibility"]>(community.visibility)
   const [pendingBannerCrop, setPendingBannerCrop] = useState<{
     objectUrl: string
   } | null>(null)
   const canLeave = community.membership_role !== "owner" && community.membership_status !== "none"
   const canManageBanner = community.membership_role === "owner"
+  const canEditCommunity = community.membership_role === "owner"
+  const canModeratePosts = community.can_manage_requests
   const canWrite = community.can_write
   const showMembershipAction = community.membership_role !== "owner"
+  const showPrimaryActions = canWrite || showMembershipAction
   const statusHint = membershipHint(community, t)
   const viewerRoleLabel = community.membership_role !== "none" ? roleLabel(community.membership_role, t) : null
+  const moderationPosts = posts.filter((post) => post.user_id !== currentUserId)
   const sortedMembers = [...members].sort((left, right) => {
     const rank = { owner: 0, moderator: 1, member: 2 } as const
     const roleGap = rank[left.role] - rank[right.role]
@@ -254,6 +288,50 @@ export default function CommunityDetailScreen({
       }
     }
   }, [pendingBannerCrop])
+
+  useEffect(() => {
+    if (!showEditCommunity) {
+      return
+    }
+
+    setEditName(community.name)
+    setEditDescription(community.description)
+    setEditVisibility(community.visibility)
+  }, [community.description, community.name, community.visibility, showEditCommunity])
+
+  useEffect(() => {
+    if (!showEditCommunity || typeof document === "undefined") {
+      return
+    }
+
+    const previousBodyOverflow = document.body.style.overflow
+    const previousHtmlOverflow = document.documentElement.style.overflow
+
+    document.body.style.overflow = "hidden"
+    document.documentElement.style.overflow = "hidden"
+
+    return () => {
+      document.body.style.overflow = previousBodyOverflow
+      document.documentElement.style.overflow = previousHtmlOverflow
+    }
+  }, [showEditCommunity])
+
+  useEffect(() => {
+    if (!showRequests || typeof document === "undefined") {
+      return
+    }
+
+    const previousBodyOverflow = document.body.style.overflow
+    const previousHtmlOverflow = document.documentElement.style.overflow
+
+    document.body.style.overflow = "hidden"
+    document.documentElement.style.overflow = "hidden"
+
+    return () => {
+      document.body.style.overflow = previousBodyOverflow
+      document.documentElement.style.overflow = previousHtmlOverflow
+    }
+  }, [showRequests])
 
   const uploadBannerImage = useCallback(async (file: File) => {
     const formData = new FormData()
@@ -308,8 +386,63 @@ export default function CommunityDetailScreen({
     }
   }, [onUpdateBanner, pendingBannerCrop, t, uploadBannerImage])
 
+  const handleEditCommunityClose = useCallback(() => {
+    setShowEditCommunity(false)
+    setEditName(community.name)
+    setEditDescription(community.description)
+    setEditVisibility(community.visibility)
+  }, [community.description, community.name, community.visibility])
+
+  const handleEditCommunitySave = useCallback(async () => {
+    if (!canEditCommunity || savingCommunityDetails || editName.trim().length < 3) {
+      return
+    }
+
+    setSavingCommunityDetails(true)
+
+    try {
+      await onUpdateCommunity({
+        name: editName.trim(),
+        description: editDescription,
+        visibility: editVisibility,
+      })
+      setShowEditCommunity(false)
+    } catch {
+      // The parent handler already reports a user-facing error.
+    } finally {
+      setSavingCommunityDetails(false)
+    }
+  }, [
+    canEditCommunity,
+    editDescription,
+    editName,
+    editVisibility,
+    onUpdateCommunity,
+    savingCommunityDetails,
+  ])
+
+  const handleDeleteCommunity = useCallback(async () => {
+    if (!canEditCommunity || deletingCommunity) {
+      return
+    }
+
+    setDeletingCommunity(true)
+
+    try {
+      await onDeleteCommunity()
+    } finally {
+      setDeletingCommunity(false)
+    }
+  }, [canEditCommunity, deletingCommunity, onDeleteCommunity])
+
   return (
     <>
+      <div
+        style={{
+          width: "100%",
+          maxWidth: "100%",
+        }}
+      >
       <div
         style={{
           position: "sticky",
@@ -353,18 +486,6 @@ export default function CommunityDetailScreen({
             >
               {community.name}
             </div>
-            <div
-              style={{
-                marginTop: "3px",
-                fontSize: "12px",
-                fontWeight: 500,
-                color: "var(--ui-muted)",
-                fontFamily: "var(--font-sans)",
-                letterSpacing: "-0.01em",
-              }}
-            >
-              {visibilityLabel(community.visibility, t)}
-            </div>
           </div>
           {community.can_manage_requests && (
             <button
@@ -399,8 +520,7 @@ export default function CommunityDetailScreen({
           style={{
             display: "grid",
             gap: "14px",
-            padding: "0 2px 16px",
-            borderBottom: "1px solid var(--ui-border)",
+            padding: "0 2px",
           }}
         >
           <input
@@ -468,56 +588,53 @@ export default function CommunityDetailScreen({
             <div style={{ minWidth: 0, flex: 1, display: "grid", gap: "10px" }}>
               <div
                 style={{
+                  fontFamily: "var(--font-sans)",
+                  fontSize: "20px",
+                  fontWeight: 780,
+                  lineHeight: 1.08,
+                  letterSpacing: "-0.03em",
+                  color: "var(--ui-text)",
+                }}
+              >
+                {community.name}
+              </div>
+              <div
+                style={{
                   display: "flex",
-                  gap: "8px",
-                  alignItems: "flex-start",
-                  justifyContent: "space-between",
+                  gap: "6px",
+                  alignItems: "center",
                   flexWrap: "wrap",
                 }}
               >
-                <div
+                <span
                   style={{
+                    display: "inline-flex",
+                    alignItems: "center",
+                    minHeight: "24px",
+                    padding: "0 9px",
+                    borderRadius: "999px",
+                    background: "var(--ui-surface)",
+                    color: "var(--ui-muted)",
                     fontFamily: "var(--font-sans)",
-                    fontSize: "20px",
-                    fontWeight: 780,
-                    lineHeight: 1.08,
-                    letterSpacing: "-0.03em",
-                    color: "var(--ui-text)",
+                    textTransform: "uppercase",
                   }}
                 >
-                  {community.name}
-                </div>
+                  <AdaptiveCommunityLabel
+                    label={visibilityLabel(community.visibility, t)}
+                    maxFontSize={10}
+                    minFontSize={8.75}
+                    targetLength={10}
+                    style={{ fontWeight: 750, color: "inherit", letterSpacing: "0.08em" }}
+                  />
+                </span>
                 <div
                   style={{
-                    marginLeft: "auto",
                     display: "flex",
                     gap: "6px",
                     alignItems: "center",
                     flexWrap: "wrap",
-                    justifyContent: "flex-end",
                   }}
                 >
-                  <span
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      minHeight: "24px",
-                      padding: "0 9px",
-                      borderRadius: "999px",
-                      background: "var(--ui-surface)",
-                      color: "var(--ui-muted)",
-                      fontFamily: "var(--font-sans)",
-                      textTransform: "uppercase",
-                    }}
-                  >
-                    <AdaptiveCommunityLabel
-                      label={visibilityLabel(community.visibility, t)}
-                      maxFontSize={10}
-                      minFontSize={8.75}
-                      targetLength={10}
-                      style={{ fontWeight: 750, color: "inherit", letterSpacing: "0.08em" }}
-                    />
-                  </span>
                   {viewerRoleLabel && (
                     <span
                       style={{
@@ -574,51 +691,78 @@ export default function CommunityDetailScreen({
             <span>{t("communityPostsCount", { count: community.posts_count })}</span>
           </div>
 
-          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
-            {canWrite && (
-              <DetailControlButton
-                label={t("writeToCommunity")}
-                onClick={onWriteCommunity}
-                tone="primary"
-                flex={showMembershipAction ? "0 1 auto" : "1 1 100%"}
-                minWidth={showMembershipAction ? "146px" : undefined}
-              />
-            )}
-            {showMembershipAction && (
-              <DetailControlButton
-                label={membershipActionText}
-                onClick={() => {
-                  if (canLeave) {
-                    onLeaveCommunity(community.id)
-                    return
-                  }
+        </div>
 
-                  if (community.membership_status === "none") {
-                    onJoinCommunity(community.id)
-                  }
+        {(community.can_read || statusHint) && (
+          <div
+            style={{
+              display: "grid",
+              gap: "14px",
+              padding: "0 2px 16px",
+              borderBottom: "1px solid var(--ui-border)",
+            }}
+          >
+            {(community.can_read || statusHint) && (
+              <div
+                style={{
+                  fontFamily: "var(--font-sans)",
+                  fontSize: "13px",
+                  fontWeight: 500,
+                  lineHeight: 1.55,
+                  letterSpacing: "-0.01em",
+                  color: "var(--ui-muted)",
                 }}
-                disabled={pendingMembershipAction}
-                flex={canWrite ? "0 1 auto" : "1 1 100%"}
-                minWidth={canWrite ? "112px" : undefined}
-              />
+              >
+                {statusHint || (canWrite ? t("communityFeedComposerHint") : t("communityFeedEmptyHint"))}
+              </div>
             )}
           </div>
+        )}
 
-          {(community.can_read || statusHint) && (
-            <div
-              style={{
-                fontFamily: "var(--font-sans)",
-                fontSize: "13px",
-                fontWeight: 500,
-                lineHeight: 1.55,
-                letterSpacing: "-0.01em",
-                color: "var(--ui-muted)",
-              }}
-            >
-              {statusHint || (canWrite ? t("communityFeedComposerHint") : t("communityFeedEmptyHint"))}
+        {showPrimaryActions && (
+          <div
+            style={{
+              position: canWrite && community.can_read ? "sticky" : "static",
+              top: canWrite && community.can_read ? COMMUNITY_STICKY_ACTIONS_TOP : undefined,
+              zIndex: canWrite && community.can_read ? 48 : "auto",
+              margin: canWrite && community.can_read ? "-2px -2px 0" : 0,
+              padding: canWrite && community.can_read ? "8px 2px" : 0,
+              background: canWrite && community.can_read ? "var(--ui-bg-glass)" : "transparent",
+              backdropFilter: canWrite && community.can_read ? "blur(14px)" : "none",
+              borderBottom: canWrite && community.can_read ? "1px solid var(--ui-border)" : "none",
+            }}
+          >
+            <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+              {canWrite && (
+                <DetailControlButton
+                  label={t("writeToCommunity")}
+                  onClick={onWriteCommunity}
+                  tone="primary"
+                  flex={showMembershipAction ? "0 1 auto" : "1 1 100%"}
+                  minWidth={showMembershipAction ? "146px" : undefined}
+                />
+              )}
+              {showMembershipAction && (
+                <DetailControlButton
+                  label={membershipActionText}
+                  onClick={() => {
+                    if (canLeave) {
+                      onLeaveCommunity(community.id)
+                      return
+                    }
+
+                    if (community.membership_status === "none") {
+                      onJoinCommunity(community.id)
+                    }
+                  }}
+                  disabled={pendingMembershipAction}
+                  flex={canWrite ? "0 1 auto" : "1 1 100%"}
+                  minWidth={canWrite ? "112px" : undefined}
+                />
+              )}
             </div>
-          )}
-        </div>
+          </div>
+        )}
 
         {community.can_read && (
           <div
@@ -650,21 +794,90 @@ export default function CommunityDetailScreen({
         {showRequests && community.can_manage_requests && (
           <div
             style={{
-              marginTop: "16px",
-              padding: "16px",
-              borderRadius: "22px",
-              border: "1px solid var(--ui-border)",
-              background: "var(--ui-panel)",
+              position: "fixed",
+              inset: 0,
+              zIndex: 230,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: "24px 18px",
+              background: "rgba(0, 0, 0, 0.56)",
+              backdropFilter: "blur(10px)",
             }}
           >
-            <div style={{ marginBottom: "8px", fontSize: "15px", fontWeight: 800, letterSpacing: "-0.03em" }}>
-              {t("communityModeration")}
-            </div>
-            <div style={{ marginBottom: "16px", fontSize: "13px", lineHeight: 1.6, color: "var(--ui-muted-2)" }}>
-              {community.can_manage_roles ? t("communityModerationHintOwner") : t("communityModerationHintModerator")}
-            </div>
+            <div
+              style={{
+                width: "min(100%, 460px)",
+                maxHeight: "calc(100dvh - 48px)",
+                overflowY: "auto",
+                borderRadius: "28px",
+                border: "1px solid var(--ui-border)",
+                background: "var(--ui-panel-strong)",
+                boxShadow: "0 28px 80px -44px rgba(0, 0, 0, 0.62)",
+                padding: "20px",
+              }}
+            >
+              <div style={{ display: "grid", gap: "16px" }}>
+                <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "12px" }}>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ marginBottom: "8px", fontSize: "17px", fontWeight: 800, letterSpacing: "-0.03em" }}>
+                      {t("communityModeration")}
+                    </div>
+                    <div style={{ fontSize: "13px", lineHeight: 1.6, color: "var(--ui-muted-2)" }}>
+                      {community.can_manage_roles ? t("communityModerationHintOwner") : t("communityModerationHintModerator")}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={onToggleRequests}
+                    style={{
+                      minHeight: "36px",
+                      minWidth: "36px",
+                      padding: "0 12px",
+                      borderRadius: "999px",
+                      border: "1px solid var(--ui-border-strongest)",
+                      background: "transparent",
+                      color: "var(--ui-text)",
+                      fontFamily: "var(--font-sans)",
+                      cursor: "pointer",
+                      flexShrink: 0,
+                    }}
+                  >
+                    ×
+                  </button>
+                </div>
 
-            <div style={{ display: "grid", gap: "14px" }}>
+                {canEditCommunity && (
+                  <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onToggleRequests()
+                        setShowEditCommunity(true)
+                      }}
+                      style={{
+                        minHeight: "40px",
+                        padding: "9px 12px",
+                        borderRadius: "999px",
+                        border: "1px solid var(--ui-border-strongest)",
+                        background: "transparent",
+                        color: "var(--ui-text)",
+                        fontFamily: "var(--font-sans)",
+                        cursor: "pointer",
+                      }}
+                    >
+                      <AdaptiveCommunityLabel
+                        label={t("communityEditCommunity")}
+                        maxFontSize={12}
+                        minFontSize={10}
+                        targetLength={18}
+                        style={{ fontWeight: 700, color: "inherit" }}
+                      />
+                    </button>
+                  </div>
+                )}
+
+                <div style={{ display: "grid", gap: "14px" }}>
               <div
                 style={{
                   padding: "14px",
@@ -953,6 +1166,136 @@ export default function CommunityDetailScreen({
                   </div>
                 )}
               </div>
+
+              {canModeratePosts && (
+                <div
+                  style={{
+                    padding: "14px",
+                    borderRadius: "18px",
+                    border: "1px solid var(--ui-border)",
+                    background: "var(--ui-surface)",
+                  }}
+                >
+                  <div style={{ marginBottom: "12px", fontSize: "14px", fontWeight: 800, letterSpacing: "-0.02em" }}>
+                    {t("communityModerationPosts")}
+                  </div>
+                  {postsErrorMessage ? (
+                    <div style={{ color: "var(--ui-muted-2)", fontSize: "14px", lineHeight: 1.6 }}>
+                      {postsErrorMessage || t("communityPostsLoadFailed")}
+                    </div>
+                  ) : isPostsLoading ? (
+                    <div style={{ color: "var(--ui-muted-2)", fontSize: "14px" }}>{t("loading")}</div>
+                  ) : moderationPosts.length === 0 ? (
+                    <div style={{ color: "var(--ui-muted-2)", fontSize: "14px", lineHeight: 1.6 }}>
+                      {t("communityNoPostsToModerate")}
+                    </div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+                      {moderationPosts.map((post) => (
+                        <div
+                          key={post.id}
+                          style={{
+                            display: "flex",
+                            alignItems: "flex-start",
+                            justifyContent: "space-between",
+                            gap: "12px",
+                            padding: "12px 0",
+                            borderBottom: "1px solid var(--ui-border)",
+                          }}
+                        >
+                          <div style={{ minWidth: 0, display: "grid", gap: "4px", flex: 1 }}>
+                            <div style={{ fontSize: "14px", fontWeight: 700, color: "var(--ui-text)" }}>
+                              {post.display_name}
+                            </div>
+                            <div
+                              style={{
+                                fontSize: "12px",
+                                color: "var(--ui-muted)",
+                                fontFamily: "var(--font-sans)",
+                                letterSpacing: "-0.01em",
+                              }}
+                            >
+                              @{post.username}
+                            </div>
+                            <div
+                              style={{
+                                fontSize: "13px",
+                                lineHeight: 1.55,
+                                color: "var(--ui-muted-2)",
+                                letterSpacing: "-0.01em",
+                                overflow: "hidden",
+                                display: "-webkit-box",
+                                WebkitLineClamp: 2,
+                                WebkitBoxOrient: "vertical",
+                              }}
+                            >
+                              {post.content.trim() || t("communityModerationMediaOnlyPost")}
+                            </div>
+                          </div>
+                          {onDelete && (
+                            <button
+                              type="button"
+                              onClick={() => onDelete(post.id)}
+                              style={{
+                                minHeight: "40px",
+                                padding: "9px 12px",
+                                borderRadius: "999px",
+                                border: "1px solid rgba(255, 112, 122, 0.28)",
+                                background: "transparent",
+                                color: "#ff9ba3",
+                                fontFamily: "var(--font-sans)",
+                                cursor: "pointer",
+                                flexShrink: 0,
+                              }}
+                            >
+                              <AdaptiveCommunityLabel
+                                label={t("deletePostAction")}
+                                maxFontSize={12}
+                                minFontSize={10}
+                                targetLength={14}
+                                style={{ fontWeight: 700, color: "inherit" }}
+                              />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+                </div>
+
+                {canEditCommunity && (
+                  <div style={{ paddingTop: "8px" }}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void handleDeleteCommunity()
+                      }}
+                      disabled={deletingCommunity}
+                      style={{
+                        minHeight: "40px",
+                        padding: "9px 12px",
+                        borderRadius: "999px",
+                        border: "1px solid rgba(255, 112, 122, 0.28)",
+                        background: "transparent",
+                        color: "#ff9ba3",
+                        fontFamily: "var(--font-sans)",
+                        cursor: deletingCommunity ? "default" : "pointer",
+                        opacity: deletingCommunity ? 0.7 : 1,
+                      }}
+                    >
+                      <AdaptiveCommunityLabel
+                        label={deletingCommunity ? t("deletingCommunity") : t("communityDeleteCommunity")}
+                        maxFontSize={12}
+                        minFontSize={9.5}
+                        targetLength={18}
+                        style={{ fontWeight: 700, color: "inherit" }}
+                      />
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
@@ -1057,6 +1400,7 @@ export default function CommunityDetailScreen({
           </div>
         )}
       </div>
+      </div>
 
       {pendingBannerCrop && (
         <ImageCropModal
@@ -1078,6 +1422,153 @@ export default function CommunityDetailScreen({
             void handleBannerCropApply(file)
           }}
         />
+      )}
+
+      {showEditCommunity && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 220,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: "24px 18px",
+            background: "rgba(0, 0, 0, 0.56)",
+            backdropFilter: "blur(10px)",
+          }}
+        >
+          <div
+            style={{
+              width: "min(100%, 420px)",
+              maxHeight: "calc(100dvh - 48px)",
+              overflowY: "auto",
+              borderRadius: "28px",
+              border: "1px solid var(--ui-border)",
+              background: "var(--ui-panel-strong)",
+              boxShadow: "0 28px 80px -44px rgba(0, 0, 0, 0.62)",
+              padding: "20px",
+            }}
+          >
+            <div style={{ display: "grid", gap: "14px" }}>
+              <div>
+                <div style={{ fontSize: "17px", fontWeight: 800, letterSpacing: "-0.03em", color: "var(--ui-text)" }}>
+                  {t("communityEditCommunityTitle")}
+                </div>
+                <div style={{ marginTop: "8px", fontSize: "13px", lineHeight: 1.6, color: "var(--ui-muted-2)" }}>
+                  {t("communityModerationHintOwner")}
+                </div>
+              </div>
+
+              <input
+                value={editName}
+                onChange={(event) => setEditName(event.target.value)}
+                placeholder={t("communityNamePlaceholder")}
+                style={{
+                  width: "100%",
+                  padding: "13px 14px",
+                  borderRadius: "16px",
+                  border: "1px solid var(--ui-border)",
+                  background: "var(--ui-surface)",
+                  color: "var(--ui-text)",
+                  fontFamily: "var(--font-sans)",
+                  fontSize: "14px",
+                }}
+              />
+
+              <textarea
+                value={editDescription}
+                onChange={(event) => setEditDescription(event.target.value)}
+                placeholder={t("communityDescriptionPlaceholder")}
+                rows={4}
+                style={{
+                  width: "100%",
+                  padding: "13px 14px",
+                  borderRadius: "16px",
+                  border: "1px solid var(--ui-border)",
+                  background: "var(--ui-surface)",
+                  color: "var(--ui-text)",
+                  fontFamily: "var(--font-sans)",
+                  fontSize: "14px",
+                  resize: "vertical",
+                }}
+              />
+
+              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                {(["public", "restricted", "private"] as const).map((option) => (
+                  <button
+                    key={option}
+                    type="button"
+                    onClick={() => setEditVisibility(option)}
+                    style={{
+                      padding: "10px 12px",
+                      borderRadius: "999px",
+                      border: "1px solid var(--ui-border-strongest)",
+                      background: editVisibility === option ? "var(--ui-surface-3)" : "transparent",
+                      color: editVisibility === option ? "var(--ui-text)" : "var(--ui-muted)",
+                      fontFamily: "var(--font-sans)",
+                      fontSize: "12px",
+                      fontWeight: 700,
+                      cursor: "pointer",
+                    }}
+                  >
+                    {visibilityLabel(option, t)}
+                  </button>
+                ))}
+              </div>
+
+              <div style={{ fontSize: "13px", lineHeight: 1.6, color: "var(--ui-muted-25)" }}>
+                {visibilityDescription(editVisibility, t)}
+              </div>
+
+              <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  onClick={handleEditCommunityClose}
+                  style={{
+                    flex: 1,
+                    minWidth: "120px",
+                    padding: "11px 14px",
+                    borderRadius: "999px",
+                    border: "1px solid var(--ui-border-strongest)",
+                    background: "transparent",
+                    color: "var(--ui-text)",
+                    fontFamily: "var(--font-sans)",
+                    fontSize: "12px",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  {t("cancel")}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void handleEditCommunitySave()
+                  }}
+                  disabled={savingCommunityDetails || editName.trim().length < 3}
+                  style={{
+                    flex: 1.2,
+                    minWidth: "160px",
+                    padding: "11px 14px",
+                    borderRadius: "999px",
+                    border: "none",
+                    background: "var(--ui-primary)",
+                    color: "#fff",
+                    fontFamily: "var(--font-sans)",
+                    fontSize: "12px",
+                    fontWeight: 800,
+                    cursor: savingCommunityDetails || editName.trim().length < 3 ? "default" : "pointer",
+                    opacity: savingCommunityDetails || editName.trim().length < 3 ? 0.65 : 1,
+                    boxShadow: "0 18px 34px -24px var(--ui-primary-shadow)",
+                  }}
+                >
+                  {savingCommunityDetails ? t("loading") : t("save")}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </>
   )

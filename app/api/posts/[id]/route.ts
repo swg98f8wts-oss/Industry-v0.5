@@ -171,7 +171,11 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
       return NextResponse.json({ error: 'Post not found' }, { status: 404 })
     }
 
-    if (rows[0].user_id !== session.userId) {
+    const accessContext = await withDbRetry((db) => loadPostAccessContext(db, session.userId, postId))
+    const isAuthor = rows[0].user_id === session.userId
+    const canModerateCommunityPost = Boolean(accessContext?.isCommunityPost && accessContext?.canManagePosts)
+
+    if (!isAuthor && !canModerateCommunityPost) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
     }
 

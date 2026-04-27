@@ -11,6 +11,31 @@ import {
 export type StorageProvider = 'vercel-blob' | 's3-compatible'
 export type StorageScope = 'posts' | 'avatars' | 'banners'
 
+function hasS3CompatibleEnvConfig() {
+  return Boolean(
+    readFirstEnv(['STORAGE_BUCKET', 'S3_BUCKET_NAME'])
+    && readFirstEnv(['STORAGE_ENDPOINT', 'S3_ENDPOINT'])
+    && readFirstEnv(['STORAGE_ACCESS_KEY_ID', 'AWS_ACCESS_KEY_ID'])
+    && readFirstEnv(['STORAGE_SECRET_ACCESS_KEY', 'AWS_SECRET_ACCESS_KEY']),
+  )
+}
+
+function resolveStorageProvider() {
+  if (readEnv('STORAGE_PROVIDER')) {
+    return resolveProvider(
+      'STORAGE_PROVIDER',
+      ['vercel-blob', 's3-compatible'] as const,
+      'vercel-blob',
+    )
+  }
+
+  if (hasS3CompatibleEnvConfig()) {
+    return 's3-compatible' as const
+  }
+
+  return 'vercel-blob' as const
+}
+
 type UploadPublicFileInput = {
   pathname: string
   file: File
@@ -465,11 +490,7 @@ export function getStorageAdapter() {
     return storageAdapter
   }
 
-  const provider = resolveProvider(
-    'STORAGE_PROVIDER',
-    ['vercel-blob', 's3-compatible'] as const,
-    'vercel-blob',
-  )
+  const provider = resolveStorageProvider()
 
   switch (provider) {
     case 'vercel-blob':

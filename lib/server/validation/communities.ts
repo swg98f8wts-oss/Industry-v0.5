@@ -27,6 +27,9 @@ export const createCommunityPayloadSchema = z.object({
 }).strip()
 
 export const updateCommunityPayloadSchema = z.object({
+  name: communityNameSchema.optional(),
+  description: communityDescriptionSchema.optional(),
+  visibility: communityVisibilitySchema.optional(),
   bannerUrl: optionalNullableUrlSchema("Banner URL"),
 }).strip().refine(
   (value) => Object.keys(value).length > 0,

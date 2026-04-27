@@ -8,8 +8,6 @@ import { ProfileBanner } from "@/components/app/screens/profile-screen"
 import { AdaptiveCommunityLabel } from "@/components/app/screens/community-ui-primitives"
 import type { CommunitySummary } from "@/lib/types"
 
-const COMMUNITY_PRIMARY_CTA_WIDTH = "148px"
-
 function visibilityLabel(
   visibility: CommunitySummary["visibility"],
   t: (key: string, params?: Record<string, string | number>) => string,
@@ -23,21 +21,6 @@ function visibilityLabel(
   }
 
   return t("communityPublic")
-}
-
-function roleLabel(
-  role: CommunitySummary["membership_role"],
-  t: (key: string, params?: Record<string, string | number>) => string,
-) {
-  if (role === "owner") {
-    return t("communityOwner")
-  }
-
-  if (role === "moderator") {
-    return t("communityModerator")
-  }
-
-  return null
 }
 
 function visibilityDescription(
@@ -55,196 +38,86 @@ function visibilityDescription(
   return t("communityVisibilityPublicHint")
 }
 
-type CommunityCardAction = {
-  label: string
-  onClick: () => void
-  tone: "primary" | "secondary"
-  disabled?: boolean
-}
-
-function ActionButton({
-  label,
-  onClick,
-  tone,
-  disabled = false,
-}: CommunityCardAction) {
+function CommunityCard({
+  community,
+  onOpen,
+  t,
+}: {
+  community: CommunitySummary
+  onOpen: (communityId: string) => void
+  t: (key: string, params?: Record<string, string | number>) => string
+}) {
   return (
     <button
       type="button"
-      onClick={onClick}
-      disabled={disabled}
+      onClick={() => onOpen(community.id)}
       style={{
-        width: tone === "primary" ? COMMUNITY_PRIMARY_CTA_WIDTH : "auto",
-        minWidth: tone === "primary" ? COMMUNITY_PRIMARY_CTA_WIDTH : "86px",
-        minHeight: "42px",
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
-        padding: "8px 12px",
-        borderRadius: "999px",
-        border: tone === "primary" ? "none" : "1px solid var(--ui-border-strongest)",
-        background: tone === "primary" ? "var(--ui-primary)" : "transparent",
-        color: tone === "primary" ? "#fff" : "var(--ui-text)",
-        fontFamily: "var(--font-sans)",
-        cursor: disabled ? "default" : "pointer",
-        opacity: disabled ? 0.65 : 1,
-        boxShadow: tone === "primary" ? "0 18px 32px -24px var(--ui-primary-shadow)" : "none",
-      }}
-    >
-      <AdaptiveCommunityLabel
-        label={label}
-        maxFontSize={12}
-        minFontSize={9.5}
-        targetLength={tone === "primary" ? 11 : 10}
-        style={{
-          fontWeight: tone === "primary" ? 800 : 700,
-          color: "inherit",
-        }}
-      />
-    </button>
-  )
-}
-
-function buildCommunityActions({
-  community,
-  isBusy,
-  onOpen,
-  onJoin,
-  onLeave,
-  t,
-}: {
-  community: CommunitySummary
-  isBusy: boolean
-  onOpen: (communityId: string) => void
-  onJoin: (communityId: string) => void
-  onLeave: (communityId: string) => void
-  t: (key: string, params?: Record<string, string | number>) => string
-}) {
-  const openAction: CommunityCardAction = {
-    label: t("communityOpen"),
-    onClick: () => onOpen(community.id),
-    tone: "primary",
-  }
-
-  if (community.membership_role === "owner") {
-    return { primaryAction: openAction, secondaryAction: null }
-  }
-
-  if (community.membership_status === "accepted") {
-    return {
-      primaryAction: openAction,
-      secondaryAction: {
-        label: t("leaveCommunity"),
-        onClick: () => onLeave(community.id),
-        tone: "secondary" as const,
-        disabled: isBusy,
-      },
-    }
-  }
-
-  if (community.membership_status === "pending") {
-    return {
-      primaryAction: openAction,
-      secondaryAction: {
-        label: t("cancelRequest"),
-        onClick: () => onLeave(community.id),
-        tone: "secondary" as const,
-        disabled: isBusy,
-      },
-    }
-  }
-
-  return {
-    primaryAction: {
-      label: community.visibility === "public" ? t("joinCommunity") : t("requestJoin"),
-      onClick: () => onJoin(community.id),
-      tone: "primary" as const,
-      disabled: isBusy,
-    },
-    secondaryAction: {
-      label: t("communityOpen"),
-      onClick: () => onOpen(community.id),
-      tone: "secondary" as const,
-    },
-  }
-}
-
-function CommunityCard({
-  community,
-  isBusy,
-  onOpen,
-  onJoin,
-  onLeave,
-  t,
-}: {
-  community: CommunitySummary
-  isBusy: boolean
-  onOpen: (communityId: string) => void
-  onJoin: (communityId: string) => void
-  onLeave: (communityId: string) => void
-  t: (key: string, params?: Record<string, string | number>) => string
-}) {
-  const viewerRoleLabel = roleLabel(community.membership_role, t)
-  const { primaryAction, secondaryAction } = buildCommunityActions({
-    community,
-    isBusy,
-    onOpen,
-    onJoin,
-    onLeave,
-    t,
-  })
-
-  return (
-    <div
-      style={{
-        display: "flex",
-        flexDirection: "column",
-        gap: "12px",
+        display: "grid",
+        gridTemplateColumns: "88px minmax(0, 1fr)",
+        gap: "16px",
+        alignItems: "start",
         padding: "18px",
         borderRadius: "24px",
         border: "1px solid var(--ui-border)",
-        background:
-          "radial-gradient(circle at 100% 0%, var(--ui-primary-tint) 0%, transparent 24%), var(--ui-panel)",
+        cursor: "pointer",
+        textAlign: "left",
+        background: "var(--ui-panel)",
       }}
     >
-      <div style={{ display: "flex", gap: "12px", alignItems: "flex-start" }}>
-        <div style={{ minWidth: 0, flex: 1, display: "grid", gap: "8px" }}>
-          <span
+      <div
+        aria-hidden
+        style={{
+          width: "88px",
+          minWidth: "88px",
+          borderRadius: "24px",
+          overflow: "hidden",
+          border: "1px solid var(--ui-border-strong)",
+          boxShadow: "0 16px 28px -24px var(--ui-shadow)",
+          background: "var(--ui-surface)",
+        }}
+      >
+        <ProfileBanner
+          url={community.banner_url}
+          seed={community.id}
+          height={88}
+        />
+      </div>
+
+      <div
+        style={{
+          minWidth: 0,
+          display: "grid",
+          gap: "8px",
+          alignContent: "start",
+        }}
+      >
+        <div
+          style={{
+            display: "flex",
+            gap: "12px",
+            alignItems: "flex-start",
+            justifyContent: "space-between",
+          }}
+        >
+          <div
             style={{
+              minWidth: 0,
+              flex: 1,
               fontFamily: "var(--font-sans)",
-              fontSize: "16px",
+              fontSize: "18px",
               fontWeight: 780,
-              lineHeight: 1.15,
-              letterSpacing: "-0.025em",
+              lineHeight: 1.08,
+              letterSpacing: "-0.03em",
               color: "var(--ui-text)",
+              overflow: "hidden",
+              display: "-webkit-box",
+              WebkitLineClamp: 2,
+              WebkitBoxOrient: "vertical",
             }}
           >
             {community.name}
-          </span>
-
-          <div
-            style={{
-              fontFamily: "var(--font-sans)",
-              fontSize: "14px",
-              fontWeight: 500,
-              lineHeight: 1.5,
-              letterSpacing: "-0.01em",
-              color: "var(--ui-muted-25)",
-            }}
-          >
-            {community.description || t("communityNoDescription")}
           </div>
-        </div>
 
-        <div
-          style={{
-            marginLeft: "auto",
-            display: "grid",
-            gap: "6px",
-            justifyItems: "end",
-            flexShrink: 0,
-          }}
-        >
           <span
             style={{
               display: "inline-flex",
@@ -256,6 +129,7 @@ function CommunityCard({
               color: "var(--ui-muted)",
               fontFamily: "var(--font-sans)",
               textTransform: "uppercase",
+              flexShrink: 0,
             }}
           >
             <AdaptiveCommunityLabel
@@ -266,53 +140,44 @@ function CommunityCard({
               style={{ fontWeight: 750, color: "inherit", letterSpacing: "0.08em" }}
             />
           </span>
-          {viewerRoleLabel && (
-            <span
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                minHeight: "24px",
-                padding: "0 9px",
-                borderRadius: "999px",
-                background: "var(--ui-surface-2)",
-                color: "var(--ui-text)",
-                fontFamily: "var(--font-sans)",
-              }}
-            >
-              <AdaptiveCommunityLabel
-                label={viewerRoleLabel}
-                maxFontSize={10}
-                minFontSize={8.75}
-                targetLength={10}
-                style={{ fontWeight: 700, color: "inherit" }}
-              />
-            </span>
-          )}
+        </div>
+
+        <div
+          style={{
+            minWidth: 0,
+            fontFamily: "var(--font-sans)",
+            fontSize: "14px",
+            fontWeight: 500,
+            lineHeight: 1.46,
+            letterSpacing: "-0.01em",
+            color: "var(--ui-muted-25)",
+            overflow: "hidden",
+            display: "-webkit-box",
+            WebkitLineClamp: 2,
+            WebkitBoxOrient: "vertical",
+          }}
+        >
+          {community.description || t("communityNoDescription")}
+        </div>
+
+        <div
+          style={{
+            display: "flex",
+            gap: "10px",
+            flexWrap: "wrap",
+            color: "var(--ui-muted-25)",
+            fontFamily: "var(--font-sans)",
+            fontSize: "13px",
+            fontWeight: 500,
+            lineHeight: 1.45,
+            letterSpacing: "-0.01em",
+          }}
+        >
+          <span>{t("communityMembersCount", { count: community.members_count })}</span>
+          <span>{t("communityPostsCount", { count: community.posts_count })}</span>
         </div>
       </div>
-
-      <div
-        style={{
-          display: "flex",
-          gap: "10px",
-          flexWrap: "wrap",
-          color: "var(--ui-muted-25)",
-          fontFamily: "var(--font-sans)",
-          fontSize: "13px",
-          fontWeight: 500,
-          lineHeight: 1.45,
-          letterSpacing: "-0.01em",
-        }}
-      >
-        <span>{t("communityMembersCount", { count: community.members_count })}</span>
-        <span>{t("communityPostsCount", { count: community.posts_count })}</span>
-      </div>
-
-      <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
-        <ActionButton {...primaryAction} />
-        {secondaryAction && <ActionButton {...secondaryAction} />}
-      </div>
-    </div>
+    </button>
   )
 }
 
@@ -323,13 +188,13 @@ export default function CommunitiesSearchPanel({
   discoverCommunities,
   searchResults,
   creatingCommunity,
-  pendingMembershipActions,
+  pendingMembershipActions: _pendingMembershipActions,
   errorMessage,
   onRetry,
   onCreateCommunity,
   onOpenCommunity,
-  onJoinCommunity,
-  onLeaveCommunity,
+  onJoinCommunity: _onJoinCommunity,
+  onLeaveCommunity: _onLeaveCommunity,
   t,
 }: {
   searchQuery: string
@@ -362,11 +227,6 @@ export default function CommunitiesSearchPanel({
   const bannerInputRef = useRef<HTMLInputElement>(null)
 
   const trimmedSearchQuery = searchQuery.trim()
-  const accessPills = [
-    t("communityAccessPublicPill"),
-    t("communityAccessRestrictedPill"),
-    t("communityAccessPrivatePill"),
-  ]
 
   const sections = useMemo(() => {
     if (trimmedSearchQuery) {
@@ -374,12 +234,12 @@ export default function CommunitiesSearchPanel({
     }
 
     return [
+      { key: "mine", title: t("myCommunities"), communities: myCommunities },
       {
         key: "discover",
         title: t("discoverCommunities"),
         communities: discoverCommunities.filter((community) => community.membership_status !== "accepted"),
       },
-      { key: "mine", title: t("myCommunities"), communities: myCommunities },
     ]
   }, [discoverCommunities, myCommunities, searchResults, t, trimmedSearchQuery])
 
@@ -485,99 +345,17 @@ export default function CommunitiesSearchPanel({
       {!trimmedSearchQuery && (
         <div
           style={{
-            position: "relative",
-            overflow: "visible",
-            isolation: "isolate",
+            overflow: "hidden",
+            maxWidth: "100%",
+            touchAction: "pan-y",
             padding: "10px 0 22px",
             borderBottom: "1px solid var(--ui-border)",
             display: "grid",
-            gap: "18px",
+            gap: "14px",
           }}
         >
           <div
-            aria-hidden
             style={{
-              position: "absolute",
-              width: "284px",
-              height: "284px",
-              left: "-96px",
-              top: "-84px",
-              borderRadius: "999px",
-              background: "radial-gradient(circle, rgba(29, 155, 240, 0.22) 0%, rgba(29, 155, 240, 0.08) 34%, transparent 76%)",
-              filter: "blur(38px)",
-              opacity: 0.72,
-              animation: "communityAmbientGlow 22s ease-in-out infinite alternate",
-              pointerEvents: "none",
-            }}
-          />
-          <div
-            aria-hidden
-            style={{
-              position: "absolute",
-              width: "238px",
-              height: "238px",
-              right: "-54px",
-              top: "-52px",
-              borderRadius: "999px",
-              background: "radial-gradient(circle, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0.03) 32%, transparent 76%)",
-              filter: "blur(34px)",
-              opacity: 0.28,
-              animation: "communityAmbientSweep 30s ease-in-out infinite alternate",
-              pointerEvents: "none",
-            }}
-          />
-          <div
-            aria-hidden
-            style={{
-              position: "absolute",
-              width: "262px",
-              height: "262px",
-              left: "28%",
-              bottom: "-138px",
-              borderRadius: "999px",
-              background: "radial-gradient(circle, rgba(29, 155, 240, 0.12) 0%, rgba(255, 255, 255, 0.04) 32%, transparent 74%)",
-              filter: "blur(44px)",
-              opacity: 0.24,
-              animation: "communityAmbientMesh 26s ease-in-out infinite alternate",
-              pointerEvents: "none",
-            }}
-          />
-          <div
-            aria-hidden
-            style={{
-              position: "absolute",
-              width: "180px",
-              height: "180px",
-              right: "8%",
-              bottom: "-58px",
-              borderRadius: "999px",
-              background: "radial-gradient(circle, rgba(255, 255, 255, 0.08) 0%, rgba(255, 255, 255, 0.03) 30%, transparent 70%)",
-              filter: "blur(26px)",
-              opacity: 0.18,
-              animation: "communityAmbientGlow 20s ease-in-out infinite alternate-reverse",
-              mixBlendMode: "screen",
-              pointerEvents: "none",
-            }}
-          />
-          <div
-            aria-hidden
-            style={{
-              position: "absolute",
-              left: "10%",
-              right: "16%",
-              top: "68px",
-              height: "1px",
-              background: "linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.12) 30%, rgba(29, 155, 240, 0.14) 58%, transparent 100%)",
-              opacity: 0.28,
-              filter: "blur(1px)",
-              pointerEvents: "none",
-            }}
-          />
-
-          <div
-            style={{
-              position: "relative",
-              zIndex: 1,
               display: "flex",
               alignItems: "center",
               justifyContent: "space-between",
@@ -608,7 +386,7 @@ export default function CommunitiesSearchPanel({
             </span>
           </div>
 
-          <div style={{ position: "relative", zIndex: 1, display: "grid", gap: "14px" }}>
+          <div style={{ display: "grid", gap: "14px" }}>
             <div
               style={{
                 fontFamily: "var(--font-sans)",
@@ -617,7 +395,6 @@ export default function CommunitiesSearchPanel({
                 lineHeight: 0.98,
                 letterSpacing: "-0.045em",
                 color: "var(--ui-text)",
-                textShadow: "0 12px 34px rgba(0, 0, 0, 0.34)",
               }}
             >
               {t("communities")}
@@ -634,7 +411,7 @@ export default function CommunitiesSearchPanel({
                 letterSpacing: "-0.01em",
               }}
             >
-              {t("communityValueProposition")} {t("communityValueReachHint")}
+              {t("communityValueProposition")}
             </div>
 
             <button
@@ -684,39 +461,6 @@ export default function CommunitiesSearchPanel({
                 style={{ fontWeight: 800, color: "inherit" }}
               />
             </button>
-          </div>
-
-          <div style={{ position: "relative", zIndex: 1, display: "grid", gap: "10px", justifyItems: "start" }}>
-            {accessPills.map((label) => (
-              <span
-                key={label}
-                style={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  minHeight: "36px",
-                  padding: "0 13px",
-                  borderRadius: "999px",
-                  border: "1px solid var(--ui-border)",
-                  background: "var(--ui-surface-1)",
-                  color: "var(--ui-text-strong)",
-                  boxShadow: "inset 0 1px 0 var(--ui-border)",
-                  backdropFilter: "blur(12px)",
-                  fontFamily: "var(--font-sans)",
-                  fontSize: "12px",
-                  fontWeight: 650,
-                  lineHeight: 1.1,
-                  letterSpacing: "-0.01em",
-                }}
-              >
-                <AdaptiveCommunityLabel
-                  label={label}
-                  maxFontSize={12}
-                  minFontSize={10}
-                  targetLength={18}
-                  style={{ fontWeight: 650, color: "inherit" }}
-                />
-              </span>
-            ))}
           </div>
         </div>
       )}
@@ -1084,10 +828,7 @@ export default function CommunitiesSearchPanel({
                 <CommunityCard
                   key={community.id}
                   community={community}
-                  isBusy={Boolean(pendingMembershipActions[community.id])}
                   onOpen={onOpenCommunity}
-                  onJoin={onJoinCommunity}
-                  onLeave={onLeaveCommunity}
                   t={t}
                 />
               ))}
