@@ -25,6 +25,7 @@ export type PostLabels = {
   postActions: string
   deletePostAction: string
   sharePost: string
+  factCheckPost: string
   hidePostAction: string
   reportPost: string
   vote: string
@@ -177,6 +178,7 @@ export default function PostCard({
   onOpenProfile,
   onDelete,
   onShare,
+  onFactCheck,
   onHide,
   onReport,
   onVotePoll,
@@ -195,6 +197,7 @@ export default function PostCard({
   onOpenProfile: (userId: string, username?: string, sourcePostId?: string) => void
   onDelete?: (id: string) => void
   onShare: (post: Post) => void
+  onFactCheck?: (post: Post) => void
   onHide?: (postId: string) => void
   onReport?: (postId: string) => void
   onVotePoll?: (postId: string, optionId: string) => void
@@ -211,6 +214,7 @@ export default function PostCard({
   const displayContent = parsedContent.content
   const canDelete = !!onDelete && !!currentUserId && currentUserId === post.user_id
   const canRepost = post.community === null
+  const hasActionsMenu = Boolean(canDelete || onHide || onReport || onFactCheck)
   const shouldTruncate = Boolean(truncateContent && displayContent.length > MAX_PREVIEW_CHARS)
   const contentPreview = shouldTruncate ? displayContent.slice(0, MAX_PREVIEW_CHARS).trimEnd() : displayContent
   const trackingEnabled = Boolean(currentUserId)
@@ -261,7 +265,7 @@ export default function PostCard({
           />
         </div>
         <div style={{ flex: 1, minWidth: 0, paddingBottom: "14px" }}>
-          <div style={{ position: "relative", paddingRight: (canDelete || onHide || onReport) ? "38px" : 0, marginBottom: "4px" }}>
+          <div style={{ position: "relative", paddingRight: hasActionsMenu ? "38px" : 0, marginBottom: "4px" }}>
             <div style={{ display: "flex", alignItems: "flex-start", gap: "8px" }}>
               <div style={{ display: "flex", alignItems: "baseline", gap: "6px", flexWrap: "wrap", minWidth: 0, flex: 1 }}>
                 <span
@@ -295,7 +299,7 @@ export default function PostCard({
                 {timeAgo(post.created_at, labels)}
               </span>
             </div>
-            {(canDelete || onHide || onReport) && (
+            {hasActionsMenu && (
               <div style={{ position: "absolute", top: "-4px", right: 0 }}>
                 <button
                   onClick={(e) => {
@@ -321,6 +325,7 @@ export default function PostCard({
                     canDelete={canDelete}
                     onDelete={canDelete ? () => onDelete?.(post.id) : undefined}
                     onShare={() => onShare(post)}
+                    onFactCheck={onFactCheck ? () => onFactCheck(post) : undefined}
                     onHide={!canDelete ? () => onHide?.(post.id) : undefined}
                     onReport={!canDelete ? () => onReport?.(post.id) : undefined}
                     onClose={() => setShowActionsMenu(false)}

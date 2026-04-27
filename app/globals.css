@@ -176,6 +176,12 @@
   }
 }
 
+@keyframes industrySpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 @keyframes communityAmbientGlow {
   0% {
     transform: translate3d(-10%, -8%, 0) scale(0.94);

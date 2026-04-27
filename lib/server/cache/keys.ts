@@ -26,7 +26,13 @@ export const cacheKeys = {
     return `search:tags:${query.toLowerCase()}`
   },
   searchTrending() {
-    return 'search:trending:v1'
+    return 'search:trending:v2'
+  },
+  aiShareInsight(inputHash: string) {
+    return `ai:share_insight:${inputHash}`
+  },
+  aiFactCheck(inputHash: string) {
+    return `ai:fact_check:${inputHash}`
   },
   userProfilePublicById(userId: string) {
     return `user:profile:public:id:${userId}`
@@ -63,6 +69,12 @@ export const cachePrefixes = {
   },
   searchTrending() {
     return 'search:trending:'
+  },
+  aiShareInsight() {
+    return 'ai:share_insight:'
+  },
+  aiFactCheck() {
+    return 'ai:fact_check:'
   },
   userProfilePublicById(userId: string) {
     return `user:profile:public:id:${userId}`

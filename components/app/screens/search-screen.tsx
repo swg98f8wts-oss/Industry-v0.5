@@ -10,9 +10,13 @@ import PostStream from "@/components/app/post-stream"
 import type { SearchFilter } from "@/components/app/types"
 import type { Post, SearchTag, User } from "@/lib/types"
 
-type TrendingItem = {
+type TrendingTagItem = {
   tag: string
   count: string
+}
+
+type TrendingAccountItem = User & {
+  trend_meta?: string
 }
 
 export default function SearchScreen({
@@ -26,7 +30,9 @@ export default function SearchScreen({
   searchTags,
   searchPosts,
   tagPosts,
-  trending,
+  trendingTags,
+  trendingAccounts,
+  trendingPosts,
   currentUser,
   currentUserId,
   pendingPollVotes,
@@ -45,6 +51,7 @@ export default function SearchScreen({
   onOpenComments,
   onDelete,
   onShare,
+  onFactCheck,
   onHide,
   onReport,
   onVotePoll,
@@ -61,7 +68,9 @@ export default function SearchScreen({
   searchTags: SearchTag[]
   searchPosts: Post[]
   tagPosts: Post[]
-  trending: TrendingItem[]
+  trendingTags: TrendingTagItem[]
+  trendingAccounts: TrendingAccountItem[]
+  trendingPosts: Post[]
   currentUser: User | null
   currentUserId?: string | null
   pendingPollVotes: Record<string, boolean>
@@ -80,6 +89,7 @@ export default function SearchScreen({
   onOpenComments: (post: Post) => void
   onDelete: (postId: string) => void
   onShare: (post: Post) => void
+  onFactCheck: (post: Post) => void
   onHide: (postId: string) => void
   onReport: (postId: string) => void
   onVotePoll: (postId: string, optionId: string) => void
@@ -89,9 +99,14 @@ export default function SearchScreen({
   const hasPendingSearchQuery =
     searchQuery.trim().length > 0 &&
     searchQuery.trim() !== debouncedSearchQuery.trim()
+  const hasEmptySearchQuery = searchQuery.trim().length === 0
+  const showTrendingContent = hasEmptySearchQuery && !(searchFilter === "tags" && activeTag)
   const searchStatusLabel = isSearching || hasPendingSearchQuery
     ? t("searching")
     : t("noResultsFor", { query: searchQuery })
+  const visibleAccounts: TrendingAccountItem[] = showTrendingContent ? trendingAccounts : searchAccounts
+  const visibleTags = showTrendingContent ? trendingTags : searchTags
+  const visiblePosts = showTrendingContent ? trendingPosts : searchPosts
 
   return (
     <>
@@ -202,92 +217,83 @@ export default function SearchScreen({
         </div>
         {searchFilter === "communities" ? (
           communitiesContent
-        ) : searchQuery.trim().length === 0 ? (
-          <div>
-            <div style={{ fontSize: "18px", fontWeight: 800, letterSpacing: "-0.5px", marginBottom: "12px" }}>{t("trending")}</div>
-            {trending.map((trend) => (
-              <div
-                key={trend.tag}
-                onClick={() => onOpenTag(trend.tag)}
-                style={{
-                  display: "flex",
-                  justifyContent: "space-between",
-                  alignItems: "center",
-                  padding: "12px 0",
-                  borderBottom: "1px solid var(--ui-border)",
-                  cursor: "pointer",
-                }}
-              >
-                <span style={{ fontSize: "15px", fontWeight: 700 }}>{trend.tag}</span>
-                <span style={{ fontSize: "12px", fontFamily: "var(--font-mono)", color: "var(--ui-muted)" }}>{trend.count}</span>
-              </div>
-            ))}
-          </div>
         ) : searchFilter === "accounts" ? (
-          searchAccounts.length === 0 ? (
+          visibleAccounts.length === 0 ? (
             <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
-              {searchStatusLabel}
+              {showTrendingContent ? t("nothingTrendingYet") : searchStatusLabel}
             </div>
           ) : (
-            <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-              {searchAccounts.map((user) => (
-                <div
-                  key={user.id}
-                  onClick={() => onOpenProfile(user.id, user.username)}
-                  style={{
-                    width: "100%",
-                    display: "flex",
-                    alignItems: "center",
-                    justifyContent: "space-between",
-                    gap: "12px",
-                    padding: "14px 0",
-                    border: "none",
-                    borderBottom: "1px solid var(--ui-border)",
-                    background: "transparent",
-                    cursor: "pointer",
-                    textAlign: "left",
-                  }}
-                >
-                  <div style={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
-                    <UserAvatar
-                      src={user.avatar_url}
-                      initials={user.avatar_initials}
-                      color={user.avatar_color}
-                      size={42}
-                      alt={user.display_name}
-                    />
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: "15px", fontWeight: 700 }}>{user.display_name}</div>
-                      <div style={{ fontSize: "12px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)" }}>
-                        @{user.username}
+            <div>
+              {showTrendingContent && (
+                <div style={{ fontSize: "18px", fontWeight: 800, letterSpacing: "-0.5px", marginBottom: "12px" }}>
+                  {t("trending")}
+                </div>
+              )}
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                {visibleAccounts.map((user) => (
+                  <div
+                    key={user.id}
+                    onClick={() => onOpenProfile(user.id, user.username)}
+                    style={{
+                      width: "100%",
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                      gap: "12px",
+                      padding: "14px 0",
+                      border: "none",
+                      borderBottom: "1px solid var(--ui-border)",
+                      background: "transparent",
+                      cursor: "pointer",
+                      textAlign: "left",
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", gap: "12px", minWidth: 0 }}>
+                      <UserAvatar
+                        src={user.avatar_url}
+                        initials={user.avatar_initials}
+                        color={user.avatar_color}
+                        size={42}
+                        alt={user.display_name}
+                      />
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontSize: "15px", fontWeight: 700 }}>{user.display_name}</div>
+                        <div style={{ fontSize: "12px", color: "var(--ui-muted)", fontFamily: "var(--font-mono)" }}>
+                          @{user.username}
+                        </div>
+                        {showTrendingContent && user.trend_meta && (
+                          <div style={{ fontSize: "11px", color: "var(--ui-muted-2)", marginTop: "4px" }}>
+                            {user.trend_meta}
+                          </div>
+                        )}
                       </div>
                     </div>
+                    {currentUser?.id !== user.id && (
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation()
+                          onSearchFollow(user.id)
+                        }}
+                        style={{
+                          padding: "8px 14px",
+                          borderRadius: "999px",
+                          border: user.follow_status === "accepted" || user.follow_status === "pending" ? "1px solid var(--ui-border-strongest)" : "none",
+                          background: user.follow_status === "accepted" || user.follow_status === "pending" ? "transparent" : "var(--ui-primary)",
+                          color: "var(--ui-text)",
+                          fontFamily: "var(--font-sans)",
+                          fontSize: "12px",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {user.follow_status === "pending" ? t("requested") : user.is_following ? t("following") : t("follow")}
+                      </button>
+                    )}
                   </div>
-                  {currentUser?.id !== user.id && (
-                    <button
-                      type="button"
-                      onClick={(event) => {
-                        event.stopPropagation()
-                        onSearchFollow(user.id)
-                      }}
-                      style={{
-                        padding: "8px 14px",
-                        borderRadius: "999px",
-                        border: user.follow_status === "accepted" || user.follow_status === "pending" ? "1px solid var(--ui-border-strongest)" : "none",
-                        background: user.follow_status === "accepted" || user.follow_status === "pending" ? "transparent" : "var(--ui-primary)",
-                        color: "var(--ui-text)",
-                        fontFamily: "var(--font-sans)",
-                        fontSize: "12px",
-                        fontWeight: 700,
-                        cursor: "pointer",
-                        whiteSpace: "nowrap",
-                      }}
-                    >
-                      {user.follow_status === "pending" ? t("requested") : user.is_following ? t("following") : t("follow")}
-                    </button>
-                  )}
-                </div>
-              ))}
+                ))}
+              </div>
             </div>
           )
         ) : searchFilter === "tags" ? (
@@ -331,18 +337,24 @@ export default function SearchScreen({
                 onOpenProfile={onOpenProfile}
                 onDelete={onDelete}
                 onShare={onShare}
+                onFactCheck={onFactCheck}
                 onHide={onHide}
                 onReport={onReport}
                 onVotePoll={onVotePoll}
               />
             </div>
-          ) : searchTags.length === 0 ? (
+          ) : visibleTags.length === 0 ? (
             <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
-              {searchStatusLabel}
+              {showTrendingContent ? t("nothingTrendingYet") : searchStatusLabel}
             </div>
           ) : (
             <div>
-              {searchTags.map((tag) => (
+              {showTrendingContent && (
+                <div style={{ fontSize: "18px", fontWeight: 800, letterSpacing: "-0.5px", marginBottom: "12px" }}>
+                  {t("trending")}
+                </div>
+              )}
+              {visibleTags.map((tag) => (
                 <button
                   key={tag.tag}
                   type="button"
@@ -369,28 +381,36 @@ export default function SearchScreen({
             </div>
           )
         ) : (
-          <PostStream
-            posts={searchPosts}
-            emptyState={
-              <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
-                {searchStatusLabel}
+          <div>
+            {showTrendingContent && (
+              <div style={{ fontSize: "18px", fontWeight: 800, letterSpacing: "-0.5px", marginBottom: "12px" }}>
+                {t("trending")}
               </div>
-            }
-            currentUserId={currentUserId}
-            pendingPollVotes={pendingPollVotes}
-            postLabels={postLabels}
-            onLike={onLike}
-            onRepost={onRepost}
-            onBookmark={onBookmark}
-            onQuoteRepost={onQuoteRepost}
-            onOpenComments={onOpenComments}
-            onOpenProfile={onOpenProfile}
-            onDelete={onDelete}
-            onShare={onShare}
-            onHide={onHide}
-            onReport={onReport}
-            onVotePoll={onVotePoll}
-          />
+            )}
+            <PostStream
+              posts={visiblePosts}
+              emptyState={
+                <div style={{ padding: "60px 20px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "15px" }}>
+                  {showTrendingContent ? t("nothingTrendingYet") : searchStatusLabel}
+                </div>
+              }
+              currentUserId={currentUserId}
+              pendingPollVotes={pendingPollVotes}
+              postLabels={postLabels}
+              onLike={onLike}
+              onRepost={onRepost}
+              onBookmark={onBookmark}
+              onQuoteRepost={onQuoteRepost}
+              onOpenComments={onOpenComments}
+              onOpenProfile={onOpenProfile}
+              onDelete={onDelete}
+              onShare={onShare}
+              onFactCheck={onFactCheck}
+              onHide={onHide}
+              onReport={onReport}
+              onVotePoll={onVotePoll}
+            />
+          </div>
         )}
       </div>
     </>

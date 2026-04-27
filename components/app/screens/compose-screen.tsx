@@ -1,13 +1,22 @@
 "use client"
 
+import { useCallback, useEffect, useMemo, useState } from "react"
 import { AnimatePresence, motion } from "motion/react"
+import { Loader2Icon, SparklesIcon } from "lucide-react"
 
+import {
+  SHARE_INSIGHT_API_PATH,
+  extractFirstHttpUrl,
+  type ShareInsightResponse,
+  type ShareInsightVariant,
+} from "@/lib/ai/share-insight"
 import { PostEmbedsBlock, type EmbedUiLabels } from "@/components/post-embeds"
 import UserAvatar from "@/components/user-avatar"
 import { ImageIcon, XIcon } from "@/components/icons"
 import type { FinanceEmbedProvider } from "@/lib/post-embeds"
 import type { User } from "@/lib/types"
 import type { ComposeMediaDraft } from "@/hooks/use-compose"
+import type { Locale } from "@/lib/i18n"
 
 export default function ComposeScreen({
   currentUser,
@@ -43,6 +52,7 @@ export default function ComposeScreen({
   onFileSelect,
   onPost,
   t,
+  locale,
 }: {
   currentUser: User
   draft: string
@@ -81,8 +91,19 @@ export default function ComposeScreen({
   onFileSelect: (event: React.ChangeEvent<HTMLInputElement>) => void
   onPost: () => void
   t: (key: string, params?: Record<string, string | number>) => string
+  locale: Locale
 }) {
+  const [shareInsightLoading, setShareInsightLoading] = useState(false)
+  const [shareInsightError, setShareInsightError] = useState("")
+  const [shareInsightVariants, setShareInsightVariants] = useState<ShareInsightVariant[]>([])
+  const [shareInsightSourceDraft, setShareInsightSourceDraft] = useState("")
   const canPost = (draft.trim().length > 0 || mediaFiles.length > 0 || trimmedPollOptions.length >= 2) && !overLimit && !incompletePoll && !posting
+  const shareInsightUrl = useMemo(() => extractFirstHttpUrl(draft), [draft])
+  const canRequestShareInsight =
+    !posting &&
+    !shareInsightLoading &&
+    !overLimit &&
+    (draft.trim().length >= 8 || Boolean(shareInsightUrl))
   const embedLabels: EmbedUiLabels = {
     showWidget: t("showWidget"),
     hideWidget: t("hideWidget"),
@@ -106,6 +127,70 @@ export default function ComposeScreen({
       accent: "#f59e0b",
     },
   ]
+
+  useEffect(() => {
+    if (shareInsightVariants.length === 0 || !shareInsightSourceDraft) {
+      return
+    }
+
+    if (draft !== shareInsightSourceDraft) {
+      setShareInsightVariants([])
+      setShareInsightSourceDraft("")
+    }
+  }, [draft, shareInsightSourceDraft, shareInsightVariants.length])
+
+  const handleRequestShareInsight = useCallback(async () => {
+    if (!canRequestShareInsight) {
+      return
+    }
+
+    const sourceDraft = draft
+    setShareInsightLoading(true)
+    setShareInsightError("")
+    setShareInsightVariants([])
+
+    try {
+      const response = await fetch(SHARE_INSIGHT_API_PATH, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          text: sourceDraft,
+          url: shareInsightUrl,
+          locale,
+        }),
+      })
+      const data = await response.json().catch(() => null) as ShareInsightResponse | { error?: string } | null
+
+      const errorMessage = data && "error" in data && typeof data.error === "string"
+        ? data.error
+        : t("shareInsightLoadFailed")
+
+      if (!response.ok || !data || !("variants" in data) || data.variants.length === 0) {
+        throw new Error(errorMessage)
+      }
+
+      setShareInsightSourceDraft(sourceDraft)
+      setShareInsightVariants(data.variants)
+    } catch (error) {
+      console.error("Share insight draft error:", error)
+      setShareInsightError(t("shareInsightLoadFailed"))
+    } finally {
+      setShareInsightLoading(false)
+    }
+  }, [canRequestShareInsight, draft, locale, shareInsightUrl, t])
+
+  const handleApplyShareInsightVariant = useCallback((variant: ShareInsightVariant) => {
+    onDraftChange(variant.text, variant.text.length)
+    setShareInsightVariants([])
+    setShareInsightSourceDraft("")
+    setShareInsightError("")
+
+    requestAnimationFrame(() => {
+      if (!composeTextareaRef.current) return
+      composeTextareaRef.current.focus()
+      composeTextareaRef.current.setSelectionRange(variant.text.length, variant.text.length)
+    })
+  }, [composeTextareaRef, onDraftChange])
 
   return (
     <>
@@ -189,6 +274,115 @@ export default function ComposeScreen({
                 boxSizing: "border-box",
               }}
             />
+            {(canRequestShareInsight || shareInsightLoading || shareInsightError || shareInsightVariants.length > 0) && (
+              <div style={{ marginTop: "10px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                  <button
+                    type="button"
+                    onClick={handleRequestShareInsight}
+                    disabled={!canRequestShareInsight}
+                    style={{
+                      minHeight: "34px",
+                      border: "1px solid var(--ui-border)",
+                      borderRadius: "999px",
+                      background: "var(--ui-surface)",
+                      color: canRequestShareInsight ? "var(--ui-primary)" : "var(--ui-muted)",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      gap: "8px",
+                      padding: "0 12px",
+                      fontFamily: "var(--font-sans)",
+                      fontSize: "13px",
+                      fontWeight: 800,
+                      cursor: canRequestShareInsight ? "pointer" : "not-allowed",
+                      opacity: canRequestShareInsight ? 1 : 0.7,
+                    }}
+                  >
+                    {shareInsightLoading ? (
+                      <Loader2Icon size={15} style={{ animation: "industrySpin 1s linear infinite" }} />
+                    ) : (
+                      <SparklesIcon size={15} />
+                    )}
+                    {shareInsightLoading ? t("shareInsightDrafting") : t("shareInsightMakeDraft")}
+                  </button>
+                  {shareInsightVariants.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShareInsightVariants([])
+                        setShareInsightSourceDraft("")
+                      }}
+                      style={{
+                        border: "none",
+                        background: "transparent",
+                        color: "var(--ui-muted)",
+                        fontFamily: "var(--font-sans)",
+                        fontSize: "13px",
+                        fontWeight: 700,
+                        cursor: "pointer",
+                        padding: "6px 2px",
+                      }}
+                    >
+                      {t("shareInsightDismiss")}
+                    </button>
+                  )}
+                </div>
+                {shareInsightError && (
+                  <div style={{ color: "var(--ui-danger)", fontSize: "13px", fontWeight: 700, marginTop: "8px" }}>
+                    {shareInsightError}
+                  </div>
+                )}
+                <AnimatePresence initial={false}>
+                  {shareInsightVariants.length > 0 && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -4 }}
+                      transition={{ duration: 0.18, ease: "easeOut" }}
+                      style={{
+                        display: "grid",
+                        gap: "8px",
+                        marginTop: "10px",
+                      }}
+                    >
+                      <div style={{ color: "var(--ui-muted)", fontSize: "12px", fontWeight: 800, textTransform: "uppercase" }}>
+                        {t("shareInsightSuggestions")}
+                      </div>
+                      {shareInsightVariants.map((variant) => (
+                        <button
+                          key={variant.id}
+                          type="button"
+                          onClick={() => handleApplyShareInsightVariant(variant)}
+                          style={{
+                            width: "100%",
+                            border: "1px solid var(--ui-border)",
+                            borderRadius: "12px",
+                            background: "var(--ui-panel)",
+                            color: "var(--ui-text)",
+                            cursor: "pointer",
+                            padding: "12px",
+                            textAlign: "left",
+                            fontFamily: "var(--font-sans)",
+                          }}
+                        >
+                          <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "12px", marginBottom: "6px" }}>
+                            <span style={{ color: "var(--ui-primary)", fontSize: "13px", fontWeight: 800 }}>
+                              {variant.title}
+                            </span>
+                            <span style={{ color: "var(--ui-muted)", fontSize: "12px", fontWeight: 800 }}>
+                              {t("shareInsightApply")}
+                            </span>
+                          </span>
+                          <span style={{ display: "block", fontSize: "14px", lineHeight: 1.5, whiteSpace: "pre-wrap" }}>
+                            {variant.text}
+                          </span>
+                        </button>
+                      ))}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            )}
             <AnimatePresence initial={false}>
               {draftTags.length > 0 && (
                 <motion.div

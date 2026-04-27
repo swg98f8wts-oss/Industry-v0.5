@@ -27,6 +27,7 @@ export default function HomeFeed({
   onOpenProfile,
   onDelete,
   onShare,
+  onFactCheck,
   onHide,
   onReport,
   onVotePoll,
@@ -52,6 +53,7 @@ export default function HomeFeed({
   onOpenProfile: (userId: string, username?: string, sourcePostId?: string) => void
   onDelete: (postId: string) => void
   onShare: (post: Post) => void
+  onFactCheck: (post: Post) => void
   onHide: (postId: string) => void
   onReport: (postId: string) => void
   onVotePoll: (postId: string, optionId: string) => void
@@ -168,6 +170,7 @@ export default function HomeFeed({
               onOpenProfile={onOpenProfile}
               onDelete={onDelete}
               onShare={onShare}
+              onFactCheck={onFactCheck}
               onHide={onHide}
               onReport={onReport}
               onVotePoll={onVotePoll}

@@ -1,11 +1,13 @@
 "use client"
 
 import { useEffect, useRef } from "react"
+import { ShieldCheckIcon } from "lucide-react"
 import { ShareIcon, FlagIcon, TrashIcon, HideIcon } from "./icons"
 
 export type PostActionLabels = {
   deletePostAction: string
   sharePost: string
+  factCheckPost: string
   hidePostAction: string
   reportPost: string
 }
@@ -14,6 +16,7 @@ export default function PostActionsMenu({
   canDelete,
   onDelete,
   onShare,
+  onFactCheck,
   onHide,
   onReport,
   onClose,
@@ -23,6 +26,7 @@ export default function PostActionsMenu({
   canDelete: boolean
   onDelete?: () => void
   onShare: () => void
+  onFactCheck?: () => void
   onHide?: () => void
   onReport?: () => void
   onClose: () => void
@@ -92,6 +96,22 @@ export default function PostActionsMenu({
             <ShareIcon size={16} />
             <span>{labels.sharePost}</span>
           </button>
+          {onFactCheck && (
+            <button
+              style={{
+                display: "flex", alignItems: "center", gap: "10px",
+                width: "100%", padding: "13px 16px",
+                border: "none", background: "transparent", cursor: "pointer",
+                color: "var(--ui-text)",
+                fontFamily: "var(--font-sans)", fontSize: "14px", fontWeight: 600,
+                textAlign: "left",
+              }}
+              onClick={(event) => { event.stopPropagation(); onFactCheck(); onClose() }}
+            >
+              <ShieldCheckIcon size={16} />
+              <span>{labels.factCheckPost}</span>
+            </button>
+          )}
         </>
       ) : (
         <>
@@ -109,6 +129,22 @@ export default function PostActionsMenu({
             <ShareIcon size={16} />
             <span>{labels.sharePost}</span>
           </button>
+          {onFactCheck && (
+            <button
+              style={{
+                display: "flex", alignItems: "center", gap: "10px",
+                width: "100%", padding: "13px 16px",
+                border: "none", background: "transparent", cursor: "pointer",
+                color: "var(--ui-text)",
+                fontFamily: "var(--font-sans)", fontSize: "14px", fontWeight: 600,
+                textAlign: "left",
+              }}
+              onClick={(event) => { event.stopPropagation(); onFactCheck(); onClose() }}
+            >
+              <ShieldCheckIcon size={16} />
+              <span>{labels.factCheckPost}</span>
+            </button>
+          )}
           {onHide && (
             <button
               style={{

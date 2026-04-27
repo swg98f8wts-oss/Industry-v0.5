@@ -125,6 +125,19 @@ export async function getSession(): Promise<{ userId: string } | null> {
   return null
 }
 
+export async function getSignedSession(): Promise<{ userId: string } | null> {
+  const cookieStore = await cookies()
+  const sessionToken = cookieStore.get(SESSION_COOKIE)?.value
+  const secret = getAuthSecret()
+
+  if (!sessionToken || !secret) {
+    return null
+  }
+
+  const decodedSession = decodeSessionToken(sessionToken, secret)
+  return decodedSession ? { userId: decodedSession.userId } : null
+}
+
 export async function setSession(userId: string, options?: { sessionVersion?: number }) {
   const cookieStore = await cookies()
   const secret = getAuthSecret()

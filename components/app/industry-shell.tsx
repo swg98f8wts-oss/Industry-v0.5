@@ -13,6 +13,7 @@ import PostPollCard from "@/components/post-poll"
 import PostMediaGallery from "@/components/post-media-gallery"
 import CommentActionsMenu from "@/components/comment-actions-menu"
 import ImageCropModal from "@/components/image-crop-modal"
+import FactCheckModal from "@/components/fact-check-modal"
 import TagPill from "@/components/tag-pill"
 import HomeFeed from "@/components/app/screens/home-feed"
 import SearchScreen from "@/components/app/screens/search-screen"
@@ -58,6 +59,7 @@ import type {
   User,
 } from "@/lib/types"
 import { getTranslator, type Locale, type Translator } from "@/lib/i18n"
+import { FACT_CHECK_API_PATH, type FactCheckResponse } from "@/lib/ai/fact-check"
 import { trackPostEvent } from "@/lib/events/track"
 import { extractPostEmbeds } from "@/lib/post-embeds"
 import { consumeCompletedHashtags, extractHashtags, normalizeTag, toDisplayTag } from "@/lib/tags"
@@ -99,6 +101,12 @@ function getReadableErrorMessage(error: unknown, fallback: string) {
   return error instanceof Error && error.message
     ? error.message
     : fallback
+}
+
+function getFactCheckPostPreview(post: Post) {
+  const parsed = extractPostEmbeds(post.content)
+  const preview = parsed.content || post.content
+  return preview.length > 260 ? `${preview.slice(0, 260).trimEnd()}...` : preview
 }
 
 function AppEntrySplash({ t }: { t: Translator }) {
@@ -1098,6 +1106,7 @@ function CommentsModal({
   onQuoteRepost,
   onOpenTag,
   onShare,
+  onFactCheck,
   onHide,
   onReport,
   onDelete,
@@ -1117,6 +1126,7 @@ function CommentsModal({
   onQuoteRepost: (post: Post) => void
   onOpenTag: (tag: string) => void
   onShare: (post: Post) => void
+  onFactCheck: (post: Post) => void
   onHide: (postId: string) => void
   onReport: (postId: string) => void
   onDelete: (postId: string) => void
@@ -1344,6 +1354,7 @@ function CommentsModal({
                         canDelete={canDelete}
                         onDelete={canDelete ? () => onDelete(activePost.id) : undefined}
                         onShare={() => onShare(activePost)}
+                        onFactCheck={() => onFactCheck(activePost)}
                         onHide={!canDelete ? () => onHide(activePost.id) : undefined}
                         onReport={!canDelete ? () => onReport(activePost.id) : undefined}
                         onClose={() => setShowActionsMenu(false)}
@@ -1823,6 +1834,7 @@ function UserProfileModal({
   onOpenComments,
   onDeletePost,
   onSharePost,
+  onFactCheckPost,
   onHidePost,
   onReportPost,
   hiddenPostIdSet,
@@ -1844,6 +1856,7 @@ function UserProfileModal({
   onOpenComments: (post: Post) => void
   onDeletePost: (id: string) => void
   onSharePost: (post: Post) => void
+  onFactCheckPost: (post: Post) => void
   onHidePost: (postId: string) => void
   onReportPost: (postId: string) => void
   hiddenPostIdSet: Set<string>
@@ -2170,6 +2183,7 @@ function UserProfileModal({
                 onOpenProfile={(_userId?: string, _username?: string, _sourcePostId?: string) => {}}
                 onDelete={onDeletePost}
                 onShare={onSharePost}
+                onFactCheck={onFactCheckPost}
                 onHide={onHidePost}
                 onReport={onReportPost}
                 onVotePoll={onVotePoll}
@@ -2661,6 +2675,10 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
   const [settingsTab, setSettingsTab] = useState<SettingsTab>("appearance")
   const [quoteTarget, setQuoteTarget] = useState<Post | null>(null)
   const [commentsTarget, setCommentsTarget] = useState<Post | null>(null)
+  const [factCheckTarget, setFactCheckTarget] = useState<Post | null>(null)
+  const [factCheckResult, setFactCheckResult] = useState<FactCheckResponse | null>(null)
+  const [factCheckError, setFactCheckError] = useState<string | null>(null)
+  const [factChecking, setFactChecking] = useState(false)
   const [socialListView, setSocialListView] = useState<{
     userId: string
     type: "following" | "followers"
@@ -2801,6 +2819,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     postActions: t("postActions"),
     deletePostAction: t("deletePostAction"),
     sharePost: t("sharePost"),
+    factCheckPost: t("factCheckPost"),
     hidePostAction: t("hidePostAction"),
     reportPost: t("reportPost"),
     vote: t("vote"),
@@ -2809,6 +2828,26 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     hideWidget: t("hideWidget"),
     openSource: t("openSource"),
     unsupportedWidget: t("unsupportedWidget"),
+  }
+  const factCheckLabels = {
+    title: t("factCheckTitle"),
+    checking: t("factCheckChecking"),
+    close: t("close"),
+    sources: t("factCheckSources"),
+    noSources: t("factCheckNoSources"),
+    disclaimer: t("factCheckDisclaimer"),
+    loadFailed: t("factCheckLoadFailed"),
+    retry: t("tryAgain"),
+    verdictSupported: t("factCheckVerdictSupported"),
+    verdictLikely: t("factCheckVerdictLikely"),
+    verdictMixed: t("factCheckVerdictMixed"),
+    verdictUnsupported: t("factCheckVerdictUnsupported"),
+    verdictInsufficient: t("factCheckVerdictInsufficient"),
+    confidenceLow: t("factCheckConfidenceLow"),
+    confidenceMedium: t("factCheckConfidenceMedium"),
+    confidenceHigh: t("factCheckConfidenceHigh"),
+    limitations: t("factCheckLimitations"),
+    checkedAt: t("factCheckCheckedAt"),
   }
   const dateLocale = language === "ru" ? "ru-RU" : "en-US"
   const debouncedSearchQuery = useDebouncedValue(searchQuery, 300)
@@ -2842,7 +2881,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
       : null,
     fetcher
   )
-  const { data: trendingTagsData } = useSWR(
+  const { data: trendingSearchData } = useSWR(
     authed && page === "search" && !debouncedSearchQuery.trim() && !activeTag
       ? "/api/search/trending"
       : null,
@@ -3170,12 +3209,24 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     () => filterHiddenPosts(tagPostsData?.posts || []),
     [filterHiddenPosts, tagPostsData?.posts],
   )
-  const trending = useMemo(() => (
-    (trendingTagsData?.tags as SearchTag[] | undefined)?.map((tag) => ({
+  const trendingTags = useMemo(() => (
+    (trendingSearchData?.tags as SearchTag[] | undefined)?.map((tag) => ({
       tag: tag.tag,
       count: `${formatCompactCount(Number(tag.count))} ${t("postsWord")}`,
     })) || []
-  ), [t, trendingTagsData?.tags])
+  ), [t, trendingSearchData?.tags])
+  const trendingAccounts = useMemo(() => (
+    ((trendingSearchData?.accounts as User[] | undefined) || []).map((user) => ({
+      ...user,
+      trend_meta:
+        `${formatCompactCount(Number(user.followers_count || 0))} ${t("followers")} · ` +
+        `${formatCompactCount(Number(user.posts_count || 0))} ${t("posts")}`,
+    }))
+  ), [t, trendingSearchData?.accounts])
+  const trendingPosts = useMemo(
+    () => filterHiddenPosts((trendingSearchData?.posts as Post[] | undefined) || []),
+    [filterHiddenPosts, trendingSearchData?.posts],
+  )
   const trimmedPollOptions = pollOptions
     .map((option) => option.trim())
     .filter((option) => option.length > 0)
@@ -3869,6 +3920,41 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
       window.alert(t("postLinkCopyFailed"))
     }
   }, [buildPostUrl, t])
+
+  const handleFactCheckPost = useCallback(async (post: Post) => {
+    const text = extractPostEmbeds(post.content).content || post.content
+    setFactCheckTarget(post)
+    setFactCheckResult(null)
+    setFactCheckError(null)
+    setFactChecking(true)
+
+    try {
+      const response = await fetch(FACT_CHECK_API_PATH, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          postId: post.id,
+          text,
+          locale: language,
+        }),
+      })
+      const data = await response.json().catch(() => null)
+
+      if (!response.ok) {
+        const message = data && typeof data.error === "string"
+          ? data.error
+          : t("factCheckLoadFailed")
+        throw new Error(message)
+      }
+
+      setFactCheckResult(data as FactCheckResponse)
+    } catch (error) {
+      console.error("Fact check failed:", error)
+      setFactCheckError(t("factCheckLoadFailed"))
+    } finally {
+      setFactChecking(false)
+    }
+  }, [language, t])
 
   const handleReportPost = useCallback(async (postId: string) => {
     if (!currentUser) return
@@ -5077,6 +5163,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
               onOpenProfile={handleOpenProfile}
               onDelete={handleDeletePost}
               onShare={handleSharePost}
+              onFactCheck={handleFactCheckPost}
               onHide={handleHidePost}
               onReport={handleReportPost}
               onVotePoll={handleVotePoll}
@@ -5148,6 +5235,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
               onOpenProfile={handleOpenProfile}
               onDelete={handleDeletePost}
               onShare={handleSharePost}
+              onFactCheck={handleFactCheckPost}
               onHide={handleHidePost}
               onReport={handleReportPost}
               onVotePoll={handleVotePoll}
@@ -5248,7 +5336,9 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
               searchTags={searchTags}
               searchPosts={searchPosts}
               tagPosts={tagPosts}
-              trending={trending}
+              trendingTags={trendingTags}
+              trendingAccounts={trendingAccounts}
+              trendingPosts={trendingPosts}
               currentUser={currentUser}
               currentUserId={currentUser?.id}
               pendingPollVotes={pendingPollVotes}
@@ -5288,6 +5378,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
               onOpenComments={openComments}
               onDelete={handleDeletePost}
               onShare={handleSharePost}
+              onFactCheck={handleFactCheckPost}
               onHide={handleHidePost}
               onReport={handleReportPost}
               onVotePoll={handleVotePoll}
@@ -5355,6 +5446,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
               onFileSelect={handleFileSelect}
               onPost={handlePost}
               t={t}
+              locale={language}
             />
           )}
 
@@ -5421,6 +5513,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
                       onOpenProfile={handleOpenProfile}
                       onDelete={handleDeletePost}
                       onShare={handleSharePost}
+                      onFactCheck={handleFactCheckPost}
                       onHide={handleHidePost}
                       onReport={handleReportPost}
                       onVotePoll={handleVotePoll}
@@ -5478,6 +5571,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
               onOpenProfile={handleOpenProfile}
               onDelete={handleDeletePost}
               onShare={handleSharePost}
+              onFactCheck={handleFactCheckPost}
               onHide={handleHidePost}
               onReport={handleReportPost}
               onVotePoll={handleVotePoll}
@@ -5663,6 +5757,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
           onQuoteRepost={setQuoteTarget}
           onOpenTag={handleOpenTag}
           onShare={handleSharePost}
+          onFactCheck={handleFactCheckPost}
           onHide={handleHidePost}
           onReport={handleReportPost}
           onDelete={handleDeletePost}
@@ -5671,6 +5766,24 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
           currentUserId={currentUser?.id}
           t={t}
           postLabels={postLabels}
+        />
+      )}
+      {factCheckTarget && (
+        <FactCheckModal
+          postPreview={getFactCheckPostPreview(factCheckTarget)}
+          result={factCheckResult}
+          loading={factChecking}
+          error={factCheckError}
+          labels={factCheckLabels}
+          onClose={() => {
+            setFactCheckTarget(null)
+            setFactCheckResult(null)
+            setFactCheckError(null)
+            setFactChecking(false)
+          }}
+          onRetry={() => {
+            void handleFactCheckPost(factCheckTarget)
+          }}
         />
       )}
       {viewingProfile && currentUser && (
@@ -5687,6 +5800,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
           onOpenComments={openComments}
           onDeletePost={handleDeletePost}
           onSharePost={handleSharePost}
+          onFactCheckPost={handleFactCheckPost}
           onHidePost={handleHidePost}
           onReportPost={handleReportPost}
           hiddenPostIdSet={hiddenPostIdSet}
