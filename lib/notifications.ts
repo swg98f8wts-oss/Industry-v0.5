@@ -1,5 +1,6 @@
 import postgres from 'postgres'
 import { toBool, toInt } from '@/lib/normalize'
+import { normalizeExpoPushToken, sendPush } from '@/lib/push'
 
 type Db = ReturnType<typeof postgres>
 
@@ -12,6 +13,80 @@ export type AppNotificationType =
   | 'security_password_changed'
 
 const MENTION_REGEX = /(^|\s)@([a-zA-Z0-9_]+)/g
+
+function shouldReceiveNotification({
+  mode,
+  followsActor,
+  enabled,
+}: {
+  mode: string
+  followsActor: boolean
+  enabled: boolean
+}) {
+  if (mode === 'off') return false
+  if (mode === 'enabled') return true
+  if (mode === 'all') return followsActor
+  if (mode === 'selected') return enabled
+
+  return followsActor
+}
+
+function getPushCopy(type: AppNotificationType) {
+  switch (type) {
+    case 'follow':
+      return {
+        title: 'Новый подписчик',
+        body: 'На вас подписались в Industry.',
+      }
+    case 'like':
+      return {
+        title: 'Новый лайк',
+        body: 'Ваш пост лайкнули в Industry.',
+      }
+    case 'comment':
+      return {
+        title: 'Новый комментарий',
+        body: 'К вашему посту оставили комментарий в Industry.',
+      }
+    case 'mention':
+      return {
+        title: 'Новое упоминание',
+        body: 'Вас упомянули в Industry.',
+      }
+    case 'security_email_changed':
+      return {
+        title: 'Email изменён',
+        body: 'Email вашего аккаунта Industry был изменён.',
+      }
+    case 'security_password_changed':
+      return {
+        title: 'Пароль изменён',
+        body: 'Пароль вашего аккаунта Industry был изменён.',
+      }
+    default:
+      return {
+        title: 'Новое уведомление',
+        body: 'У вас новое уведомление в Industry.',
+      }
+  }
+}
+
+async function sendPushForNotification(token: string | null | undefined, type: AppNotificationType) {
+  const normalizedToken = normalizeExpoPushToken(token)
+  if (!normalizedToken) {
+    return false
+  }
+
+  const copy = getPushCopy(type)
+
+  try {
+    await sendPush(normalizedToken, copy.title, copy.body)
+    return true
+  } catch (error) {
+    console.error(`${type} push error:`, error)
+    return false
+  }
+}
 
 async function adjustUnreadCount(db: Db, userId: string, delta: number) {
   if (!userId || delta === 0) {
@@ -113,12 +188,11 @@ async function canReceiveNotification(db: Db, recipientUserId: string, actorUser
   const followsActor = toBool(rows[0].follows_actor)
   const enabled = toBool(rows[0].enabled)
 
-  if (mode === 'off') return false
-  if (mode === 'enabled') return true
-  if (mode === 'all') return followsActor
-  if (mode === 'selected') return enabled
-
-  return followsActor
+  return shouldReceiveNotification({
+    mode,
+    followsActor,
+    enabled,
+  })
 }
 
 export async function createNotification(
@@ -141,11 +215,19 @@ export async function createNotification(
     return false
   }
 
+  const recipientRows = await db`
+    SELECT push_token
+    FROM users
+    WHERE id = ${recipientUserId}
+    LIMIT 1
+  `
+
   await db`
     INSERT INTO notifications (recipient_user_id, actor_user_id, type, post_id, comment_id)
     VALUES (${recipientUserId}, ${actorUserId}, ${type}, ${postId}, ${commentId})
   `
   await adjustUnreadCount(db, recipientUserId, 1)
+  await sendPushForNotification((recipientRows[0]?.push_token as string | null | undefined) ?? null, type)
 
   return true
 }
@@ -160,11 +242,19 @@ export async function createSecurityNotification(
     type: Extract<AppNotificationType, 'security_email_changed' | 'security_password_changed'>
   },
 ) {
+  const recipientRows = await db`
+    SELECT push_token
+    FROM users
+    WHERE id = ${recipientUserId}
+    LIMIT 1
+  `
+
   await db`
     INSERT INTO notifications (recipient_user_id, actor_user_id, type, post_id, comment_id)
     VALUES (${recipientUserId}, ${recipientUserId}, ${type}, null, null)
   `
   await adjustUnreadCount(db, recipientUserId, 1)
+  await sendPushForNotification((recipientRows[0]?.push_token as string | null | undefined) ?? null, type)
 }
 
 export async function deleteLikeNotification(
@@ -233,8 +323,9 @@ export async function createMentionNotifications(
     return
   }
 
-  const rows = await db<{ id: string; mode: string; enabled: boolean; follows_actor: boolean }[]>`
+  const rows = await db<{ id: string; mode: string; enabled: boolean; follows_actor: boolean; push_token: string | null }[]>`
     SELECT u.id,
+           u.push_token,
            COALESCE(ns.mode, 'enabled') as mode,
            EXISTS (
              SELECT 1
@@ -263,14 +354,13 @@ export async function createMentionNotifications(
     const followsActor = toBool(row.follows_actor)
     const enabled = toBool(row.enabled)
 
-    if (mode === 'off') continue
-    if (mode === 'all' && !followsActor) continue
-    if (mode === 'selected' && !enabled) continue
+    if (!shouldReceiveNotification({ mode, followsActor, enabled })) continue
 
     await db`
       INSERT INTO notifications (recipient_user_id, actor_user_id, type, post_id, comment_id)
       VALUES (${row.id}, ${actorUserId}, 'mention', ${postId}, ${commentId})
     `
     await adjustUnreadCount(db, row.id, 1)
+    await sendPushForNotification(row.push_token, 'mention')
   }
 }

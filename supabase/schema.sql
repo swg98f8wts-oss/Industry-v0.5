@@ -16,6 +16,7 @@ create table if not exists users (
   avatar_color text,
   avatar_initials text,
   banner_url text,
+  push_token text,
   created_at timestamptz not null default now(),
   updated_at timestamptz
 );
