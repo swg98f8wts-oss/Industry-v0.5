@@ -25,7 +25,7 @@ export async function loadLocalEnvFiles({
 } = {}) {
   for (const file of files) {
     const fullPath = path.resolve(cwd, file)
-    let text = ''
+    let text
 
     try {
       text = await fs.readFile(fullPath, 'utf8')

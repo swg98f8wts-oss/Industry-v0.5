@@ -1,6 +1,7 @@
 "use client"
 
 import type { ReactNode } from "react"
+import dynamic from "next/dynamic"
 
 import UserAvatar from "@/components/user-avatar"
 import TagPill from "@/components/tag-pill"
@@ -9,6 +10,15 @@ import type { PostLabels } from "@/components/post-card"
 import PostStream from "@/components/app/post-stream"
 import type { SearchFilter } from "@/components/app/types"
 import type { Post, SearchTag, User } from "@/lib/types"
+
+const EventsTab = dynamic(() => import("@/components/events/events-tab"), {
+  ssr: false,
+  loading: () => (
+    <div style={{ padding: "40px 16px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "14px" }}>
+      Loading...
+    </div>
+  ),
+})
 
 type TrendingTagItem = {
   tag: string
@@ -192,6 +202,7 @@ export default function SearchScreen({
             ["tags", t("searchTags")],
             ["accounts", t("searchAccounts")],
             ["communities", t("searchCommunities")],
+            ["events", "Events"],
           ] as const).map(([key, label]) => (
             <button
               key={key}
@@ -215,7 +226,9 @@ export default function SearchScreen({
             </button>
           ))}
         </div>
-        {searchFilter === "communities" ? (
+        {searchFilter === "events" ? (
+          <EventsTab />
+        ) : searchFilter === "communities" ? (
           communitiesContent
         ) : searchFilter === "accounts" ? (
           visibleAccounts.length === 0 ? (

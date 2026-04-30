@@ -16,12 +16,12 @@ function sendEvent(payload: PostEventPayload) {
 
   if (typeof navigator !== 'undefined' && typeof navigator.sendBeacon === 'function') {
     const blob = new Blob([body], { type: 'application/json' })
-    if (navigator.sendBeacon('/api/events', blob)) {
+    if (navigator.sendBeacon('/api/post-events', blob)) {
       return
     }
   }
 
-  void fetch('/api/events', {
+  void fetch('/api/post-events', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body,
