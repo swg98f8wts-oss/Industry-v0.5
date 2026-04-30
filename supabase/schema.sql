@@ -16,8 +16,15 @@ create table if not exists users (
   avatar_color text,
   avatar_initials text,
   banner_url text,
+  role text not null default 'user',
+  moderation_status text not null default 'active',
+  suspended_at timestamptz,
+  suspended_by uuid references users(id) on delete set null,
+  suspension_reason text,
   created_at timestamptz not null default now(),
-  updated_at timestamptz
+  updated_at timestamptz,
+  constraint users_role_check check (role in ('user', 'moderator', 'editor', 'admin', 'owner')),
+  constraint users_moderation_status_check check (moderation_status in ('active', 'limited', 'suspended'))
 );
 
 create table if not exists oauth_accounts (
@@ -64,7 +71,13 @@ create table if not exists posts (
   is_repost boolean not null default false,
   original_post_id uuid references posts(id) on delete set null,
   community_id uuid references communities(id) on delete cascade,
-  created_at timestamptz not null default now()
+  moderation_status text not null default 'visible',
+  hidden_at timestamptz,
+  hidden_by uuid references users(id) on delete set null,
+  hidden_reason text,
+  is_sensitive boolean not null default false,
+  created_at timestamptz not null default now(),
+  constraint posts_moderation_status_check check (moderation_status in ('visible', 'hidden', 'deleted'))
 );
 
 create table if not exists comments (
@@ -110,6 +123,39 @@ create table if not exists follows (
   constraint follows_status_check check (status in ('accepted', 'pending'))
 );
 
+create table if not exists post_reports (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references users(id) on delete cascade,
+  post_id uuid not null references posts(id) on delete cascade,
+  status text not null default 'open',
+  moderator_id uuid references users(id) on delete set null,
+  moderator_note text,
+  resolved_at timestamptz,
+  created_at timestamptz not null default now(),
+  unique (user_id, post_id),
+  constraint post_reports_status_check check (status in ('open', 'reviewing', 'resolved', 'rejected'))
+);
+
+create table if not exists comment_likes (
+  user_id uuid not null references users(id) on delete cascade,
+  comment_id uuid not null references comments(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  primary key (user_id, comment_id)
+);
+
+create table if not exists comment_reports (
+  user_id uuid not null references users(id) on delete cascade,
+  comment_id uuid not null references comments(id) on delete cascade,
+  id uuid not null default gen_random_uuid(),
+  status text not null default 'open',
+  moderator_id uuid references users(id) on delete set null,
+  moderator_note text,
+  resolved_at timestamptz,
+  created_at timestamptz not null default now(),
+  primary key (user_id, comment_id),
+  constraint comment_reports_status_check check (status in ('open', 'reviewing', 'resolved', 'rejected'))
+);
+
 create table if not exists post_events (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references users(id) on delete cascade,
@@ -126,6 +172,20 @@ create table if not exists security_events (
   ip_address text,
   user_agent text,
   metadata jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists admin_audit_logs (
+  id uuid primary key default gen_random_uuid(),
+  admin_user_id uuid references users(id) on delete set null,
+  action text not null,
+  entity_type text not null,
+  entity_id text not null,
+  before_json jsonb,
+  after_json jsonb,
+  reason text,
+  ip_address text,
+  user_agent text,
   created_at timestamptz not null default now()
 );
 
@@ -176,7 +236,13 @@ create index if not exists posts_created_at_idx on posts(created_at desc);
 create index if not exists posts_user_id_created_at_idx on posts(user_id, created_at desc);
 create index if not exists posts_community_id_created_at_id_idx on posts(community_id, created_at desc, id desc);
 create index if not exists posts_global_created_at_id_idx on posts(created_at desc, id desc) where community_id is null;
+create index if not exists posts_moderation_status_created_idx on posts(moderation_status, created_at desc);
+create index if not exists posts_is_sensitive_idx on posts(is_sensitive);
 create index if not exists comments_post_id_idx on comments(post_id);
+create index if not exists comment_likes_comment_id_idx on comment_likes(comment_id);
+create index if not exists comment_reports_comment_id_idx on comment_reports(comment_id);
+create index if not exists comment_reports_id_idx on comment_reports(id);
+create index if not exists comment_reports_status_created_idx on comment_reports(status, created_at desc);
 create index if not exists likes_post_id_idx on likes(post_id);
 create index if not exists bookmarks_post_id_idx on bookmarks(post_id);
 create index if not exists reposts_post_id_idx on reposts(post_id);
@@ -199,6 +265,8 @@ create index if not exists oauth_accounts_user_id_idx on oauth_accounts(user_id)
 create index if not exists users_email_lower_idx on users(lower(email));
 create index if not exists users_username_lower_idx on users(lower(username));
 create index if not exists users_is_private_idx on users(is_private);
+create index if not exists users_role_idx on users(role);
+create index if not exists users_moderation_status_idx on users(moderation_status);
 create index if not exists users_username_lower_trgm_idx on users using gin (lower(username) gin_trgm_ops);
 create index if not exists users_display_name_lower_trgm_idx on users using gin (lower(display_name) gin_trgm_ops);
 create index if not exists posts_content_search_tsv_idx on posts using gin (to_tsvector('simple', coalesce(content, ''))) where is_repost = false;
@@ -210,6 +278,11 @@ create index if not exists post_events_post_id_idx on post_events(post_id);
 create index if not exists post_events_event_type_idx on post_events(event_type);
 create index if not exists post_events_created_at_idx on post_events(created_at desc);
 create index if not exists post_events_user_id_created_at_idx on post_events(user_id, created_at desc);
+create index if not exists post_reports_post_id_idx on post_reports(post_id);
+create index if not exists post_reports_status_created_idx on post_reports(status, created_at desc);
+create index if not exists admin_audit_logs_created_idx on admin_audit_logs(created_at desc);
+create index if not exists admin_audit_logs_admin_created_idx on admin_audit_logs(admin_user_id, created_at desc);
+create index if not exists admin_audit_logs_entity_idx on admin_audit_logs(entity_type, entity_id, created_at desc);
 create index if not exists security_events_user_created_idx on security_events(user_id, created_at desc);
 create index if not exists security_events_type_created_idx on security_events(event_type, created_at desc);
 create index if not exists users_email_verified_at_idx on users(email_verified_at);

@@ -27,6 +27,7 @@ export async function GET() {
         LEFT JOIN users qu ON qu.id = qp.user_id
         WHERE b.user_id = ${session.userId}
           AND p.community_id IS NULL
+          AND p.moderation_status = 'visible'
         ORDER BY b.created_at DESC, p.id DESC
         LIMIT 50
       ),

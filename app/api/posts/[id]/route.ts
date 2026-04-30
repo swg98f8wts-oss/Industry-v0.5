@@ -104,6 +104,7 @@ async function getPostById(postId: string, userId: string | null) {
         LEFT JOIN posts qp ON qp.id = p.quoted_post_id
         LEFT JOIN users qu ON qu.id = qp.user_id
         WHERE p.id = ${postId}
+          AND p.moderation_status = 'visible'
         LIMIT 1
       )
       SELECT tp.*,

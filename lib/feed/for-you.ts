@@ -134,6 +134,7 @@ export async function loadForYouFeedPage(
       LEFT JOIN users qu ON qu.id = qp.user_id
       WHERE p.created_at <= ${snapshotAt}
         AND p.community_id IS NULL
+        AND p.moderation_status = 'visible'
         AND (
           COALESCE(u.is_private, false) = false
           OR ${userId ? db`p.user_id = ${userId}` : db`false`}

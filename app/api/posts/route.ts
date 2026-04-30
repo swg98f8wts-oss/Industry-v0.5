@@ -174,6 +174,7 @@ export async function GET(request: NextRequest) {
                 LEFT JOIN users qu ON qu.id = qp.user_id
                 WHERE p.is_repost = false
                   AND p.community_id IS NULL
+                  AND p.moderation_status = 'visible'
                   AND (
                     COALESCE(u.is_private, false) = false
                     OR ${userId ? db`p.user_id = ${userId}` : db`false`}
@@ -225,6 +226,7 @@ export async function GET(request: NextRequest) {
             whereClause = db`
               WHERE p.is_repost = false
                 AND p.community_id IS NULL
+                AND p.moderation_status = 'visible'
                 AND EXISTS (
                   SELECT 1
                   FROM post_tags pt
@@ -238,6 +240,7 @@ export async function GET(request: NextRequest) {
               WHERE p.user_id = ${profileUserId}
                 AND p.is_repost = false
                 AND p.community_id IS NULL
+                AND p.moderation_status = 'visible'
                 AND (
                   COALESCE(u.is_private, false) = false
                   OR ${userId ? db`p.user_id = ${userId}` : db`false`}
@@ -265,11 +268,13 @@ export async function GET(request: NextRequest) {
                 OR p.user_id = ${userId}
               )
                 AND p.community_id IS NULL
+                AND p.moderation_status = 'visible'
                 ${cursorFilter}
             `
           } else if (decodedCollectionCursor) {
             whereClause = db`
               WHERE p.community_id IS NULL
+                AND p.moderation_status = 'visible'
                 AND (
                 p.created_at < ${decodedCollectionCursor.createdAt}
                 OR (p.created_at = ${decodedCollectionCursor.createdAt} AND p.id < ${decodedCollectionCursor.id})
@@ -386,6 +391,16 @@ export async function POST(request: NextRequest) {
     const session = await getSession()
     if (!session) {
       return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    }
+
+    const accountRows = await withDbRetry((db) => db`
+      SELECT moderation_status
+      FROM users
+      WHERE id = ${session.userId}
+      LIMIT 1
+    `)
+    if (accountRows[0]?.moderation_status === 'suspended') {
+      return NextResponse.json({ error: 'Account is suspended' }, { status: 403 })
     }
 
     const rateLimit = await enforceRateLimit({

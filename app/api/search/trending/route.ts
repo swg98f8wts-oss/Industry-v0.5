@@ -93,6 +93,7 @@ async function loadTrendingTags(
     JOIN users u ON u.id = p.user_id
     WHERE p.is_repost = false
       AND p.community_id IS NULL
+      AND p.moderation_status = 'visible'
       AND COALESCE(u.is_private, false) = false
       ${lookbackFilter}
       ${excludeFilter}
@@ -131,6 +132,7 @@ async function loadTrendingPosts(
     JOIN users u ON u.id = p.user_id
     WHERE p.is_repost = false
       AND p.community_id IS NULL
+      AND p.moderation_status = 'visible'
       AND COALESCE(u.is_private, false) = false
       ${lookbackFilter}
       ${excludeFilter}
@@ -171,6 +173,7 @@ async function loadTrendingAccounts(
     JOIN users u ON u.id = p.user_id
     WHERE p.is_repost = false
       AND p.community_id IS NULL
+      AND p.moderation_status = 'visible'
       AND COALESCE(u.is_private, false) = false
       ${lookbackFilter}
       ${excludeFilter}
@@ -227,6 +230,7 @@ async function hydrateTrendingAccounts(accountIds: string[], userId: string | nu
              WHERE p.user_id = u.id
                AND p.is_repost = false
                AND p.community_id IS NULL
+               AND p.moderation_status = 'visible'
            ) as posts_count
     FROM users u
     ${userId ? db`

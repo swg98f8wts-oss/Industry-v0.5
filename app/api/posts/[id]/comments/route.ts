@@ -98,6 +98,16 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const session = await getSession()
     if (!session) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
+    const accountRows = await withDbRetry((db) => db`
+      SELECT moderation_status
+      FROM users
+      WHERE id = ${session.userId}
+      LIMIT 1
+    `)
+    if (accountRows[0]?.moderation_status === 'suspended') {
+      return NextResponse.json({ error: 'Account is suspended' }, { status: 403 })
+    }
+
     const rateLimit = await enforceRateLimit({
       request,
       userId: session.userId,

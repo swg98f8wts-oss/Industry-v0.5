@@ -32,6 +32,7 @@ export async function GET(request: NextRequest) {
             JOIN posts p ON p.id = pt.post_id
             WHERE pt.tag LIKE ${`${query}%`}
               AND p.community_id IS NULL
+              AND p.moderation_status = 'visible'
             GROUP BY pt.tag
             ORDER BY count DESC, tag ASC
             LIMIT 20

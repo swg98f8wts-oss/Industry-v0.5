@@ -90,6 +90,7 @@ export async function GET(
           LEFT JOIN posts qp ON qp.id = p.quoted_post_id
           LEFT JOIN users qu ON qu.id = qp.user_id
           WHERE p.community_id = ${communityId}
+            AND p.moderation_status = 'visible'
             ${cursorFilter}
           ORDER BY p.created_at DESC, p.id DESC
           LIMIT ${pageSize + 1}

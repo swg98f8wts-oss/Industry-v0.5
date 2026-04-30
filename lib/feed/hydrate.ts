@@ -143,6 +143,7 @@ export async function hydrateFeedPosts(
       FROM posts p
       WHERE p.id IN ${db(postIds)}
         AND p.community_id IS NULL
+        AND p.moderation_status = 'visible'
     ),
     my_likes AS (
       SELECT DISTINCT post_id

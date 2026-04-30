@@ -194,6 +194,7 @@ export async function loadPostAccessContext(
       `
       : db``}
     WHERE p.id = ${postId}
+      AND p.moderation_status = 'visible'
     LIMIT 1
   `
 
@@ -271,6 +272,7 @@ export async function loadCommentAccessContext(
       `
       : db``}
     WHERE c.id = ${commentId}
+      AND p.moderation_status = 'visible'
     LIMIT 1
   `
 

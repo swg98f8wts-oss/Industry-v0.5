@@ -170,6 +170,7 @@ async function loadViewerAuthorSignals(
         AND l.created_at >= ${lookbackStart}
         AND l.created_at <= ${snapshotAt}
         AND p.community_id IS NULL
+        AND p.moderation_status = 'visible'
         AND p.user_id <> ${userId}
         ${authorIds && authorIds.length > 0 ? db`AND p.user_id IN ${db(authorIds)}` : db``}
 
@@ -182,6 +183,7 @@ async function loadViewerAuthorSignals(
         AND c.created_at >= ${lookbackStart}
         AND c.created_at <= ${snapshotAt}
         AND p.community_id IS NULL
+        AND p.moderation_status = 'visible'
         AND p.user_id <> ${userId}
         ${authorIds && authorIds.length > 0 ? db`AND p.user_id IN ${db(authorIds)}` : db``}
 
@@ -194,6 +196,7 @@ async function loadViewerAuthorSignals(
         AND r.created_at >= ${lookbackStart}
         AND r.created_at <= ${snapshotAt}
         AND p.community_id IS NULL
+        AND p.moderation_status = 'visible'
         AND p.user_id <> ${userId}
         ${authorIds && authorIds.length > 0 ? db`AND p.user_id IN ${db(authorIds)}` : db``}
 
@@ -206,6 +209,7 @@ async function loadViewerAuthorSignals(
         AND b.created_at >= ${lookbackStart}
         AND b.created_at <= ${snapshotAt}
         AND p.community_id IS NULL
+        AND p.moderation_status = 'visible'
         AND p.user_id <> ${userId}
         ${authorIds && authorIds.length > 0 ? db`AND p.user_id IN ${db(authorIds)}` : db``}
     ) author_events
@@ -266,6 +270,7 @@ async function loadRecentCandidatePool(
     WHERE p.created_at >= ${recentStart}
       AND p.created_at <= ${snapshotAt}
       AND p.community_id IS NULL
+      AND p.moderation_status = 'visible'
       AND (
         COALESCE(u.is_private, false) = false
         OR ${userId ? db`p.user_id = ${userId}` : db`false`}

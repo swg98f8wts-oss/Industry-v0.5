@@ -105,6 +105,7 @@ async function loadImplicitAuthorSignals(
       AND pe.created_at >= ${lookbackStart}
       AND pe.created_at <= ${snapshotAt}
       AND p.community_id IS NULL
+      AND p.moderation_status = 'visible'
       AND p.user_id IN ${db(authorIds)}
       AND pe.event_type IN ${db([
         'impression',
@@ -153,6 +154,7 @@ async function loadRecentTagSourceRows(
         AND l.created_at >= ${lookbackStart}
         AND l.created_at <= ${snapshotAt}
         AND p.community_id IS NULL
+        AND p.moderation_status = 'visible'
       ORDER BY l.created_at DESC
       LIMIT ${INTEREST_PROFILE_TAG_LIKE_LIMIT}
     ),
@@ -164,6 +166,7 @@ async function loadRecentTagSourceRows(
         AND c.created_at >= ${lookbackStart}
         AND c.created_at <= ${snapshotAt}
         AND p.community_id IS NULL
+        AND p.moderation_status = 'visible'
       ORDER BY c.created_at DESC
       LIMIT ${INTEREST_PROFILE_TAG_COMMENT_LIMIT}
     ),
@@ -175,6 +178,7 @@ async function loadRecentTagSourceRows(
         AND r.created_at >= ${lookbackStart}
         AND r.created_at <= ${snapshotAt}
         AND p.community_id IS NULL
+        AND p.moderation_status = 'visible'
       ORDER BY r.created_at DESC
       LIMIT ${INTEREST_PROFILE_TAG_REPOST_LIMIT}
     ),
@@ -186,6 +190,7 @@ async function loadRecentTagSourceRows(
         AND b.created_at >= ${lookbackStart}
         AND b.created_at <= ${snapshotAt}
         AND p.community_id IS NULL
+        AND p.moderation_status = 'visible'
       ORDER BY b.created_at DESC
       LIMIT ${INTEREST_PROFILE_TAG_BOOKMARK_LIMIT}
     )

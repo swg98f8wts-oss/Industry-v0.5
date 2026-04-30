@@ -175,6 +175,7 @@ async function loadRecentPool(
     FROM posts p
     WHERE p.created_at >= ${recentStart}
       AND p.created_at <= ${snapshotAt}
+      AND p.moderation_status = 'visible'
       ${userId ? db`AND p.user_id <> ${userId}` : db``}
       ${userId ? db`
         AND NOT EXISTS (
@@ -347,6 +348,7 @@ async function loadExplicitAuthorSignalsByRecentPool(
     FROM recent_explicit_interactions rei
     JOIN posts p ON p.id = rei.post_id
     WHERE p.user_id IN ${db(authorIds)}
+      AND p.moderation_status = 'visible'
     GROUP BY p.user_id, rei.interaction_type
   `
 
