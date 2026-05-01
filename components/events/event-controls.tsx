@@ -45,12 +45,18 @@ export default function EventControls({
   return (
     <div
       style={{
+        position: "sticky",
+        bottom: 0,
+        zIndex: 30,
         display: "flex",
         gap: "8px",
         flexWrap: "wrap",
         alignItems: "center",
-        paddingTop: "12px",
+        flexShrink: 0,
+        padding: "12px 16px max(12px, env(safe-area-inset-bottom))",
         borderTop: "1px solid var(--ui-border)",
+        background: "var(--ui-bg-glass)",
+        backdropFilter: "blur(18px)",
       }}
     >
       {!isEnded && canRaiseHand ? (

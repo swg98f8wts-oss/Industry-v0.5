@@ -308,17 +308,16 @@ export default function EventRoomModal({
         color: "var(--ui-text)",
         fontFamily: "var(--font-sans)",
         height: "100dvh",
-        overflowY: "auto",
-        overscrollBehaviorY: "contain",
-        WebkitOverflowScrolling: "touch",
+        overflow: "hidden",
       }}
     >
-      <div style={{ minHeight: "100dvh", maxWidth: "760px", margin: "0 auto", display: "flex", flexDirection: "column" }}>
+      <div style={{ height: "100%", maxWidth: "760px", margin: "0 auto", display: "flex", flexDirection: "column", minHeight: 0 }}>
         <div
           style={{
             position: "sticky",
             top: 0,
             zIndex: 20,
+            flexShrink: 0,
             background: "var(--ui-bg-glass)",
             backdropFilter: "blur(18px)",
             borderBottom: "1px solid var(--ui-border)",
@@ -375,7 +374,7 @@ export default function EventRoomModal({
           ) : null}
         </div>
 
-        <div style={{ flex: 1, minHeight: 0, padding: "16px", paddingBottom: "max(24px, env(safe-area-inset-bottom))", display: "grid", gap: "16px", alignContent: "start" }}>
+        <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
           {isLoading ? (
             <div style={{ padding: "52px 16px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "14px" }}>
               Loading...
@@ -386,13 +385,25 @@ export default function EventRoomModal({
             </div>
           ) : (
             <>
+              <div
+                style={{
+                  flex: 1,
+                  minHeight: 0,
+                  overflowY: "auto",
+                  overscrollBehaviorY: "contain",
+                  WebkitOverflowScrolling: "touch",
+                  padding: "16px",
+                  paddingBottom: "max(128px, calc(96px + env(safe-area-inset-bottom)))",
+                  display: "grid",
+                  gap: "16px",
+                  alignContent: "start",
+                }}
+              >
               <LiveKitRoom
                 eventId={eventId}
-                eventType={event.event_type}
                 active={event.status === "live"}
                 onControllerChange={setMediaController}
                 onError={setError}
-                onLocalMediaChange={syncLocalMediaState}
                 onStatusChange={setMediaStatus}
                 onVideoTracksChange={setVideoTracks}
               />
@@ -498,6 +509,7 @@ export default function EventRoomModal({
                   {error}
                 </div>
               ) : null}
+              </div>
 
               <EventControls
                 event={event}

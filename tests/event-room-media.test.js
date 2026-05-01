@@ -7,9 +7,13 @@ const path = require("node:path")
 const roomModalPath = path.join(__dirname, "..", "components", "events", "event-room-modal.tsx")
 const controlsPath = path.join(__dirname, "..", "components", "events", "event-controls.tsx")
 const liveKitRoomPath = path.join(__dirname, "..", "components", "events", "livekit-room.tsx")
+const liveKitProviderPath = path.join(__dirname, "..", "lib", "realtime", "livekit-provider.ts")
+const cameraRoutePath = path.join(__dirname, "..", "app", "api", "events", "[id]", "camera", "route.ts")
 const roomModalSource = fs.readFileSync(roomModalPath, "utf8")
 const controlsSource = fs.readFileSync(controlsPath, "utf8")
 const liveKitRoomSource = fs.readFileSync(liveKitRoomPath, "utf8")
+const liveKitProviderSource = fs.readFileSync(liveKitProviderPath, "utf8")
+const cameraRouteSource = fs.readFileSync(cameraRoutePath, "utf8")
 
 test("event room disables local media controls until browser capture is available and LiveKit is connected", () => {
   assert.match(
@@ -58,5 +62,71 @@ test("LiveKit room checks secure context and getUserMedia before publishing loca
     liveKitRoomSource,
     /navigator\.mediaDevices\?\.getUserMedia/,
     "LiveKit media setup should explicitly require the MediaDevices getUserMedia API",
+  )
+})
+
+test("event room waits for an explicit user action before publishing local microphone or camera", () => {
+  assert.doesNotMatch(
+    liveKitRoomSource,
+    /permissions\?\.canPublishAudio[\s\S]{0,260}setMicrophoneEnabled\(true\)/,
+    "Joining a room should not auto-publish the microphone; the user should press Unmute first",
+  )
+
+  assert.doesNotMatch(
+    liveKitRoomSource,
+    /permissions\?\.canPublishVideo[\s\S]{0,260}setCameraEnabled\(true\)/,
+    "Joining a video room should not auto-publish the camera; the user should press Start video first",
+  )
+})
+
+test("event room keeps call actions reachable above mobile navigation bars", () => {
+  assert.match(
+    roomModalSource,
+    /overflow:\s*"hidden"/,
+    "The Event room shell should own scrolling instead of letting controls drift under mobile navigation",
+  )
+
+  assert.match(
+    roomModalSource,
+    /paddingBottom:\s*"max\(128px, calc\(96px \+ env\(safe-area-inset-bottom\)\)\)"/,
+    "The scroll content should reserve enough bottom space for the sticky call actions",
+  )
+
+  assert.match(
+    controlsSource,
+    /position:\s*"sticky"[\s\S]*bottom:\s*0/,
+    "EventControls should stay reachable as a sticky action bar inside the room",
+  )
+})
+
+test("event media wiring keeps audio and video paths functional by code", () => {
+  assert.match(
+    liveKitProviderSource,
+    /canPublishSources = \[[\s\S]*TrackSource\.MICROPHONE[\s\S]*TrackSource\.CAMERA/,
+    "LiveKit tokens should allow microphone for audio speakers and camera for video speakers",
+  )
+
+  assert.match(
+    liveKitRoomSource,
+    /setMicrophoneEnabled: async \(enabled\)[\s\S]*localParticipant\.setMicrophoneEnabled\(enabled\)/,
+    "The client controller should publish/unpublish microphone tracks on demand",
+  )
+
+  assert.match(
+    liveKitRoomSource,
+    /setCameraEnabled: async \(enabled\)[\s\S]*localParticipant\.setCameraEnabled\(enabled\)/,
+    "The client controller should publish/unpublish camera tracks on demand",
+  )
+
+  assert.match(
+    roomModalSource,
+    /event\.event_type === "video"[\s\S]*<VideoGrid speakers=\{speakers\} videoTracks=\{videoTracks\}/,
+    "Video Events should render the LiveKit-backed video grid",
+  )
+
+  assert.match(
+    cameraRouteSource,
+    /event\.event_type !== 'video'[\s\S]*Camera is not available for audio events/,
+    "Audio Events should keep camera publishing disabled at the API boundary",
   )
 })

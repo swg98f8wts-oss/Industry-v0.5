@@ -2,7 +2,6 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 
-import type { EventType, ParticipantPermissions } from "@/lib/events/types"
 import type { Room as LiveKitRoomInstance } from "livekit-client"
 
 export type EventMediaTrack = {
@@ -26,9 +25,7 @@ type JoinResponse = {
     token?: string
     providerUrl?: string | null
     roomId?: string
-    permissions?: ParticipantPermissions
   }
-  permissions?: ParticipantPermissions
 }
 
 type TrackPublicationLike = {
@@ -58,21 +55,6 @@ function assertMediaAvailable(kind: "microphone" | "camera") {
   if (message) {
     throw new Error(message)
   }
-}
-
-function formatMediaError(error: unknown, kind: "microphone" | "camera") {
-  const fallback = `${kind === "microphone" ? "Microphone" : "Camera"} could not start`
-  const message = error instanceof Error ? error.message : fallback
-
-  if (message.toLowerCase().includes("permission")) {
-    return `${kind === "microphone" ? "Microphone" : "Camera"} permission was denied`
-  }
-
-  if (message.toLowerCase().includes("requested device not found")) {
-    return `${kind === "microphone" ? "Microphone" : "Camera"} device was not found`
-  }
-
-  return message
 }
 
 function getPublishedTracks(participant: ParticipantLike, isLocal: boolean) {
@@ -183,32 +165,43 @@ export function LiveKitVideoTrack({ mediaTrack }: { mediaTrack: EventMediaTrack 
 
 export default function LiveKitRoom({
   eventId,
-  eventType,
   active,
   onControllerChange,
   onError,
-  onLocalMediaChange,
   onStatusChange,
   onVideoTracksChange,
 }: {
   eventId: string
-  eventType: EventType
   active: boolean
   onControllerChange: (controller: EventMediaController | null) => void
   onError: (message: string | null) => void
-  onLocalMediaChange: (state: { cameraEnabled?: boolean; microphoneEnabled?: boolean }) => void
   onStatusChange: (status: string | null) => void
   onVideoTracksChange: (tracks: Map<string, EventMediaTrack>) => void
 }) {
   const [audioTracks, setAudioTracks] = useState<EventMediaTrack[]>([])
+  const callbackRefs = useRef({
+    onControllerChange,
+    onError,
+    onStatusChange,
+    onVideoTracksChange,
+  })
+
+  useEffect(() => {
+    callbackRefs.current = {
+      onControllerChange,
+      onError,
+      onStatusChange,
+      onVideoTracksChange,
+    }
+  }, [onControllerChange, onError, onStatusChange, onVideoTracksChange])
 
   const resetMedia = useMemo(
     () => () => {
       setAudioTracks([])
-      onVideoTracksChange(new Map())
-      onControllerChange(null)
+      callbackRefs.current.onVideoTracksChange(new Map())
+      callbackRefs.current.onControllerChange(null)
     },
-    [onControllerChange, onVideoTracksChange],
+    [],
   )
 
   useEffect(() => {
@@ -228,12 +221,12 @@ export default function LiveKitRoom({
 
       const tracks = collectRoomTracks(room)
       setAudioTracks(tracks.audioTracks)
-      onVideoTracksChange(tracks.videoTracks)
+      callbackRefs.current.onVideoTracksChange(tracks.videoTracks)
     }
 
     const connect = async () => {
-      onError(null)
-      onStatusChange("Connecting...")
+      callbackRefs.current.onError(null)
+      callbackRefs.current.onStatusChange("Connecting...")
 
       const joinResponse = await fetch(`/api/events/${eventId}/join`, {
         method: "POST",
@@ -248,10 +241,9 @@ export default function LiveKitRoom({
       const token = joinPayload?.token
       const providerUrl = token?.providerUrl
       const participantToken = token?.token
-      const permissions = token?.permissions ?? joinPayload?.permissions
 
       if (!providerUrl || !participantToken) {
-        onStatusChange("Realtime is not configured")
+        callbackRefs.current.onStatusChange("Realtime is not configured")
         return
       }
 
@@ -271,7 +263,7 @@ export default function LiveKitRoom({
       room.on(RoomEvent.ParticipantDisconnected, refreshTracks)
       room.on(RoomEvent.Disconnected, () => {
         resetMedia()
-        onStatusChange("Disconnected")
+        callbackRefs.current.onStatusChange("Disconnected")
       })
 
       await room.connect(providerUrl, participantToken)
@@ -280,8 +272,8 @@ export default function LiveKitRoom({
       }
 
       await room.startAudio().catch(() => {})
-      onStatusChange("Connected")
-      onControllerChange({
+      callbackRefs.current.onStatusChange("Connected")
+      callbackRefs.current.onControllerChange({
         disconnect: () => room?.disconnect(),
         setCameraEnabled: async (enabled) => {
           if (enabled) {
@@ -299,33 +291,6 @@ export default function LiveKitRoom({
         },
       })
       refreshTracks()
-
-      const mediaErrors: string[] = []
-      if (permissions?.canPublishAudio) {
-        try {
-          assertMediaAvailable("microphone")
-          await room.localParticipant.setMicrophoneEnabled(true)
-          onLocalMediaChange({ microphoneEnabled: true })
-        } catch (mediaError) {
-          mediaErrors.push(formatMediaError(mediaError, "microphone"))
-        }
-      }
-
-      if (eventType === "video" && permissions?.canPublishVideo) {
-        try {
-          assertMediaAvailable("camera")
-          await room.localParticipant.setCameraEnabled(true)
-          onLocalMediaChange({ cameraEnabled: true })
-        } catch (mediaError) {
-          mediaErrors.push(formatMediaError(mediaError, "camera"))
-        }
-      }
-
-      if (mediaErrors.length > 0) {
-        onError([...new Set(mediaErrors)].join(" "))
-      }
-
-      refreshTracks()
     }
 
     connect().catch((connectError) => {
@@ -334,9 +299,9 @@ export default function LiveKitRoom({
       }
 
       resetMedia()
-      onStatusChange(null)
+      callbackRefs.current.onStatusChange(null)
       const message = connectError instanceof Error ? connectError.message : "Could not connect to LiveKit"
-      onError(
+      callbackRefs.current.onError(
         message.toLowerCase().includes("access denied")
           ? "LiveKit access denied. Restart the server after updating LIVEKIT env and rejoin."
           : message,
@@ -352,12 +317,6 @@ export default function LiveKitRoom({
   }, [
     active,
     eventId,
-    eventType,
-    onControllerChange,
-    onError,
-    onLocalMediaChange,
-    onStatusChange,
-    onVideoTracksChange,
     resetMedia,
   ])
 
