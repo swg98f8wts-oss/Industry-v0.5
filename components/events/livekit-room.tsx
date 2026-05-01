@@ -38,6 +38,8 @@ type ParticipantLike = {
   trackPublications: Map<string, TrackPublicationLike>
 }
 
+type LocalMediaKind = "camera" | "microphone"
+
 function getMediaUnavailableMessage(kind: "microphone" | "camera") {
   if (typeof window !== "undefined" && !window.isSecureContext) {
     return `${kind === "microphone" ? "Microphone" : "Camera"} requires HTTPS or localhost. Open this page over https or use localhost on this device.`
@@ -165,6 +167,7 @@ export function LiveKitVideoTrack({ mediaTrack }: { mediaTrack: EventMediaTrack 
 
 export default function LiveKitRoom({
   eventId,
+  mediaSessionKey,
   active,
   onControllerChange,
   onError,
@@ -172,6 +175,7 @@ export default function LiveKitRoom({
   onVideoTracksChange,
 }: {
   eventId: string
+  mediaSessionKey: string
   active: boolean
   onControllerChange: (controller: EventMediaController | null) => void
   onError: (message: string | null) => void
@@ -213,6 +217,10 @@ export default function LiveKitRoom({
     const abortController = new AbortController()
     let cancelled = false
     let room: LiveKitRoomInstance | null = null
+    const localMediaOperationQueues = {
+      camera: Promise.resolve(),
+      microphone: Promise.resolve(),
+    }
 
     const refreshTracks = () => {
       if (!room || cancelled) {
@@ -222,6 +230,22 @@ export default function LiveKitRoom({
       const tracks = collectRoomTracks(room)
       setAudioTracks(tracks.audioTracks)
       callbackRefs.current.onVideoTracksChange(tracks.videoTracks)
+    }
+
+    const enqueueLocalMediaOperation = (kind: LocalMediaKind, operationFactory: () => Promise<void>) => {
+      const operation = localMediaOperationQueues[kind]
+        .catch(() => {})
+        .then(async () => {
+          if (cancelled || !room) {
+            throw new Error("Call controls are reconnecting. Try again in a moment.")
+          }
+
+          await operationFactory()
+          refreshTracks()
+        })
+
+      localMediaOperationQueues[kind] = operation.catch(() => {})
+      return operation
     }
 
     const connect = async () => {
@@ -262,6 +286,10 @@ export default function LiveKitRoom({
       room.on(RoomEvent.ParticipantConnected, refreshTracks)
       room.on(RoomEvent.ParticipantDisconnected, refreshTracks)
       room.on(RoomEvent.Disconnected, () => {
+        if (cancelled) {
+          return
+        }
+
         resetMedia()
         callbackRefs.current.onStatusChange("Disconnected")
       })
@@ -279,15 +307,17 @@ export default function LiveKitRoom({
           if (enabled) {
             assertMediaAvailable("camera")
           }
-          await room?.localParticipant.setCameraEnabled(enabled)
-          refreshTracks()
+          await enqueueLocalMediaOperation("camera", async () => {
+            await room?.localParticipant.setCameraEnabled(enabled)
+          })
         },
         setMicrophoneEnabled: async (enabled) => {
           if (enabled) {
             assertMediaAvailable("microphone")
           }
-          await room?.localParticipant.setMicrophoneEnabled(enabled)
-          refreshTracks()
+          await enqueueLocalMediaOperation("microphone", async () => {
+            await room?.localParticipant.setMicrophoneEnabled(enabled)
+          })
         },
       })
       refreshTracks()
@@ -317,6 +347,7 @@ export default function LiveKitRoom({
   }, [
     active,
     eventId,
+    mediaSessionKey,
     resetMedia,
   ])
 

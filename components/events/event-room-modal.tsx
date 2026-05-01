@@ -106,6 +106,18 @@ export default function EventRoomModal({
     () => participants.find((participant) => participant.user_id === data?.currentUserId) ?? null,
     [data?.currentUserId, participants],
   )
+  const mediaSessionKey = useMemo(() => {
+    const permissions = data?.currentUserPermissions
+
+    return [
+      currentUserRole ?? "anonymous",
+      event?.event_type ?? "unknown",
+      permissions?.canPublishAudio ? "audio-publish" : "audio-subscribe",
+      permissions?.canPublishVideo ? "video-publish" : "video-subscribe",
+      permissions?.canPublishData ? "data-publish" : "data-subscribe",
+      permissions?.canSubscribe ? "can-subscribe" : "no-subscribe",
+    ].join(":")
+  }, [currentUserRole, data?.currentUserPermissions, event?.event_type])
   const mediaControlsDisabledReason = mediaUnavailableReason ?? (!mediaController && event?.status === "live" ? "Connecting to call controls..." : null)
 
   const syncLocalMediaState = useCallback(async (state: { cameraEnabled?: boolean; microphoneEnabled?: boolean }) => {
@@ -401,6 +413,7 @@ export default function EventRoomModal({
               >
               <LiveKitRoom
                 eventId={eventId}
+                mediaSessionKey={mediaSessionKey}
                 active={event.status === "live"}
                 onControllerChange={setMediaController}
                 onError={setError}

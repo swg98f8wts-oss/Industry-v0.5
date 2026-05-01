@@ -130,3 +130,57 @@ test("event media wiring keeps audio and video paths functional by code", () => 
     "Audio Events should keep camera publishing disabled at the API boundary",
   )
 })
+
+test("event room reconnects the LiveKit session when role-derived media permissions change", () => {
+  assert.match(
+    roomModalSource,
+    /const mediaSessionKey = useMemo\(/,
+    "The room should derive a stable media session key from the current role and permissions",
+  )
+
+  assert.match(
+    roomModalSource,
+    /mediaSessionKey=\{mediaSessionKey\}/,
+    "The LiveKit component should receive the media session key so role changes can force a token refresh",
+  )
+
+  assert.match(
+    liveKitRoomSource,
+    /mediaSessionKey[\s\S]*\}: \{[\s\S]*mediaSessionKey: string/,
+    "LiveKitRoom should accept a mediaSessionKey prop",
+  )
+
+  assert.match(
+    liveKitRoomSource,
+    /mediaSessionKey,\s*resetMedia,/,
+    "Changing mediaSessionKey should recreate the LiveKit room with a freshly minted join token",
+  )
+})
+
+test("LiveKit room serializes local publish and unpublish operations per media source", () => {
+  assert.match(
+    liveKitRoomSource,
+    /const localMediaOperationQueues = \{\s*camera: Promise\.resolve\(\),\s*microphone: Promise\.resolve\(\),\s*\}/,
+    "The LiveKit controller should keep per-source operation queues for local media",
+  )
+
+  assert.match(
+    liveKitRoomSource,
+    /localMediaOperationQueues\[kind\] = operation\.catch\(\(\) => \{\}\)/,
+    "Local media operations should be chained even after a publish or unpublish failure",
+  )
+
+  assert.match(
+    liveKitRoomSource,
+    /enqueueLocalMediaOperation\("microphone", async \(\) => \{[\s\S]*localParticipant\.setMicrophoneEnabled\(enabled\)/,
+    "Microphone toggles should run through the serialized media operation queue",
+  )
+})
+
+test("LiveKit room ignores stale disconnect events from a replaced media session", () => {
+  assert.match(
+    liveKitRoomSource,
+    /RoomEvent\.Disconnected, \(\) => \{\s*if \(cancelled\) \{\s*return\s*\}/,
+    "A replaced LiveKit room should not let its delayed disconnect event overwrite the active session status",
+  )
+})
