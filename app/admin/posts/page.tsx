@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { AdminActionDialog } from '@/app/admin/_components/admin-action-dialog'
+import { AdminDetailDialog } from '@/app/admin/_components/admin-detail-dialog'
 import { AdminBadge, EmptyState, formatAdminDate, getParam, toSearchParams } from '@/app/admin/_components/admin-display'
 import { getAdminContext, getAdminPost, hasAdminWriteAccess, listAdminPosts } from '@/lib/admin'
 
@@ -17,6 +18,13 @@ function selectionHref(params: URLSearchParams, id: string) {
   return `/admin/posts?${next.toString()}`
 }
 
+function closeHref(params: URLSearchParams) {
+  const next = new URLSearchParams(params)
+  next.delete('selected')
+  const query = next.toString()
+  return query ? `/admin/posts?${query}` : '/admin/posts'
+}
+
 export default async function AdminPostsPage({ searchParams }: PageProps) {
   const context = await getAdminContext()
   if (!context.ok) notFound()
@@ -24,14 +32,14 @@ export default async function AdminPostsPage({ searchParams }: PageProps) {
   const rawParams = await searchParams
   const params = toSearchParams(rawParams)
   const posts = await listAdminPosts(params)
-  const selectedId = getParam(rawParams, 'selected') || posts[0]?.id || ''
+  const selectedId = getParam(rawParams, 'selected')
   const selected = selectedId
     ? posts.find((post) => post.id === selectedId) ?? await getAdminPost(selectedId)
     : null
   const canWrite = hasAdminWriteAccess(context.admin.role)
 
   return (
-    <section className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_420px]">
+    <section className="space-y-4">
       <div className="space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
@@ -65,6 +73,7 @@ export default async function AdminPostsPage({ searchParams }: PageProps) {
                   <TableHead>Reports</TableHead>
                   <TableHead>Sensitive</TableHead>
                   <TableHead>Created</TableHead>
+                  <TableHead>Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -80,6 +89,11 @@ export default async function AdminPostsPage({ searchParams }: PageProps) {
                     <TableCell>{post.reports_count}</TableCell>
                     <TableCell>{post.is_sensitive ? 'yes' : 'no'}</TableCell>
                     <TableCell>{formatAdminDate(post.created_at)}</TableCell>
+                    <TableCell>
+                      <Button asChild variant="outline" size="sm">
+                        <Link href={selectionHref(params, post.id)}>Open</Link>
+                      </Button>
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -88,12 +102,15 @@ export default async function AdminPostsPage({ searchParams }: PageProps) {
         )}
       </div>
 
-      <aside className="space-y-4 rounded-md border border-border bg-card p-4">
-        {selected ? (
-          <>
+      {selected ? (
+        <AdminDetailDialog
+          title="Post detail"
+          description={`@${selected.username} · ${formatAdminDate(selected.created_at)}`}
+          closeHref={closeHref(params)}
+        >
+          <div className="space-y-4">
             <div>
-              <h2 className="text-lg font-semibold">Post detail</h2>
-              <p className="text-sm text-muted-foreground">@{selected.username} · {formatAdminDate(selected.created_at)}</p>
+              <p className="text-sm text-muted-foreground">Post content</p>
             </div>
             <p className="max-h-72 overflow-auto whitespace-pre-wrap rounded-md border border-border bg-background p-3 text-sm">
               {selected.content || 'Empty post'}
@@ -148,11 +165,9 @@ export default async function AdminPostsPage({ searchParams }: PageProps) {
               )}
               {!canWrite ? <p className="text-xs text-muted-foreground">Read-only role</p> : null}
             </div>
-          </>
-        ) : (
-          <EmptyState label="Select a post" />
-        )}
-      </aside>
+          </div>
+        </AdminDetailDialog>
+      ) : null}
     </section>
   )
 }

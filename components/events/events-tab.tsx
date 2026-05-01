@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useCallback, useState } from "react"
 import { Plus } from "lucide-react"
 import useSWR from "swr"
 
@@ -44,6 +44,9 @@ export default function EventsTab() {
     revalidateOnFocus: true,
   })
   const events = data?.events ?? []
+  const handleEventsChange = useCallback(() => {
+    void mutate()
+  }, [mutate])
 
   const joinEvent = async (eventId: string) => {
     setJoiningEventId(eventId)
@@ -236,9 +239,7 @@ export default function EventsTab() {
         <EventRoomModal
           eventId={activeEventId}
           onClose={() => setActiveEventId(null)}
-          onEventsChange={() => {
-            void mutate()
-          }}
+          onEventsChange={handleEventsChange}
         />
       ) : null}
     </div>

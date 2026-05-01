@@ -1,6 +1,6 @@
 "use client"
 
-import { Flag, Hand, LogOut, MicOff, Power, Video, VideoOff } from "lucide-react"
+import { Flag, Hand, LogOut, Mic, MicOff, Power, Trash2, Video, VideoOff } from "lucide-react"
 
 import type { Event as LiveEvent, EventParticipant, EventRole } from "@/lib/events/types"
 
@@ -12,9 +12,12 @@ export default function EventControls({
   onRaiseHand,
   onLeave,
   onEnd,
+  onDelete,
   onToggleCamera,
-  onMuteSelf,
+  onToggleMicrophone,
   onReportEvent,
+  mediaControlsDisabled,
+  mediaControlsDisabledReason,
 }: {
   event: LiveEvent
   currentUserRole: EventRole | null
@@ -23,13 +26,18 @@ export default function EventControls({
   onRaiseHand: () => void
   onLeave: () => void
   onEnd: () => void
+  onDelete: () => void
   onToggleCamera: (enabled: boolean) => void
-  onMuteSelf: () => void
+  onToggleMicrophone: (enabled: boolean) => void
   onReportEvent: () => void
+  mediaControlsDisabled?: boolean
+  mediaControlsDisabledReason?: string | null
 }) {
   const isHost = currentUserRole === "host"
   const canUseCamera = event.event_type === "video" && (currentUserRole === "host" || currentUserRole === "speaker")
   const isCameraOn = currentParticipant?.camera_status === "on"
+  const canUseMicrophone = currentUserRole === "host" || currentUserRole === "speaker"
+  const isMicrophoneOn = currentParticipant?.mic_status === "unmuted"
   const canRaiseHand = currentUserRole === "listener"
   const handRaised = Boolean(currentParticipant?.hand_raised)
   const isEnded = event.status === "ended"
@@ -55,17 +63,24 @@ export default function EventControls({
         <button
           type="button"
           onClick={() => onToggleCamera(!isCameraOn)}
-          disabled={pendingAction === "camera"}
+          disabled={pendingAction === "camera" || mediaControlsDisabled}
           style={controlButtonStyle(isCameraOn ? "ghost" : "primary")}
+          title={mediaControlsDisabled ? mediaControlsDisabledReason ?? undefined : undefined}
         >
           {isCameraOn ? <VideoOff size={16} /> : <Video size={16} />}
           <span>{isCameraOn ? "Stop video" : "Start video"}</span>
         </button>
       ) : null}
-      {!isEnded && (currentUserRole === "host" || currentUserRole === "speaker") ? (
-        <button type="button" onClick={onMuteSelf} disabled={pendingAction === "mute"} style={controlButtonStyle("ghost")}>
-          <MicOff size={16} />
-          <span>Mute</span>
+      {!isEnded && canUseMicrophone ? (
+        <button
+          type="button"
+          onClick={() => onToggleMicrophone(!isMicrophoneOn)}
+          disabled={pendingAction === "mute" || mediaControlsDisabled}
+          style={controlButtonStyle(isMicrophoneOn ? "ghost" : "primary")}
+          title={mediaControlsDisabled ? mediaControlsDisabledReason ?? undefined : undefined}
+        >
+          {isMicrophoneOn ? <MicOff size={16} /> : <Mic size={16} />}
+          <span>{isMicrophoneOn ? "Mute" : "Unmute"}</span>
         </button>
       ) : null}
       <button type="button" onClick={onReportEvent} disabled={pendingAction === "report"} style={controlButtonStyle("ghost")}>
@@ -80,6 +95,12 @@ export default function EventControls({
         <button type="button" onClick={onEnd} disabled={pendingAction === "end"} style={controlButtonStyle("danger")}>
           <Power size={16} />
           <span>End Event</span>
+        </button>
+      ) : null}
+      {isHost ? (
+        <button type="button" onClick={onDelete} disabled={pendingAction === "delete"} style={controlButtonStyle("danger")}>
+          <Trash2 size={16} />
+          <span>Delete Event</span>
         </button>
       ) : null}
     </div>

@@ -2,13 +2,16 @@
 
 import { VideoOff } from "lucide-react"
 
+import { LiveKitVideoTrack, type EventMediaTrack } from "@/components/events/livekit-room"
 import UserAvatar from "@/components/user-avatar"
 import type { EventParticipant } from "@/lib/events/types"
 
 export default function VideoGrid({
   speakers,
+  videoTracks,
 }: {
   speakers: EventParticipant[]
+  videoTracks?: Map<string, EventMediaTrack>
 }) {
   return (
     <div
@@ -20,6 +23,7 @@ export default function VideoGrid({
     >
       {speakers.map((participant) => {
         const isCameraOn = participant.camera_status === "on"
+        const mediaTrack = videoTracks?.get(participant.user_id)
 
         return (
           <div
@@ -48,7 +52,9 @@ export default function VideoGrid({
                   : "transparent",
               }}
             />
-            {isCameraOn ? (
+            {isCameraOn && mediaTrack ? (
+              <LiveKitVideoTrack mediaTrack={mediaTrack} />
+            ) : isCameraOn ? (
               <div
                 aria-hidden
                 style={{

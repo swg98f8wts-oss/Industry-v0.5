@@ -72,6 +72,9 @@ export default function CreateEventModal({
         alignItems: "flex-end",
         justifyContent: "center",
         fontFamily: "var(--font-sans)",
+        overflowY: "auto",
+        WebkitOverflowScrolling: "touch",
+        paddingTop: "env(safe-area-inset-top)",
       }}
       onClick={onClose}
     >
@@ -79,8 +82,9 @@ export default function CreateEventModal({
         style={{
           width: "100%",
           maxWidth: "600px",
-          maxHeight: "92dvh",
-          overflowY: "auto",
+          height: "min(92dvh, 720px)",
+          minHeight: 0,
+          overflow: "hidden",
           background: "var(--ui-panel)",
           border: "1px solid var(--ui-border-strong)",
           borderBottom: "none",
@@ -88,10 +92,12 @@ export default function CreateEventModal({
           padding: "18px",
           paddingBottom: "max(18px, env(safe-area-inset-bottom))",
           boxShadow: "0 24px 80px -44px var(--ui-shadow)",
+          display: "flex",
+          flexDirection: "column",
         }}
         onClick={(event) => event.stopPropagation()}
       >
-        <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "16px" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "10px", marginBottom: "16px", flexShrink: 0 }}>
           <button
             type="button"
             onClick={onClose}
@@ -116,7 +122,17 @@ export default function CreateEventModal({
           <div style={{ width: 34 }} />
         </div>
 
-        <div style={{ display: "grid", gap: "12px" }}>
+        <div
+          style={{
+            display: "grid",
+            gap: "12px",
+            minHeight: 0,
+            overflowY: "auto",
+            overscrollBehavior: "contain",
+            WebkitOverflowScrolling: "touch",
+            paddingBottom: "max(8px, env(safe-area-inset-bottom))",
+          }}
+        >
           <input
             value={title}
             onChange={(event) => setTitle(event.target.value.slice(0, 120))}

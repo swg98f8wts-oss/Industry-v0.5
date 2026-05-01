@@ -1,3 +1,5 @@
+import { AccessToken, RoomServiceClient, TrackSource, TrackType } from 'livekit-server-sdk'
+
 import { readEnv } from '@/lib/server/env'
 import type {
   CreateJoinTokenInput,
@@ -15,52 +17,143 @@ export class LiveKitProvider implements RealtimeProvider {
   private readonly apiKey = readEnv('LIVEKIT_API_KEY')
   private readonly apiSecret = readEnv('LIVEKIT_API_SECRET')
   private readonly livekitUrl = readEnv('LIVEKIT_URL')
+  private roomServiceClient: RoomServiceClient | null = null
 
   private get isConfigured() {
     return Boolean(this.apiKey && this.apiSecret && this.livekitUrl)
   }
 
-  async createRoom(input: CreateRealtimeRoomInput): Promise<CreateRealtimeRoomResult> {
-    // TODO(LiveKit): use LIVEKIT_API_KEY, LIVEKIT_API_SECRET, and LIVEKIT_URL to create
-    // a real room. Keep eventType on the room metadata so audio and video rooms can
-    // enforce different publish policies in the provider layer.
-    if (!this.isConfigured) {
-      return { providerRoomId: `livekit-unconfigured-${input.eventType}-${input.eventId}` }
+  private get clientUrl() {
+    if (!this.livekitUrl) {
+      return null
     }
 
-    return { providerRoomId: `livekit-${input.eventType}-${input.eventId}` }
+    if (this.livekitUrl.startsWith('https://')) {
+      return this.livekitUrl.replace(/^https:\/\//, 'wss://')
+    }
+
+    if (this.livekitUrl.startsWith('http://')) {
+      return this.livekitUrl.replace(/^http:\/\//, 'ws://')
+    }
+
+    return this.livekitUrl
+  }
+
+  private get serviceUrl() {
+    if (!this.livekitUrl) {
+      return null
+    }
+
+    if (this.livekitUrl.startsWith('wss://')) {
+      return this.livekitUrl.replace(/^wss:\/\//, 'https://')
+    }
+
+    if (this.livekitUrl.startsWith('ws://')) {
+      return this.livekitUrl.replace(/^ws:\/\//, 'http://')
+    }
+
+    return this.livekitUrl
+  }
+
+  private getRoomServiceClient() {
+    if (!this.isConfigured || !this.serviceUrl) {
+      return null
+    }
+
+    if (!this.roomServiceClient) {
+      this.roomServiceClient = new RoomServiceClient(this.serviceUrl, this.apiKey, this.apiSecret)
+    }
+
+    return this.roomServiceClient
+  }
+
+  private buildRoomName(eventId: string) {
+    return `event-${eventId}`
+  }
+
+  private getRoomNames(eventId: string, providerRoomId: string | null | undefined) {
+    return [...new Set([this.buildRoomName(eventId), providerRoomId].filter(Boolean) as string[])]
+  }
+
+  async createRoom(input: CreateRealtimeRoomInput): Promise<CreateRealtimeRoomResult> {
+    const providerRoomId = this.buildRoomName(input.eventId)
+    return { providerRoomId }
   }
 
   async createJoinToken(input: CreateJoinTokenInput): Promise<CreateJoinTokenResult> {
-    // TODO(LiveKit): generate an AccessToken with VideoGrant for input.providerRoomId.
-    // Permissions must come from input.permissions only:
-    // - listener: subscribe-only, no audio/video/data publishing.
-    // - speaker: publish audio; publish video only for video events.
-    // - host: publish audio; publish video only for video events.
-    // Never expose LIVEKIT_API_SECRET to the frontend.
+    if (!this.isConfigured) {
+      return {
+        token: `livekit-unconfigured-token:${input.providerRoomId}:${input.userId}`,
+        providerUrl: null,
+        roomId: input.providerRoomId,
+        permissions: input.permissions,
+      }
+    }
+
+    const providerRoomId = this.buildRoomName(input.eventId)
+    const canPublishSources = [
+      input.permissions.canPublishAudio ? TrackSource.MICROPHONE : null,
+      input.permissions.canPublishVideo ? TrackSource.CAMERA : null,
+    ].filter((source): source is TrackSource => source !== null)
+
+    const accessToken = new AccessToken(this.apiKey, this.apiSecret, {
+      identity: input.userId,
+      name: input.displayName,
+      ttl: '2h',
+      metadata: JSON.stringify({
+        eventId: input.eventId,
+        role: input.role,
+        eventType: input.eventType,
+      }),
+    })
+    accessToken.addGrant({
+      roomJoin: true,
+      room: providerRoomId,
+      canPublish: canPublishSources.length > 0,
+      canPublishSources,
+      canSubscribe: input.permissions.canSubscribe,
+      canPublishData: input.permissions.canPublishData,
+    })
+
     return {
-      token: this.isConfigured
-        ? `livekit-token-skeleton:${input.providerRoomId}:${input.userId}`
-        : `livekit-unconfigured-token:${input.providerRoomId}:${input.userId}`,
-      providerUrl: this.livekitUrl ?? null,
-      roomId: input.providerRoomId,
+      token: await accessToken.toJwt(),
+      providerUrl: this.clientUrl,
+      roomId: providerRoomId,
       permissions: input.permissions,
     }
   }
 
-  async endRoom(_input: EndRealtimeRoomInput): Promise<void> {
-    // TODO(LiveKit): delete or close the LiveKit room by providerRoomId.
+  async endRoom(input: EndRealtimeRoomInput): Promise<void> {
+    for (const roomName of this.getRoomNames(input.eventId, input.providerRoomId)) {
+      await this.getRoomServiceClient()?.deleteRoom(roomName).catch(() => {})
+    }
   }
 
-  async removeParticipant(_input: RemoveParticipantInput): Promise<void> {
-    // TODO(LiveKit): remove a participant from the room by identity.
+  async removeParticipant(input: RemoveParticipantInput): Promise<void> {
+    for (const roomName of this.getRoomNames(input.eventId, input.providerRoomId)) {
+      await this.getRoomServiceClient()?.removeParticipant(roomName, input.userId).catch(() => {})
+    }
   }
 
-  async muteParticipant(_input: MuteParticipantInput): Promise<void> {
-    // TODO(LiveKit): mute participant audio tracks from the server side.
+  async muteParticipant(input: MuteParticipantInput): Promise<void> {
+    for (const roomName of this.getRoomNames(input.eventId, input.providerRoomId)) {
+      const participant = await this.getRoomServiceClient()?.getParticipant(roomName, input.userId).catch(() => null)
+      for (const track of participant?.tracks ?? []) {
+        if (track.sid && (track.type === TrackType.AUDIO || track.source === TrackSource.MICROPHONE)) {
+          await this.getRoomServiceClient()?.mutePublishedTrack(roomName, input.userId, track.sid, true).catch(() => {})
+        }
+      }
+    }
   }
 
-  async disableParticipantVideo(_input: DisableParticipantVideoInput): Promise<void> {
-    // TODO(LiveKit): disable participant camera/video tracks from the server side.
+  async disableParticipantVideo(input: DisableParticipantVideoInput): Promise<void> {
+    for (const roomName of this.getRoomNames(input.eventId, input.providerRoomId)) {
+      const participant = await this.getRoomServiceClient()?.getParticipant(roomName, input.userId).catch(() => null)
+      for (const track of participant?.tracks ?? []) {
+        if (track.sid && (track.type === TrackType.VIDEO || track.source === TrackSource.CAMERA)) {
+          await this.getRoomServiceClient()?.mutePublishedTrack(roomName, input.userId, track.sid, true).catch(() => {})
+        }
+      }
+    }
   }
 }

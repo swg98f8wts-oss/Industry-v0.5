@@ -1,10 +1,11 @@
 "use client"
 
-import { useEffect, useMemo, useState } from "react"
-import { Headphones, Video, X } from "lucide-react"
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
+import { Headphones, Mic, MicOff, Radio, Video, X } from "lucide-react"
 import useSWR from "swr"
 
 import EventControls from "@/components/events/event-controls"
+import LiveKitRoom, { type EventMediaController, type EventMediaTrack } from "@/components/events/livekit-room"
 import ParticipantList from "@/components/events/participant-list"
 import VideoGrid from "@/components/events/video-grid"
 import type {
@@ -33,6 +34,18 @@ async function fetcher(url: string) {
   return data
 }
 
+function getLocalMediaUnavailableReason() {
+  if (typeof window !== "undefined" && !window.isSecureContext) {
+    return "Microphone and camera require HTTPS or localhost."
+  }
+
+  if (!navigator.mediaDevices?.getUserMedia) {
+    return "Microphone and camera are not available in this browser."
+  }
+
+  return null
+}
+
 export default function EventRoomModal({
   eventId,
   onClose,
@@ -44,6 +57,10 @@ export default function EventRoomModal({
 }) {
   const [pendingAction, setPendingAction] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [mediaController, setMediaController] = useState<EventMediaController | null>(null)
+  const [mediaStatus, setMediaStatus] = useState<string | null>(null)
+  const [mediaUnavailableReason, setMediaUnavailableReason] = useState<string | null>("Checking media devices...")
+  const [videoTracks, setVideoTracks] = useState<Map<string, EventMediaTrack>>(new Map())
   const {
     data,
     error: roomError,
@@ -70,6 +87,10 @@ export default function EventRoomModal({
     }
   }, [])
 
+  useEffect(() => {
+    setMediaUnavailableReason(getLocalMediaUnavailableReason())
+  }, [])
+
   const event = data?.event ?? null
   const currentUserRole = data?.currentUserRole ?? null
   const participants = useMemo(() => data?.participants ?? [], [data?.participants])
@@ -85,6 +106,45 @@ export default function EventRoomModal({
     () => participants.find((participant) => participant.user_id === data?.currentUserId) ?? null,
     [data?.currentUserId, participants],
   )
+  const mediaControlsDisabledReason = mediaUnavailableReason ?? (!mediaController && event?.status === "live" ? "Connecting to call controls..." : null)
+
+  const syncLocalMediaState = useCallback(async (state: { cameraEnabled?: boolean; microphoneEnabled?: boolean }) => {
+    const requests: Promise<Response>[] = []
+
+    if (typeof state.microphoneEnabled === "boolean") {
+      requests.push(fetch(`/api/events/${eventId}/mute`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ muted: !state.microphoneEnabled }),
+      }))
+    }
+
+    if (typeof state.cameraEnabled === "boolean") {
+      requests.push(fetch(`/api/events/${eventId}/camera`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: state.cameraEnabled }),
+      }))
+    }
+
+    if (requests.length === 0) {
+      return
+    }
+
+    try {
+      const responses = await Promise.all(requests)
+      const failedResponse = responses.find((response) => !response.ok)
+      if (failedResponse) {
+        const payload = await failedResponse.json().catch(() => null)
+        throw new Error(payload?.error || "Could not update media state")
+      }
+
+      await mutate()
+      onEventsChange()
+    } catch (mediaError) {
+      setError(mediaError instanceof Error ? mediaError.message : "Could not update media state")
+    }
+  }, [eventId, mutate, onEventsChange])
 
   const postAction = async (action: string, body?: Record<string, unknown>, pendingKey = action) => {
     setPendingAction(pendingKey)
@@ -142,6 +202,7 @@ export default function EventRoomModal({
   const leaveRoom = async () => {
     const success = await postAction("leave", undefined, "leave")
     if (success) {
+      mediaController?.disconnect()
       onClose()
     }
   }
@@ -151,7 +212,89 @@ export default function EventRoomModal({
       return
     }
 
-    void postAction("end", undefined, "end")
+    void (async () => {
+      const success = await postAction("end", undefined, "end")
+      if (success) {
+        mediaController?.disconnect()
+        onClose()
+      }
+    })()
+  }
+
+  const deleteEvent = () => {
+    if (typeof window !== "undefined" && !window.confirm("Delete Event?")) {
+      return
+    }
+
+    void (async () => {
+      setPendingAction("delete")
+      setError(null)
+
+      try {
+        const response = await fetch(`/api/events/${eventId}`, { method: "DELETE" })
+        const payload = await response.json().catch(() => null)
+
+        if (!response.ok) {
+          throw new Error(payload?.error || "Could not delete event")
+        }
+
+        onEventsChange()
+        mediaController?.disconnect()
+        onClose()
+      } catch (deleteError) {
+        setError(deleteError instanceof Error ? deleteError.message : "Could not delete event")
+      } finally {
+        setPendingAction(null)
+      }
+    })()
+  }
+
+  const toggleLocalCamera = async (enabled: boolean) => {
+    if (!mediaController) {
+      setError("Call controls are still connecting. Try again in a moment.")
+      return
+    }
+
+    if (mediaControlsDisabledReason) {
+      setError(mediaControlsDisabledReason)
+      return
+    }
+
+    setPendingAction("camera")
+    setError(null)
+
+    try {
+      await mediaController.setCameraEnabled(enabled)
+      await syncLocalMediaState({ cameraEnabled: enabled })
+    } catch (cameraError) {
+      setError(cameraError instanceof Error ? cameraError.message : "Could not update camera")
+    } finally {
+      setPendingAction(null)
+    }
+  }
+
+  const toggleLocalMicrophone = async (enabled: boolean) => {
+    if (!mediaController) {
+      setError("Call controls are still connecting. Try again in a moment.")
+      return
+    }
+
+    if (mediaControlsDisabledReason) {
+      setError(mediaControlsDisabledReason)
+      return
+    }
+
+    setPendingAction("mute")
+    setError(null)
+
+    try {
+      await mediaController.setMicrophoneEnabled(enabled)
+      await syncLocalMediaState({ microphoneEnabled: enabled })
+    } catch (microphoneError) {
+      setError(microphoneError instanceof Error ? microphoneError.message : "Could not update microphone")
+    } finally {
+      setPendingAction(null)
+    }
   }
 
   return (
@@ -164,7 +307,10 @@ export default function EventRoomModal({
         background: "var(--ui-bg)",
         color: "var(--ui-text)",
         fontFamily: "var(--font-sans)",
+        height: "100dvh",
         overflowY: "auto",
+        overscrollBehaviorY: "contain",
+        WebkitOverflowScrolling: "touch",
       }}
     >
       <div style={{ minHeight: "100dvh", maxWidth: "760px", margin: "0 auto", display: "flex", flexDirection: "column" }}>
@@ -229,7 +375,7 @@ export default function EventRoomModal({
           ) : null}
         </div>
 
-        <div style={{ flex: 1, padding: "16px", paddingBottom: "max(24px, env(safe-area-inset-bottom))", display: "grid", gap: "16px", alignContent: "start" }}>
+        <div style={{ flex: 1, minHeight: 0, padding: "16px", paddingBottom: "max(24px, env(safe-area-inset-bottom))", display: "grid", gap: "16px", alignContent: "start" }}>
           {isLoading ? (
             <div style={{ padding: "52px 16px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "14px" }}>
               Loading...
@@ -240,6 +386,17 @@ export default function EventRoomModal({
             </div>
           ) : (
             <>
+              <LiveKitRoom
+                eventId={eventId}
+                eventType={event.event_type}
+                active={event.status === "live"}
+                onControllerChange={setMediaController}
+                onError={setError}
+                onLocalMediaChange={syncLocalMediaState}
+                onStatusChange={setMediaStatus}
+                onVideoTracksChange={setVideoTracks}
+              />
+
               <div
                 style={{
                   border: "1px solid var(--ui-border)",
@@ -296,8 +453,15 @@ export default function EventRoomModal({
                 </div>
               </div>
 
+              <CallStatusPanel
+                eventStatus={event.status}
+                mediaStatus={mediaStatus}
+                currentParticipant={currentParticipant}
+                mediaControlsDisabledReason={mediaControlsDisabledReason}
+              />
+
               {event.event_type === "video" ? (
-                <VideoGrid speakers={speakers} />
+                <VideoGrid speakers={speakers} videoTracks={videoTracks} />
               ) : null}
 
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "14px" }}>
@@ -343,15 +507,100 @@ export default function EventRoomModal({
                 onRaiseHand={() => { void postAction("raise-hand", undefined, "raise") }}
                 onLeave={() => { void leaveRoom() }}
                 onEnd={endEvent}
-                onToggleCamera={(enabled) => { void postAction("camera", { enabled }, "camera") }}
-                onMuteSelf={() => { void postAction("mute", undefined, "mute") }}
+                onDelete={deleteEvent}
+                onToggleCamera={(enabled) => { void toggleLocalCamera(enabled) }}
+                onToggleMicrophone={(enabled) => { void toggleLocalMicrophone(enabled) }}
                 onReportEvent={reportEvent}
+                mediaControlsDisabled={Boolean(mediaControlsDisabledReason)}
+                mediaControlsDisabledReason={mediaControlsDisabledReason}
               />
             </>
           )}
         </div>
       </div>
     </div>
+  )
+}
+
+function CallStatusPanel({
+  eventStatus,
+  mediaStatus,
+  currentParticipant,
+  mediaControlsDisabledReason,
+}: {
+  eventStatus: LiveEvent["status"]
+  mediaStatus: string | null
+  currentParticipant: EventParticipant | null
+  mediaControlsDisabledReason: string | null
+}) {
+  const callLabel = eventStatus === "live" ? mediaStatus ?? "Preparing call..." : "Event ended"
+  const isMicLive = currentParticipant?.mic_status === "unmuted"
+  const micLabel = currentParticipant
+    ? isMicLive
+      ? "Microphone live"
+      : "Microphone muted"
+    : "Listening"
+
+  return (
+    <div
+      style={{
+        border: "1px solid var(--ui-border)",
+        borderRadius: "18px",
+        background: "var(--ui-panel)",
+        padding: "12px",
+        display: "grid",
+        gap: "10px",
+      }}
+    >
+      <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+        <StatusPill
+          icon={<Radio size={14} />}
+          label={callLabel}
+          tone={callLabel === "Connected" ? "live" : "muted"}
+        />
+        <StatusPill
+          icon={isMicLive ? <Mic size={14} /> : <MicOff size={14} />}
+          label={micLabel}
+          tone={isMicLive ? "live" : "muted"}
+        />
+      </div>
+      {mediaControlsDisabledReason ? (
+        <div style={{ color: "var(--ui-muted)", fontSize: "12px", lineHeight: 1.45 }}>
+          {mediaControlsDisabledReason}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function StatusPill({
+  icon,
+  label,
+  tone,
+}: {
+  icon: ReactNode
+  label: string
+  tone: "live" | "muted"
+}) {
+  return (
+    <span
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: "7px",
+        minHeight: 28,
+        padding: "0 10px",
+        borderRadius: "999px",
+        background: tone === "live" ? "rgba(29, 155, 240, 0.14)" : "var(--ui-surface)",
+        color: tone === "live" ? "var(--ui-primary)" : "var(--ui-muted-strong)",
+        fontFamily: "var(--font-mono)",
+        fontSize: "11px",
+        fontWeight: 850,
+      }}
+    >
+      {icon}
+      {label}
+    </span>
   )
 }
 

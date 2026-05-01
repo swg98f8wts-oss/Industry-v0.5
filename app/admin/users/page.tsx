@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { AdminActionDialog, AdminRoleDialog } from '@/app/admin/_components/admin-action-dialog'
+import { AdminDetailDialog } from '@/app/admin/_components/admin-detail-dialog'
 import { AdminBadge, EmptyState, formatAdminDate, getParam, toSearchParams } from '@/app/admin/_components/admin-display'
 import { getAdminContext, getAdminUser, listAdminUsers } from '@/lib/admin'
 
@@ -17,6 +18,13 @@ function selectionHref(params: URLSearchParams, id: string) {
   return `/admin/users?${next.toString()}`
 }
 
+function closeHref(params: URLSearchParams) {
+  const next = new URLSearchParams(params)
+  next.delete('selected')
+  const query = next.toString()
+  return query ? `/admin/users?${query}` : '/admin/users'
+}
+
 export default async function AdminUsersPage({ searchParams }: PageProps) {
   const context = await getAdminContext()
   if (!context.ok) notFound()
@@ -24,7 +32,7 @@ export default async function AdminUsersPage({ searchParams }: PageProps) {
   const rawParams = await searchParams
   const params = toSearchParams(rawParams)
   const users = await listAdminUsers(params)
-  const selectedId = getParam(rawParams, 'selected') || users[0]?.id || ''
+  const selectedId = getParam(rawParams, 'selected')
   const selected = selectedId
     ? users.find((user) => user.id === selectedId) ?? await getAdminUser(selectedId)
     : null
@@ -32,7 +40,7 @@ export default async function AdminUsersPage({ searchParams }: PageProps) {
   const canModerate = context.admin.role === 'owner' || context.admin.role === 'admin' || context.admin.role === 'moderator'
 
   return (
-    <section className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+    <section className="space-y-4">
       <div className="space-y-4">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
@@ -73,6 +81,7 @@ export default async function AdminUsersPage({ searchParams }: PageProps) {
                   <TableHead>Posts</TableHead>
                   <TableHead>Reports</TableHead>
                   <TableHead>Created</TableHead>
+                  <TableHead>Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -90,6 +99,11 @@ export default async function AdminUsersPage({ searchParams }: PageProps) {
                     <TableCell>{user.posts_count}</TableCell>
                     <TableCell>{user.reports_count}</TableCell>
                     <TableCell>{formatAdminDate(user.created_at)}</TableCell>
+                    <TableCell>
+                      <Button asChild variant="outline" size="sm">
+                        <Link href={selectionHref(params, user.id)}>Open</Link>
+                      </Button>
+                    </TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -98,12 +112,15 @@ export default async function AdminUsersPage({ searchParams }: PageProps) {
         )}
       </div>
 
-      <aside className="space-y-4 rounded-md border border-border bg-card p-4">
-        {selected ? (
-          <>
+      {selected ? (
+        <AdminDetailDialog
+          title={`@${selected.username}`}
+          description={selected.display_name}
+          closeHref={closeHref(params)}
+        >
+          <div className="space-y-4">
             <div>
-              <h2 className="text-lg font-semibold">@{selected.username}</h2>
-              <p className="text-sm text-muted-foreground">{selected.display_name}</p>
+              <p className="text-sm text-muted-foreground">Account moderation</p>
             </div>
             <dl className="grid gap-3 text-sm">
               <div><dt className="text-muted-foreground">ID</dt><dd className="break-all font-mono text-xs">{selected.id}</dd></div>
@@ -159,11 +176,9 @@ export default async function AdminUsersPage({ searchParams }: PageProps) {
               )}
               {!canModerate ? <p className="text-xs text-muted-foreground">Read-only role</p> : null}
             </div>
-          </>
-        ) : (
-          <EmptyState label="Select a user" />
-        )}
-      </aside>
+          </div>
+        </AdminDetailDialog>
+      ) : null}
     </section>
   )
 }

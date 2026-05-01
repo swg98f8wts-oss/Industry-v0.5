@@ -98,6 +98,14 @@ export async function POST(
       permissions,
     })
 
+    if (token.roomId && token.roomId !== joined.provider_room_id) {
+      await withDbRetry((db) => db`
+        UPDATE events
+        SET provider_room_id = ${token.roomId}
+        WHERE id = ${joined.id}
+      `)
+    }
+
     return NextResponse.json({ token, role: joined.role, permissions })
   } catch (error) {
     console.error('Event join error:', error)
