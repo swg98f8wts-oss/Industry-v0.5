@@ -2,7 +2,14 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 
-import type { Room as LiveKitRoomInstance } from "livekit-client"
+import type {
+  LocalParticipant,
+  LocalTrackPublication,
+  RemoteParticipant,
+  RemoteTrack,
+  RemoteTrackPublication,
+  Room as LiveKitRoomInstance,
+} from "livekit-client"
 
 export type EventMediaTrack = {
   id: string
@@ -16,6 +23,7 @@ export type EventMediaTrack = {
 
 export type EventMediaController = {
   disconnect: () => void
+  startAudio: () => Promise<void>
   setCameraEnabled: (enabled: boolean) => Promise<void>
   setMicrophoneEnabled: (enabled: boolean) => Promise<void>
 }
@@ -31,6 +39,7 @@ type JoinResponse = {
 type TrackPublicationLike = {
   track?: EventMediaTrack["track"] | null
   source?: string
+  trackSid?: string
 }
 
 type ParticipantLike = {
@@ -39,6 +48,7 @@ type ParticipantLike = {
 }
 
 type LocalMediaKind = "camera" | "microphone"
+type MediaTrackSource = "microphone" | "camera"
 
 function getMediaUnavailableMessage(kind: "microphone" | "camera") {
   if (typeof window !== "undefined" && !window.isSecureContext) {
@@ -59,29 +69,51 @@ function assertMediaAvailable(kind: "microphone" | "camera") {
   }
 }
 
+function getMediaTrackSource(publication: TrackPublicationLike): MediaTrackSource | null {
+  return publication.source === "microphone" || publication.source === "camera" ? publication.source : null
+}
+
+function buildMediaTrack(
+  participantIdentity: string,
+  isLocal: boolean,
+  publication: TrackPublicationLike,
+  publicationId: string,
+  trackOverride?: EventMediaTrack["track"] | null,
+) {
+  const source = getMediaTrackSource(publication)
+  const track = trackOverride ?? publication.track
+
+  if (!source || !track) {
+    return null
+  }
+
+  return {
+    source,
+    mediaTrack: {
+      id: `${isLocal ? "local" : participantIdentity}:${publication.trackSid ?? publicationId}`,
+      participantIdentity,
+      isLocal,
+      track,
+    },
+  }
+}
+
 function getPublishedTracks(participant: ParticipantLike, isLocal: boolean) {
   const audioTracks: EventMediaTrack[] = []
   const videoTracks: EventMediaTrack[] = []
 
   participant.trackPublications.forEach((publication, publicationId) => {
-    const track = publication.track
-    if (!track) {
+    const builtTrack = buildMediaTrack(participant.identity, isLocal, publication, publicationId)
+    if (!builtTrack) {
       return
     }
 
-    const mediaTrack = {
-      id: `${isLocal ? "local" : participant.identity}:${publicationId}`,
-      participantIdentity: participant.identity,
-      isLocal,
-      track,
+    if (builtTrack.source === "microphone") {
+      audioTracks.push(builtTrack.mediaTrack)
     }
 
-    if (publication.source === "microphone") {
-      audioTracks.push(mediaTrack)
-    }
-
-    if (publication.source === "camera") {
-      videoTracks.push(mediaTrack)
+    if (builtTrack.source === "camera") {
+      videoTracks.push(builtTrack.mediaTrack)
     }
   })
 
@@ -127,7 +159,20 @@ function LiveKitAudioTrack({ mediaTrack }: { mediaTrack: EventMediaTrack }) {
     }
   }, [mediaTrack])
 
-  return <audio ref={audioRef} autoPlay playsInline style={{ display: "none" }} />
+  return (
+    <audio
+      ref={audioRef}
+      autoPlay
+      playsInline
+      style={{
+        position: "absolute",
+        width: 1,
+        height: 1,
+        opacity: 0,
+        pointerEvents: "none",
+      }}
+    />
+  )
 }
 
 export function LiveKitVideoTrack({ mediaTrack }: { mediaTrack: EventMediaTrack }) {
@@ -172,6 +217,7 @@ export default function LiveKitRoom({
   onControllerChange,
   onError,
   onStatusChange,
+  onAudioPlaybackBlockedChange,
   onVideoTracksChange,
 }: {
   eventId: string
@@ -180,6 +226,7 @@ export default function LiveKitRoom({
   onControllerChange: (controller: EventMediaController | null) => void
   onError: (message: string | null) => void
   onStatusChange: (status: string | null) => void
+  onAudioPlaybackBlockedChange: (blocked: boolean) => void
   onVideoTracksChange: (tracks: Map<string, EventMediaTrack>) => void
 }) {
   const [audioTracks, setAudioTracks] = useState<EventMediaTrack[]>([])
@@ -187,6 +234,7 @@ export default function LiveKitRoom({
     onControllerChange,
     onError,
     onStatusChange,
+    onAudioPlaybackBlockedChange,
     onVideoTracksChange,
   })
 
@@ -195,15 +243,17 @@ export default function LiveKitRoom({
       onControllerChange,
       onError,
       onStatusChange,
+      onAudioPlaybackBlockedChange,
       onVideoTracksChange,
     }
-  }, [onControllerChange, onError, onStatusChange, onVideoTracksChange])
+  }, [onControllerChange, onError, onStatusChange, onAudioPlaybackBlockedChange, onVideoTracksChange])
 
   const resetMedia = useMemo(
     () => () => {
       setAudioTracks([])
       callbackRefs.current.onVideoTracksChange(new Map())
       callbackRefs.current.onControllerChange(null)
+      callbackRefs.current.onAudioPlaybackBlockedChange(false)
     },
     [],
   )
@@ -217,9 +267,16 @@ export default function LiveKitRoom({
     const abortController = new AbortController()
     let cancelled = false
     let room: LiveKitRoomInstance | null = null
+    const audioTrackMap = new Map<string, EventMediaTrack>()
+    const videoTrackMap = new Map<string, EventMediaTrack>()
     const localMediaOperationQueues = {
       camera: Promise.resolve(),
       microphone: Promise.resolve(),
+    }
+
+    const publishTrackState = () => {
+      setAudioTracks(Array.from(audioTrackMap.values()))
+      callbackRefs.current.onVideoTracksChange(new Map(videoTrackMap))
     }
 
     const refreshTracks = () => {
@@ -228,8 +285,88 @@ export default function LiveKitRoom({
       }
 
       const tracks = collectRoomTracks(room)
-      setAudioTracks(tracks.audioTracks)
-      callbackRefs.current.onVideoTracksChange(tracks.videoTracks)
+      audioTrackMap.clear()
+      videoTrackMap.clear()
+
+      for (const track of tracks.audioTracks) {
+        audioTrackMap.set(track.id, track)
+      }
+
+      tracks.videoTracks.forEach((track, participantIdentity) => {
+        videoTrackMap.set(participantIdentity, track)
+      })
+
+      publishTrackState()
+    }
+
+    const upsertMediaTrack = (
+      participantIdentity: string,
+      isLocal: boolean,
+      publication: TrackPublicationLike,
+      trackOverride?: EventMediaTrack["track"] | null,
+    ) => {
+      const builtTrack = buildMediaTrack(
+        participantIdentity,
+        isLocal,
+        publication,
+        publication.trackSid ?? `${participantIdentity}:${publication.source ?? "unknown"}`,
+        trackOverride,
+      )
+
+      if (!builtTrack) {
+        return
+      }
+
+      if (builtTrack.source === "microphone" && !isLocal) {
+        audioTrackMap.set(builtTrack.mediaTrack.id, builtTrack.mediaTrack)
+      }
+
+      if (builtTrack.source === "camera") {
+        videoTrackMap.set(participantIdentity, builtTrack.mediaTrack)
+      }
+
+      publishTrackState()
+    }
+
+    const removeMediaTrack = (
+      participantIdentity: string,
+      isLocal: boolean,
+      publication: TrackPublicationLike,
+    ) => {
+      const source = getMediaTrackSource(publication)
+      const mediaTrackId = `${isLocal ? "local" : participantIdentity}:${publication.trackSid ?? `${participantIdentity}:${publication.source ?? "unknown"}`}`
+
+      if (source === "microphone" && !isLocal) {
+        audioTrackMap.delete(mediaTrackId)
+      }
+
+      if (source === "camera") {
+        videoTrackMap.delete(participantIdentity)
+      }
+
+      publishTrackState()
+    }
+
+    const updateAudioPlaybackState = () => {
+      if (!room || cancelled) {
+        return
+      }
+
+      const blocked = !room.canPlaybackAudio
+      callbackRefs.current.onAudioPlaybackBlockedChange(blocked)
+
+      if (blocked) {
+        callbackRefs.current.onStatusChange("Tap Enable audio")
+      }
+    }
+
+    const startAudio = async () => {
+      if (!room || cancelled) {
+        throw new Error("Call controls are reconnecting. Try again in a moment.")
+      }
+
+      await room.startAudio()
+      updateAudioPlaybackState()
     }
 
     const enqueueLocalMediaOperation = (kind: LocalMediaKind, operationFactory: () => Promise<void>) => {
@@ -277,14 +414,35 @@ export default function LiveKitRoom({
       }
 
       room = new Room({ adaptiveStream: true, dynacast: true })
-      room.on(RoomEvent.TrackSubscribed, refreshTracks)
-      room.on(RoomEvent.TrackUnsubscribed, refreshTracks)
+      room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
+        upsertMediaTrack(
+          (participant as RemoteParticipant).identity,
+          false,
+          publication as RemoteTrackPublication,
+          track as RemoteTrack,
+        )
+      })
+      room.on(RoomEvent.TrackUnsubscribed, (_track, publication, participant) => {
+        removeMediaTrack((participant as RemoteParticipant).identity, false, publication as RemoteTrackPublication)
+      })
       room.on(RoomEvent.TrackPublished, refreshTracks)
-      room.on(RoomEvent.TrackUnpublished, refreshTracks)
-      room.on(RoomEvent.LocalTrackPublished, refreshTracks)
-      room.on(RoomEvent.LocalTrackUnpublished, refreshTracks)
+      room.on(RoomEvent.TrackUnpublished, (publication, participant) => {
+        removeMediaTrack((participant as RemoteParticipant).identity, false, publication as RemoteTrackPublication)
+      })
+      room.on(RoomEvent.LocalTrackPublished, (publication, participant) => {
+        upsertMediaTrack(
+          (participant as LocalParticipant).identity,
+          true,
+          publication as LocalTrackPublication,
+          (publication as LocalTrackPublication).track,
+        )
+      })
+      room.on(RoomEvent.LocalTrackUnpublished, (publication, participant) => {
+        removeMediaTrack((participant as LocalParticipant).identity, true, publication as LocalTrackPublication)
+      })
       room.on(RoomEvent.ParticipantConnected, refreshTracks)
       room.on(RoomEvent.ParticipantDisconnected, refreshTracks)
+      room.on(RoomEvent.AudioPlaybackStatusChanged, updateAudioPlaybackState)
       room.on(RoomEvent.Disconnected, () => {
         if (cancelled) {
           return
@@ -294,15 +452,15 @@ export default function LiveKitRoom({
         callbackRefs.current.onStatusChange("Disconnected")
       })
 
-      await room.connect(providerUrl, participantToken)
+      await room.connect(providerUrl, participantToken, { autoSubscribe: true })
       if (cancelled || !room) {
         return
       }
 
-      await room.startAudio().catch(() => {})
       callbackRefs.current.onStatusChange("Connected")
       callbackRefs.current.onControllerChange({
         disconnect: () => room?.disconnect(),
+        startAudio,
         setCameraEnabled: async (enabled) => {
           if (enabled) {
             assertMediaAvailable("camera")
@@ -319,6 +477,9 @@ export default function LiveKitRoom({
             await room?.localParticipant.setMicrophoneEnabled(enabled)
           })
         },
+      })
+      await startAudio().catch(() => {
+        updateAudioPlaybackState()
       })
       refreshTracks()
     }

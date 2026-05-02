@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react"
-import { Headphones, Mic, MicOff, Radio, Video, X } from "lucide-react"
+import { Headphones, Mic, MicOff, Radio, Video, Volume2, X } from "lucide-react"
 import useSWR from "swr"
 
 import EventControls from "@/components/events/event-controls"
@@ -59,6 +59,7 @@ export default function EventRoomModal({
   const [error, setError] = useState<string | null>(null)
   const [mediaController, setMediaController] = useState<EventMediaController | null>(null)
   const [mediaStatus, setMediaStatus] = useState<string | null>(null)
+  const [audioPlaybackBlocked, setAudioPlaybackBlocked] = useState(false)
   const [mediaUnavailableReason, setMediaUnavailableReason] = useState<string | null>("Checking media devices...")
   const [videoTracks, setVideoTracks] = useState<Map<string, EventMediaTrack>>(new Map())
   const {
@@ -219,6 +220,25 @@ export default function EventRoomModal({
     }
   }
 
+  const enableAudioPlayback = async () => {
+    if (!mediaController) {
+      setError("Call controls are still connecting. Try again in a moment.")
+      return
+    }
+
+    setPendingAction("audio-playback")
+    setError(null)
+
+    try {
+      await mediaController.startAudio()
+      setAudioPlaybackBlocked(false)
+    } catch (audioError) {
+      setError(audioError instanceof Error ? audioError.message : "Could not enable audio playback")
+    } finally {
+      setPendingAction(null)
+    }
+  }
+
   const endEvent = () => {
     if (typeof window !== "undefined" && !window.confirm("End Event?")) {
       return
@@ -276,6 +296,7 @@ export default function EventRoomModal({
     setError(null)
 
     try {
+      await mediaController.startAudio().catch(() => {})
       await mediaController.setCameraEnabled(enabled)
       await syncLocalMediaState({ cameraEnabled: enabled })
     } catch (cameraError) {
@@ -300,6 +321,7 @@ export default function EventRoomModal({
     setError(null)
 
     try {
+      await mediaController.startAudio().catch(() => {})
       await mediaController.setMicrophoneEnabled(enabled)
       await syncLocalMediaState({ microphoneEnabled: enabled })
     } catch (microphoneError) {
@@ -418,6 +440,7 @@ export default function EventRoomModal({
                 onControllerChange={setMediaController}
                 onError={setError}
                 onStatusChange={setMediaStatus}
+                onAudioPlaybackBlockedChange={setAudioPlaybackBlocked}
                 onVideoTracksChange={setVideoTracks}
               />
 
@@ -482,6 +505,9 @@ export default function EventRoomModal({
                 mediaStatus={mediaStatus}
                 currentParticipant={currentParticipant}
                 mediaControlsDisabledReason={mediaControlsDisabledReason}
+                audioPlaybackBlocked={audioPlaybackBlocked}
+                pendingAction={pendingAction}
+                onEnableAudioPlayback={enableAudioPlayback}
               />
 
               {event.event_type === "video" ? (
@@ -552,11 +578,17 @@ function CallStatusPanel({
   mediaStatus,
   currentParticipant,
   mediaControlsDisabledReason,
+  audioPlaybackBlocked,
+  pendingAction,
+  onEnableAudioPlayback,
 }: {
   eventStatus: LiveEvent["status"]
   mediaStatus: string | null
   currentParticipant: EventParticipant | null
   mediaControlsDisabledReason: string | null
+  audioPlaybackBlocked: boolean
+  pendingAction: string | null
+  onEnableAudioPlayback: () => void
 }) {
   const callLabel = eventStatus === "live" ? mediaStatus ?? "Preparing call..." : "Event ended"
   const isMicLive = currentParticipant?.mic_status === "unmuted"
@@ -588,6 +620,31 @@ function CallStatusPanel({
           label={micLabel}
           tone={isMicLive ? "live" : "muted"}
         />
+        {eventStatus === "live" && audioPlaybackBlocked ? (
+          <button
+            type="button"
+            onClick={onEnableAudioPlayback}
+            disabled={pendingAction === "audio-playback"}
+            style={{
+              minHeight: 28,
+              borderRadius: "999px",
+              border: "none",
+              background: "var(--ui-primary)",
+              color: "#fff",
+              display: "inline-flex",
+              alignItems: "center",
+              gap: "7px",
+              padding: "0 10px",
+              fontFamily: "var(--font-mono)",
+              fontSize: "11px",
+              fontWeight: 850,
+              cursor: "pointer",
+            }}
+          >
+            <Volume2 size={14} />
+            Enable audio
+          </button>
+        ) : null}
       </div>
       {mediaControlsDisabledReason ? (
         <div style={{ color: "var(--ui-muted)", fontSize: "12px", lineHeight: 1.45 }}>

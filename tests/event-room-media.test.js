@@ -184,3 +184,43 @@ test("LiveKit room ignores stale disconnect events from a replaced media session
     "A replaced LiveKit room should not let its delayed disconnect event overwrite the active session status",
   )
 })
+
+test("LiveKit room subscribes explicitly and stores tracks from LiveKit event payloads", () => {
+  assert.match(
+    liveKitRoomSource,
+    /room\.connect\(providerUrl, participantToken, \{ autoSubscribe: true \}\)/,
+    "LiveKit connect should explicitly subscribe to remote media tracks",
+  )
+
+  assert.match(
+    liveKitRoomSource,
+    /RoomEvent\.TrackSubscribed,\s*\(track, publication, participant\) => \{/,
+    "Remote tracks should be stored from the TrackSubscribed event payload instead of relying only on publication snapshots",
+  )
+
+  assert.match(
+    liveKitRoomSource,
+    /RoomEvent\.LocalTrackPublished,\s*\(publication, participant\) => \{/,
+    "Local camera preview should be stored from the LocalTrackPublished event payload",
+  )
+})
+
+test("event room exposes an explicit audio playback unlock for autoplay-blocked browsers", () => {
+  assert.match(
+    liveKitRoomSource,
+    /startAudio: \(\) => Promise<void>/,
+    "The media controller should expose startAudio so the UI can unlock playback from a user gesture",
+  )
+
+  assert.match(
+    liveKitRoomSource,
+    /RoomEvent\.AudioPlaybackStatusChanged/,
+    "LiveKit audio playback state should be observed so blocked autoplay can be surfaced",
+  )
+
+  assert.match(
+    roomModalSource,
+    /onEnableAudioPlayback=\{enableAudioPlayback\}/,
+    "The room status panel should receive a click handler for manually enabling audio playback",
+  )
+})
