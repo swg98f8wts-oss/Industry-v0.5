@@ -253,23 +253,23 @@ test("event room exposes an explicit audio playback unlock for autoplay-blocked 
   )
 })
 
-test("event media usage is bounded when users leave or background the room", () => {
+test("event media usage is bounded on leave without disconnecting during browser permission prompts", () => {
   assert.match(
     leaveRouteSource,
     /getRealtimeProvider\(\)\.removeParticipant\(\{[\s\S]*eventId,[\s\S]*userId: session\.userId/,
     "Leaving an Event should remove the participant from LiveKit server-side instead of only updating Supabase",
   )
 
-  assert.match(
+  assert.doesNotMatch(
     roomModalSource,
-    /const \[pageVisible, setPageVisible\] = useState\(true\)/,
-    "The room should track page visibility to avoid keeping LiveKit connected in hidden tabs",
+    /document\.visibilityState/,
+    "The room should not disconnect LiveKit on visibility changes because mobile permission prompts can hide the page during publish",
   )
 
-  assert.match(
+  assert.doesNotMatch(
     roomModalSource,
     /active=\{event\.status === "live" && pageVisible\}/,
-    "LiveKit should disconnect while the Event tab is hidden and reconnect when visible",
+    "LiveKit should stay connected while the Event remains open instead of unpublishing during temporary browser visibility changes",
   )
 
   assert.match(

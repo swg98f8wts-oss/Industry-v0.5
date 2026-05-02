@@ -60,7 +60,6 @@ export default function EventRoomModal({
   const [mediaController, setMediaController] = useState<EventMediaController | null>(null)
   const [mediaStatus, setMediaStatus] = useState<string | null>(null)
   const [audioPlaybackBlocked, setAudioPlaybackBlocked] = useState(false)
-  const [pageVisible, setPageVisible] = useState(true)
   const [mediaUnavailableReason, setMediaUnavailableReason] = useState<string | null>("Checking media devices...")
   const [videoTracks, setVideoTracks] = useState<Map<string, EventMediaTrack>>(new Map())
   const {
@@ -91,23 +90,6 @@ export default function EventRoomModal({
 
   useEffect(() => {
     setMediaUnavailableReason(getLocalMediaUnavailableReason())
-  }, [])
-
-  useEffect(() => {
-    if (typeof document === "undefined") {
-      return
-    }
-
-    const syncPageVisibility = () => {
-      setPageVisible(document.visibilityState !== "hidden")
-    }
-
-    syncPageVisibility()
-    document.addEventListener("visibilitychange", syncPageVisibility)
-
-    return () => {
-      document.removeEventListener("visibilitychange", syncPageVisibility)
-    }
   }, [])
 
   const event = data?.event ?? null
@@ -458,7 +440,7 @@ export default function EventRoomModal({
                 <LiveKitRoom
                   eventId={eventId}
                   mediaSessionKey={mediaSessionKey}
-                  active={event.status === "live" && pageVisible}
+                  active={event.status === "live"}
                   onControllerChange={setMediaController}
                   onError={setError}
                   onStatusChange={setMediaStatus}
