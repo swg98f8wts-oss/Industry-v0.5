@@ -60,6 +60,7 @@ export default function EventRoomModal({
   const [mediaController, setMediaController] = useState<EventMediaController | null>(null)
   const [mediaStatus, setMediaStatus] = useState<string | null>(null)
   const [audioPlaybackBlocked, setAudioPlaybackBlocked] = useState(false)
+  const [pageVisible, setPageVisible] = useState(true)
   const [mediaUnavailableReason, setMediaUnavailableReason] = useState<string | null>("Checking media devices...")
   const [videoTracks, setVideoTracks] = useState<Map<string, EventMediaTrack>>(new Map())
   const {
@@ -92,6 +93,23 @@ export default function EventRoomModal({
     setMediaUnavailableReason(getLocalMediaUnavailableReason())
   }, [])
 
+  useEffect(() => {
+    if (typeof document === "undefined") {
+      return
+    }
+
+    const syncPageVisibility = () => {
+      setPageVisible(document.visibilityState !== "hidden")
+    }
+
+    syncPageVisibility()
+    document.addEventListener("visibilitychange", syncPageVisibility)
+
+    return () => {
+      document.removeEventListener("visibilitychange", syncPageVisibility)
+    }
+  }, [])
+
   const event = data?.event ?? null
   const currentUserRole = data?.currentUserRole ?? null
   const participants = useMemo(() => data?.participants ?? [], [data?.participants])
@@ -119,7 +137,11 @@ export default function EventRoomModal({
       permissions?.canSubscribe ? "can-subscribe" : "no-subscribe",
     ].join(":")
   }, [currentUserRole, data?.currentUserPermissions, event?.event_type])
-  const mediaControlsDisabledReason = mediaUnavailableReason ?? (!mediaController && event?.status === "live" ? "Connecting to call controls..." : null)
+  const mediaControlsDisabledReason = mediaUnavailableReason
+    ?? (mediaController && mediaController.mediaSessionKey !== mediaSessionKey
+      ? "Updating call permissions..."
+      : null)
+    ?? (!mediaController && event?.status === "live" ? "Connecting to call controls..." : null)
 
   const syncLocalMediaState = useCallback(async (state: { cameraEnabled?: boolean; microphoneEnabled?: boolean }) => {
     const requests: Promise<Response>[] = []
@@ -427,7 +449,7 @@ export default function EventRoomModal({
                   overscrollBehaviorY: "contain",
                   WebkitOverflowScrolling: "touch",
                   padding: "16px",
-                  paddingBottom: "max(260px, calc(224px + env(safe-area-inset-bottom)))",
+                  paddingBottom: "max(356px, calc(320px + env(safe-area-inset-bottom)))",
                   display: "grid",
                   gap: "16px",
                   alignContent: "start",
@@ -436,7 +458,7 @@ export default function EventRoomModal({
                 <LiveKitRoom
                   eventId={eventId}
                   mediaSessionKey={mediaSessionKey}
-                  active={event.status === "live"}
+                  active={event.status === "live" && pageVisible}
                   onControllerChange={setMediaController}
                   onError={setError}
                   onStatusChange={setMediaStatus}

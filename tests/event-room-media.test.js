@@ -9,17 +9,19 @@ const controlsPath = path.join(__dirname, "..", "components", "events", "event-c
 const liveKitRoomPath = path.join(__dirname, "..", "components", "events", "livekit-room.tsx")
 const liveKitProviderPath = path.join(__dirname, "..", "lib", "realtime", "livekit-provider.ts")
 const cameraRoutePath = path.join(__dirname, "..", "app", "api", "events", "[id]", "camera", "route.ts")
+const leaveRoutePath = path.join(__dirname, "..", "app", "api", "events", "[id]", "leave", "route.ts")
 const roomModalSource = fs.readFileSync(roomModalPath, "utf8")
 const controlsSource = fs.readFileSync(controlsPath, "utf8")
 const liveKitRoomSource = fs.readFileSync(liveKitRoomPath, "utf8")
 const liveKitProviderSource = fs.readFileSync(liveKitProviderPath, "utf8")
 const cameraRouteSource = fs.readFileSync(cameraRoutePath, "utf8")
+const leaveRouteSource = fs.readFileSync(leaveRoutePath, "utf8")
 
 test("event room disables local media controls until browser capture is available and LiveKit is connected", () => {
   assert.match(
     roomModalSource,
-    /const mediaControlsDisabledReason = mediaUnavailableReason \?\? \(!mediaController && event\?\.status === "live" \? "Connecting to call controls\.\.\." : null\)/,
-    "Event room should keep media controls disabled while capture is unavailable or the LiveKit controller has not connected",
+    /const mediaControlsDisabledReason = mediaUnavailableReason[\s\S]*"Updating call permissions\.\.\."[\s\S]*"Connecting to call controls\.\.\."/,
+    "Event room should keep media controls disabled while capture is unavailable, the LiveKit controller is stale, or the controller has not connected",
   )
 
   assert.match(
@@ -88,13 +90,19 @@ test("event room keeps call actions reachable above mobile navigation bars", () 
 
   assert.match(
     roomModalSource,
-    /paddingBottom:\s*"max\(260px, calc\(224px \+ env\(safe-area-inset-bottom\)\)\)"/,
-    "The scroll content should reserve enough bottom space for the fixed call actions",
+    /paddingBottom:\s*"max\(356px, calc\(320px \+ env\(safe-area-inset-bottom\)\)\)"/,
+    "The scroll content should reserve enough bottom space for the raised fixed call actions",
   )
 
   assert.match(
     controlsSource,
-    /position:\s*"fixed"[\s\S]*zIndex:\s*540[\s\S]*boxSizing:\s*"border-box"[\s\S]*maxHeight:\s*"min\(44dvh, 240px\)"[\s\S]*overflowY:\s*"auto"/,
+    /import \{ APP_SHELL_BOTTOM_OFFSET \} from "@\/components\/app\/shared"/,
+    "EventControls should use the app shell bottom navigation offset instead of sitting on the viewport edge",
+  )
+
+  assert.match(
+    controlsSource,
+    /position:\s*"fixed"[\s\S]*bottom:\s*APP_SHELL_BOTTOM_OFFSET[\s\S]*zIndex:\s*540[\s\S]*boxSizing:\s*"border-box"[\s\S]*maxHeight:\s*"min\(38dvh, 220px\)"[\s\S]*overflowY:\s*"auto"/,
     "EventControls should stay reachable as a fixed, internally scrollable action bar above the app navigation",
   )
 })
@@ -108,13 +116,13 @@ test("event media wiring keeps audio and video paths functional by code", () => 
 
   assert.match(
     liveKitRoomSource,
-    /setMicrophoneEnabled: async \(enabled\)[\s\S]*localParticipant\.setMicrophoneEnabled\(enabled\)/,
+    /setMicrophoneEnabled: async \(enabled\)[\s\S]*localParticipant\.setMicrophoneEnabled\(\s*enabled,/,
     "The client controller should publish/unpublish microphone tracks on demand",
   )
 
   assert.match(
     liveKitRoomSource,
-    /setCameraEnabled: async \(enabled\)[\s\S]*localParticipant\.setCameraEnabled\(enabled\)/,
+    /setCameraEnabled: async \(enabled\)[\s\S]*localParticipant\.setCameraEnabled\(\s*enabled,/,
     "The client controller should publish/unpublish camera tracks on demand",
   )
 
@@ -157,6 +165,26 @@ test("event room reconnects the LiveKit session when role-derived media permissi
   )
 })
 
+test("event room disables publishing while LiveKit still has stale role permissions", () => {
+  assert.match(
+    liveKitRoomSource,
+    /mediaSessionKey: string[\s\S]*disconnect: \(\) => void/,
+    "The LiveKit controller should expose the session key used to mint its current join token",
+  )
+
+  assert.match(
+    liveKitRoomSource,
+    /onControllerChange\(\{[\s\S]*mediaSessionKey,/,
+    "LiveKitRoom should tag the exposed controller with the current media session key",
+  )
+
+  assert.match(
+    roomModalSource,
+    /mediaController && mediaController\.mediaSessionKey !== mediaSessionKey[\s\S]*"Updating call permissions\.\.\."/,
+    "The Event room should block local publishing until the controller token matches the current role permissions",
+  )
+})
+
 test("LiveKit room serializes local publish and unpublish operations per media source", () => {
   assert.match(
     liveKitRoomSource,
@@ -172,7 +200,7 @@ test("LiveKit room serializes local publish and unpublish operations per media s
 
   assert.match(
     liveKitRoomSource,
-    /enqueueLocalMediaOperation\("microphone", async \(\) => \{[\s\S]*localParticipant\.setMicrophoneEnabled\(enabled\)/,
+    /enqueueLocalMediaOperation\("microphone", async \(\) => \{[\s\S]*localParticipant\.setMicrophoneEnabled\(\s*enabled,/,
     "Microphone toggles should run through the serialized media operation queue",
   )
 })
@@ -222,5 +250,45 @@ test("event room exposes an explicit audio playback unlock for autoplay-blocked 
     roomModalSource,
     /onEnableAudioPlayback=\{enableAudioPlayback\}/,
     "The room status panel should receive a click handler for manually enabling audio playback",
+  )
+})
+
+test("event media usage is bounded when users leave or background the room", () => {
+  assert.match(
+    leaveRouteSource,
+    /getRealtimeProvider\(\)\.removeParticipant\(\{[\s\S]*eventId,[\s\S]*userId: session\.userId/,
+    "Leaving an Event should remove the participant from LiveKit server-side instead of only updating Supabase",
+  )
+
+  assert.match(
+    roomModalSource,
+    /const \[pageVisible, setPageVisible\] = useState\(true\)/,
+    "The room should track page visibility to avoid keeping LiveKit connected in hidden tabs",
+  )
+
+  assert.match(
+    roomModalSource,
+    /active=\{event\.status === "live" && pageVisible\}/,
+    "LiveKit should disconnect while the Event tab is hidden and reconnect when visible",
+  )
+
+  assert.match(
+    liveKitRoomSource,
+    /room\?\.disconnect\(true\)/,
+    "Disconnecting the LiveKit room should explicitly stop local tracks",
+  )
+})
+
+test("event media publishing uses low-bandwidth defaults for the free tier", () => {
+  assert.match(
+    liveKitRoomSource,
+    /const lowBandwidthPublishDefaults = \{[\s\S]*dtx:\s*true[\s\S]*red:\s*true[\s\S]*simulcast:\s*false[\s\S]*publishDefaults: lowBandwidthPublishDefaults/,
+    "LiveKit room publish defaults should favor low-bandwidth audio/video",
+  )
+
+  assert.match(
+    liveKitRoomSource,
+    /const lowBandwidthVideoCaptureOptions = \{[\s\S]*width:\s*640[\s\S]*height:\s*360[\s\S]*frameRate:\s*24[\s\S]*setCameraEnabled\(\s*enabled,\s*lowBandwidthVideoCaptureOptions/,
+    "Camera publishing should cap default capture resolution and frame rate",
   )
 })

@@ -22,6 +22,7 @@ export type EventMediaTrack = {
 }
 
 export type EventMediaController = {
+  mediaSessionKey: string
   disconnect: () => void
   startAudio: () => Promise<void>
   setCameraEnabled: (enabled: boolean) => Promise<void>
@@ -49,6 +50,31 @@ type ParticipantLike = {
 
 type LocalMediaKind = "camera" | "microphone"
 type MediaTrackSource = "microphone" | "camera"
+
+const lowBandwidthAudioCaptureOptions = {
+  autoGainControl: true,
+  echoCancellation: true,
+  noiseSuppression: true,
+}
+
+const lowBandwidthVideoCaptureOptions = {
+  resolution: {
+    width: 640,
+    height: 360,
+  },
+  frameRate: 24,
+}
+
+const lowBandwidthPublishDefaults = {
+  dtx: true,
+  red: true,
+  simulcast: false,
+  stopMicTrackOnMute: true,
+  videoEncoding: {
+    maxBitrate: 900_000,
+    maxFramerate: 24,
+  },
+}
 
 function getMediaUnavailableMessage(kind: "microphone" | "camera") {
   if (typeof window !== "undefined" && !window.isSecureContext) {
@@ -413,7 +439,15 @@ export default function LiveKitRoom({
         return
       }
 
-      room = new Room({ adaptiveStream: true, dynacast: true })
+      room = new Room({
+        adaptiveStream: true,
+        dynacast: true,
+        stopLocalTrackOnUnpublish: true,
+        disconnectOnPageLeave: true,
+        publishDefaults: lowBandwidthPublishDefaults,
+        audioCaptureDefaults: lowBandwidthAudioCaptureOptions,
+        videoCaptureDefaults: lowBandwidthVideoCaptureOptions,
+      })
       room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {
         upsertMediaTrack(
           (participant as RemoteParticipant).identity,
@@ -459,14 +493,19 @@ export default function LiveKitRoom({
 
       callbackRefs.current.onStatusChange("Connected")
       callbackRefs.current.onControllerChange({
-        disconnect: () => room?.disconnect(),
+        mediaSessionKey,
+        disconnect: () => room?.disconnect(true),
         startAudio,
         setCameraEnabled: async (enabled) => {
           if (enabled) {
             assertMediaAvailable("camera")
           }
           await enqueueLocalMediaOperation("camera", async () => {
-            await room?.localParticipant.setCameraEnabled(enabled)
+            await room?.localParticipant.setCameraEnabled(
+              enabled,
+              lowBandwidthVideoCaptureOptions,
+              lowBandwidthPublishDefaults,
+            )
           })
         },
         setMicrophoneEnabled: async (enabled) => {
@@ -474,7 +513,11 @@ export default function LiveKitRoom({
             assertMediaAvailable("microphone")
           }
           await enqueueLocalMediaOperation("microphone", async () => {
-            await room?.localParticipant.setMicrophoneEnabled(enabled)
+            await room?.localParticipant.setMicrophoneEnabled(
+              enabled,
+              lowBandwidthAudioCaptureOptions,
+              lowBandwidthPublishDefaults,
+            )
           })
         },
       })
@@ -502,7 +545,7 @@ export default function LiveKitRoom({
     return () => {
       cancelled = true
       abortController.abort()
-      room?.disconnect()
+      room?.disconnect(true)
       resetMedia()
     }
   }, [

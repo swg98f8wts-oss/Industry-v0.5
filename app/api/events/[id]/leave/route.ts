@@ -4,6 +4,7 @@ import { getSession } from '@/lib/auth'
 import { withDbRetry } from '@/lib/db'
 import { isUuid } from '@/lib/events/types'
 import { loadEventForMutation } from '@/lib/events/live'
+import { getRealtimeProvider } from '@/lib/realtime/provider'
 
 export async function POST(
   _request: NextRequest,
@@ -34,6 +35,14 @@ export async function POST(
       WHERE event_id = ${eventId}
         AND user_id = ${session.userId}
     `)
+
+    await getRealtimeProvider().removeParticipant({
+      eventId,
+      providerRoomId: event.provider_room_id,
+      userId: session.userId,
+    }).catch((providerError) => {
+      console.warn('Realtime leave participant removal failed:', providerError)
+    })
 
     return NextResponse.json({ success: true })
   } catch (error) {

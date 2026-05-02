@@ -2,6 +2,7 @@
 
 import { Flag, Hand, LogOut, Mic, MicOff, Power, Trash2, Video, VideoOff } from "lucide-react"
 
+import { APP_SHELL_BOTTOM_OFFSET } from "@/components/app/shared"
 import type { Event as LiveEvent, EventParticipant, EventRole } from "@/lib/events/types"
 
 export default function EventControls({
@@ -46,14 +47,14 @@ export default function EventControls({
     <div
       style={{
         position: "fixed",
-        bottom: 0,
+        bottom: APP_SHELL_BOTTOM_OFFSET,
         left: "50%",
         transform: "translateX(-50%)",
         zIndex: 540,
         width: "100%",
         maxWidth: "760px",
         boxSizing: "border-box",
-        maxHeight: "min(44dvh, 240px)",
+        maxHeight: "min(38dvh, 220px)",
         overflowY: "auto",
         overflowX: "hidden",
         overscrollBehavior: "contain",
@@ -64,7 +65,7 @@ export default function EventControls({
         alignItems: "center",
         alignContent: "flex-start",
         flexShrink: 0,
-        padding: "12px 16px max(12px, env(safe-area-inset-bottom))",
+        padding: "12px 16px",
         borderTop: "1px solid var(--ui-border)",
         background: "var(--ui-bg-glass)",
         backdropFilter: "blur(18px)",
