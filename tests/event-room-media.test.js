@@ -148,8 +148,8 @@ test("event room reconnects the LiveKit session when role-derived media permissi
 
   assert.match(
     roomModalSource,
-    /mediaSessionKey=\{mediaSessionKey\}/,
-    "The LiveKit component should receive the media session key so role changes can force a token refresh",
+    /mediaSessionKey=\{liveKitSessionKey\}/,
+    "The LiveKit component should receive the reconnect-aware session key so role changes can force a token refresh",
   )
 
   assert.match(
@@ -180,8 +180,40 @@ test("event room disables publishing while LiveKit still has stale role permissi
 
   assert.match(
     roomModalSource,
-    /mediaController && mediaController\.mediaSessionKey !== mediaSessionKey[\s\S]*"Updating call permissions\.\.\."/,
+    /mediaController && mediaController\.mediaSessionKey !== liveKitSessionKey[\s\S]*"Updating call permissions\.\.\."/,
     "The Event room should block local publishing until the controller token matches the current role permissions",
+  )
+})
+
+test("event room reconnects LiveKit after recoverable publish failures", () => {
+  assert.match(
+    roomModalSource,
+    /const \[mediaReconnectAttempt, setMediaReconnectAttempt\] = useState\(0\)/,
+    "The Event room should keep a reconnect nonce for replacing a broken LiveKit session",
+  )
+
+  assert.match(
+    roomModalSource,
+    /const liveKitSessionKey = useMemo\([\s\S]*`\$\{mediaSessionKey\}:reconnect-\$\{mediaReconnectAttempt\}`/,
+    "The reconnect nonce should be part of the key that drives LiveKit token refreshes",
+  )
+
+  assert.match(
+    roomModalSource,
+    /function isRecoverableLiveKitPublishError\(message: string\)[\s\S]*publication of local track timed out[\s\S]*Cancelled publication by calling unpublish/,
+    "LiveKit publish timeout and cancelled publication errors should be treated as recoverable session failures",
+  )
+
+  assert.match(
+    roomModalSource,
+    /setMediaController\(null\)[\s\S]*setMediaStatus\("Reconnecting\.\.\."\)[\s\S]*setMediaReconnectAttempt\(\(attempt\) => attempt \+ 1\)/,
+    "Recoverable publish failures should remove stale controls and force a fresh LiveKit connection",
+  )
+
+  assert.match(
+    roomModalSource,
+    /mediaSessionKey=\{liveKitSessionKey\}/,
+    "LiveKitRoom should receive the reconnect-aware session key",
   )
 })
 
@@ -202,6 +234,32 @@ test("LiveKit room serializes local publish and unpublish operations per media s
     liveKitRoomSource,
     /enqueueLocalMediaOperation\("microphone", async \(\) => \{[\s\S]*localParticipant\.setMicrophoneEnabled\(\s*enabled,/,
     "Microphone toggles should run through the serialized media operation queue",
+  )
+})
+
+test("LiveKit room disables publishing while signaling is reconnecting", () => {
+  assert.match(
+    liveKitRoomSource,
+    /let connectionReady = false/,
+    "LiveKitRoom should track whether the current signaling session is ready for local publishing",
+  )
+
+  assert.match(
+    liveKitRoomSource,
+    /const clearControllerForReconnect = \(\) => \{[\s\S]*connectionReady = false[\s\S]*onControllerChange\(null\)[\s\S]*"Reconnecting\.\.\."/,
+    "LiveKitRoom should withdraw the media controller while the signaling socket is reconnecting",
+  )
+
+  assert.match(
+    liveKitRoomSource,
+    /RoomEvent\.SignalReconnecting,\s*clearControllerForReconnect[\s\S]*RoomEvent\.Reconnecting,\s*clearControllerForReconnect[\s\S]*RoomEvent\.Reconnected[\s\S]*connectionReady = true[\s\S]*exposeController\(\)/,
+    "LiveKit reconnect events should disable publishing during reconnect and restore it after the room is ready",
+  )
+
+  assert.match(
+    liveKitRoomSource,
+    /if \(!isRoomReady\(\)\) \{[\s\S]*throw new Error\("Call controls are reconnecting\. Try again in a moment\."\)/,
+    "Stale controllers should reject publish requests if LiveKit has started reconnecting",
   )
 })
 

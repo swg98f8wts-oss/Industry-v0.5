@@ -293,6 +293,7 @@ export default function LiveKitRoom({
     const abortController = new AbortController()
     let cancelled = false
     let room: LiveKitRoomInstance | null = null
+    let connectionReady = false
     const audioTrackMap = new Map<string, EventMediaTrack>()
     const videoTrackMap = new Map<string, EventMediaTrack>()
     const localMediaOperationQueues = {
@@ -373,6 +374,16 @@ export default function LiveKitRoom({
       publishTrackState()
     }
 
+    const isRoomReady = () => Boolean(room && connectionReady && !cancelled)
+
+    const getReadyRoom = () => {
+      if (!isRoomReady()) {
+        throw new Error("Call controls are reconnecting. Try again in a moment.")
+      }
+
+      return room as LiveKitRoomInstance
+    }
+
     const updateAudioPlaybackState = () => {
       if (!room || cancelled) {
         return
@@ -387,11 +398,9 @@ export default function LiveKitRoom({
     }
 
     const startAudio = async () => {
-      if (!room || cancelled) {
-        throw new Error("Call controls are reconnecting. Try again in a moment.")
-      }
+      const readyRoom = getReadyRoom()
 
-      await room.startAudio()
+      await readyRoom.startAudio()
       updateAudioPlaybackState()
     }
 
@@ -403,12 +412,62 @@ export default function LiveKitRoom({
             throw new Error("Call controls are reconnecting. Try again in a moment.")
           }
 
+          getReadyRoom()
           await operationFactory()
           refreshTracks()
         })
 
       localMediaOperationQueues[kind] = operation.catch(() => {})
       return operation
+    }
+
+    const exposeController = () => {
+      if (!isRoomReady()) {
+        return
+      }
+
+      callbackRefs.current.onStatusChange("Connected")
+      callbackRefs.current.onControllerChange({
+        mediaSessionKey,
+        disconnect: () => room?.disconnect(true),
+        startAudio,
+        setCameraEnabled: async (enabled) => {
+          getReadyRoom()
+          if (enabled) {
+            assertMediaAvailable("camera")
+          }
+          await enqueueLocalMediaOperation("camera", async () => {
+            await room?.localParticipant.setCameraEnabled(
+              enabled,
+              lowBandwidthVideoCaptureOptions,
+              lowBandwidthPublishDefaults,
+            )
+          })
+        },
+        setMicrophoneEnabled: async (enabled) => {
+          getReadyRoom()
+          if (enabled) {
+            assertMediaAvailable("microphone")
+          }
+          await enqueueLocalMediaOperation("microphone", async () => {
+            await room?.localParticipant.setMicrophoneEnabled(
+              enabled,
+              lowBandwidthAudioCaptureOptions,
+              lowBandwidthPublishDefaults,
+            )
+          })
+        },
+      })
+    }
+
+    const clearControllerForReconnect = () => {
+      if (cancelled) {
+        return
+      }
+
+      connectionReady = false
+      callbackRefs.current.onControllerChange(null)
+      callbackRefs.current.onStatusChange("Reconnecting...")
     }
 
     const connect = async () => {
@@ -477,11 +536,24 @@ export default function LiveKitRoom({
       room.on(RoomEvent.ParticipantConnected, refreshTracks)
       room.on(RoomEvent.ParticipantDisconnected, refreshTracks)
       room.on(RoomEvent.AudioPlaybackStatusChanged, updateAudioPlaybackState)
+      room.on(RoomEvent.SignalReconnecting, clearControllerForReconnect)
+      room.on(RoomEvent.Reconnecting, clearControllerForReconnect)
+      room.on(RoomEvent.Reconnected, () => {
+        if (cancelled || !room) {
+          return
+        }
+
+        connectionReady = true
+        exposeController()
+        updateAudioPlaybackState()
+        refreshTracks()
+      })
       room.on(RoomEvent.Disconnected, () => {
         if (cancelled) {
           return
         }
 
+        connectionReady = false
         resetMedia()
         callbackRefs.current.onStatusChange("Disconnected")
       })
@@ -491,36 +563,8 @@ export default function LiveKitRoom({
         return
       }
 
-      callbackRefs.current.onStatusChange("Connected")
-      callbackRefs.current.onControllerChange({
-        mediaSessionKey,
-        disconnect: () => room?.disconnect(true),
-        startAudio,
-        setCameraEnabled: async (enabled) => {
-          if (enabled) {
-            assertMediaAvailable("camera")
-          }
-          await enqueueLocalMediaOperation("camera", async () => {
-            await room?.localParticipant.setCameraEnabled(
-              enabled,
-              lowBandwidthVideoCaptureOptions,
-              lowBandwidthPublishDefaults,
-            )
-          })
-        },
-        setMicrophoneEnabled: async (enabled) => {
-          if (enabled) {
-            assertMediaAvailable("microphone")
-          }
-          await enqueueLocalMediaOperation("microphone", async () => {
-            await room?.localParticipant.setMicrophoneEnabled(
-              enabled,
-              lowBandwidthAudioCaptureOptions,
-              lowBandwidthPublishDefaults,
-            )
-          })
-        },
-      })
+      connectionReady = true
+      exposeController()
       await startAudio().catch(() => {
         updateAudioPlaybackState()
       })

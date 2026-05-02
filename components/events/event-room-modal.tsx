@@ -46,6 +46,11 @@ function getLocalMediaUnavailableReason() {
   return null
 }
 
+function isRecoverableLiveKitPublishError(message: string) {
+  return message.includes("publication of local track timed out")
+    || message.includes("Cancelled publication by calling unpublish")
+}
+
 export default function EventRoomModal({
   eventId,
   onClose,
@@ -60,6 +65,7 @@ export default function EventRoomModal({
   const [mediaController, setMediaController] = useState<EventMediaController | null>(null)
   const [mediaStatus, setMediaStatus] = useState<string | null>(null)
   const [audioPlaybackBlocked, setAudioPlaybackBlocked] = useState(false)
+  const [mediaReconnectAttempt, setMediaReconnectAttempt] = useState(0)
   const [mediaUnavailableReason, setMediaUnavailableReason] = useState<string | null>("Checking media devices...")
   const [videoTracks, setVideoTracks] = useState<Map<string, EventMediaTrack>>(new Map())
   const {
@@ -119,8 +125,12 @@ export default function EventRoomModal({
       permissions?.canSubscribe ? "can-subscribe" : "no-subscribe",
     ].join(":")
   }, [currentUserRole, data?.currentUserPermissions, event?.event_type])
+  const liveKitSessionKey = useMemo(
+    () => `${mediaSessionKey}:reconnect-${mediaReconnectAttempt}`,
+    [mediaReconnectAttempt, mediaSessionKey],
+  )
   const mediaControlsDisabledReason = mediaUnavailableReason
-    ?? (mediaController && mediaController.mediaSessionKey !== mediaSessionKey
+    ?? (mediaController && mediaController.mediaSessionKey !== liveKitSessionKey
       ? "Updating call permissions..."
       : null)
     ?? (!mediaController && event?.status === "live" ? "Connecting to call controls..." : null)
@@ -162,6 +172,18 @@ export default function EventRoomModal({
       setError(mediaError instanceof Error ? mediaError.message : "Could not update media state")
     }
   }, [eventId, mutate, onEventsChange])
+
+  const handleLocalMediaError = useCallback((mediaError: unknown, fallbackMessage: string) => {
+    const message = mediaError instanceof Error ? mediaError.message : fallbackMessage
+
+    if (isRecoverableLiveKitPublishError(message)) {
+      setMediaController(null)
+      setMediaStatus("Reconnecting...")
+      setMediaReconnectAttempt((attempt) => attempt + 1)
+    }
+
+    setError(message)
+  }, [])
 
   const postAction = async (action: string, body?: Record<string, unknown>, pendingKey = action) => {
     setPendingAction(pendingKey)
@@ -304,7 +326,7 @@ export default function EventRoomModal({
       await mediaController.setCameraEnabled(enabled)
       await syncLocalMediaState({ cameraEnabled: enabled })
     } catch (cameraError) {
-      setError(cameraError instanceof Error ? cameraError.message : "Could not update camera")
+      handleLocalMediaError(cameraError, "Could not update camera")
     } finally {
       setPendingAction(null)
     }
@@ -329,7 +351,7 @@ export default function EventRoomModal({
       await mediaController.setMicrophoneEnabled(enabled)
       await syncLocalMediaState({ microphoneEnabled: enabled })
     } catch (microphoneError) {
-      setError(microphoneError instanceof Error ? microphoneError.message : "Could not update microphone")
+      handleLocalMediaError(microphoneError, "Could not update microphone")
     } finally {
       setPendingAction(null)
     }
@@ -439,7 +461,7 @@ export default function EventRoomModal({
               >
                 <LiveKitRoom
                   eventId={eventId}
-                  mediaSessionKey={mediaSessionKey}
+                  mediaSessionKey={liveKitSessionKey}
                   active={event.status === "live"}
                   onControllerChange={setMediaController}
                   onError={setError}
