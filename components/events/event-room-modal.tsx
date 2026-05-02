@@ -408,7 +408,7 @@ export default function EventRoomModal({
           ) : null}
         </div>
 
-        <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+        <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", overflow: "hidden" }}>
           {isLoading ? (
             <div style={{ padding: "52px 16px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "14px" }}>
               Loading...
@@ -427,22 +427,22 @@ export default function EventRoomModal({
                   overscrollBehaviorY: "contain",
                   WebkitOverflowScrolling: "touch",
                   padding: "16px",
-                  paddingBottom: "max(128px, calc(96px + env(safe-area-inset-bottom)))",
+                  paddingBottom: "max(260px, calc(224px + env(safe-area-inset-bottom)))",
                   display: "grid",
                   gap: "16px",
                   alignContent: "start",
                 }}
               >
-              <LiveKitRoom
-                eventId={eventId}
-                mediaSessionKey={mediaSessionKey}
-                active={event.status === "live"}
-                onControllerChange={setMediaController}
-                onError={setError}
-                onStatusChange={setMediaStatus}
-                onAudioPlaybackBlockedChange={setAudioPlaybackBlocked}
-                onVideoTracksChange={setVideoTracks}
-              />
+                <LiveKitRoom
+                  eventId={eventId}
+                  mediaSessionKey={mediaSessionKey}
+                  active={event.status === "live"}
+                  onControllerChange={setMediaController}
+                  onError={setError}
+                  onStatusChange={setMediaStatus}
+                  onAudioPlaybackBlockedChange={setAudioPlaybackBlocked}
+                  onVideoTracksChange={setVideoTracks}
+                />
 
               <div
                 style={{

@@ -88,14 +88,14 @@ test("event room keeps call actions reachable above mobile navigation bars", () 
 
   assert.match(
     roomModalSource,
-    /paddingBottom:\s*"max\(128px, calc\(96px \+ env\(safe-area-inset-bottom\)\)\)"/,
-    "The scroll content should reserve enough bottom space for the sticky call actions",
+    /paddingBottom:\s*"max\(260px, calc\(224px \+ env\(safe-area-inset-bottom\)\)\)"/,
+    "The scroll content should reserve enough bottom space for the fixed call actions",
   )
 
   assert.match(
     controlsSource,
-    /position:\s*"sticky"[\s\S]*bottom:\s*0/,
-    "EventControls should stay reachable as a sticky action bar inside the room",
+    /position:\s*"fixed"[\s\S]*zIndex:\s*540[\s\S]*boxSizing:\s*"border-box"[\s\S]*maxHeight:\s*"min\(44dvh, 240px\)"[\s\S]*overflowY:\s*"auto"/,
+    "EventControls should stay reachable as a fixed, internally scrollable action bar above the app navigation",
   )
 })
 

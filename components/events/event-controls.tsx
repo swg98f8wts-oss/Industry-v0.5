@@ -45,18 +45,30 @@ export default function EventControls({
   return (
     <div
       style={{
-        position: "sticky",
+        position: "fixed",
         bottom: 0,
-        zIndex: 30,
+        left: "50%",
+        transform: "translateX(-50%)",
+        zIndex: 540,
+        width: "100%",
+        maxWidth: "760px",
+        boxSizing: "border-box",
+        maxHeight: "min(44dvh, 240px)",
+        overflowY: "auto",
+        overflowX: "hidden",
+        overscrollBehavior: "contain",
+        WebkitOverflowScrolling: "touch",
         display: "flex",
         gap: "8px",
         flexWrap: "wrap",
         alignItems: "center",
+        alignContent: "flex-start",
         flexShrink: 0,
         padding: "12px 16px max(12px, env(safe-area-inset-bottom))",
         borderTop: "1px solid var(--ui-border)",
         background: "var(--ui-bg-glass)",
         backdropFilter: "blur(18px)",
+        boxShadow: "0 -12px 30px rgba(0, 0, 0, 0.22)",
       }}
     >
       {!isEnded && canRaiseHand ? (
