@@ -2696,6 +2696,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
   const [searchFilter, setSearchFilter] = useState<SearchFilter>("posts")
   const [activeTag, setActiveTag] = useState<string | null>(null)
   const [activeCommunityId, setActiveCommunityId] = useState<string | null>(null)
+  const [eventInviteId, setEventInviteId] = useState<string | null>(null)
   const [communityComposeTarget, setCommunityComposeTarget] = useState<CommunitySummary | null>(null)
   const [creatingCommunity, setCreatingCommunity] = useState(false)
   const [showCommunityRequests, setShowCommunityRequests] = useState(false)
@@ -3104,6 +3105,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
       setPage("search")
       setActiveTag(null)
       setActiveCommunityId(null)
+      setEventInviteId(null)
       setShowCommunityRequests(false)
       clearViewingProfile()
       return
@@ -3141,6 +3143,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
         setSearchQuery(normalizeTag(displayTag))
         setActiveTag(displayTag)
         setActiveCommunityId(null)
+        setEventInviteId(null)
         setShowCommunityRequests(false)
         clearViewingProfile()
         return
@@ -3152,6 +3155,18 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
       setSearchFilter("communities")
       setActiveTag(null)
       setActiveCommunityId(decodeURIComponent(segments[1]))
+      setEventInviteId(null)
+      setShowCommunityRequests(false)
+      clearViewingProfile()
+      return
+    }
+
+    if (segments[0] === "events" && segments[1]) {
+      setPage("search")
+      setSearchFilter("events")
+      setActiveTag(null)
+      setActiveCommunityId(null)
+      setEventInviteId(decodeURIComponent(segments[1]))
       setShowCommunityRequests(false)
       clearViewingProfile()
       return
@@ -3159,11 +3174,13 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
 
     if (segments[0] === "u" && segments[1] && currentUser?.username === decodeURIComponent(segments[1])) {
       setPage("profile")
+      setEventInviteId(null)
       clearViewingProfile()
       return
     }
 
     setActiveCommunityId(null)
+    setEventInviteId(null)
     setShowCommunityRequests(false)
     clearViewingProfile()
     setPage("home")
@@ -3372,6 +3389,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
       setPage("search")
       setActiveTag(null)
       setActiveCommunityId(null)
+      setEventInviteId(null)
       setShowCommunityRequests(false)
       setCommentsTarget(null)
       clearViewingProfile()
@@ -3414,6 +3432,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
         setSearchQuery(normalizeTag(displayTag))
         setActiveTag(displayTag)
         setActiveCommunityId(null)
+        setEventInviteId(null)
         setShowCommunityRequests(false)
         setCommentsTarget(null)
         clearViewingProfile()
@@ -3426,6 +3445,19 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
       setSearchFilter("communities")
       setActiveTag(null)
       setActiveCommunityId(decodeURIComponent(segments[1]))
+      setEventInviteId(null)
+      setShowCommunityRequests(false)
+      setCommentsTarget(null)
+      clearViewingProfile()
+      return
+    }
+
+    if (segments[0] === "events" && segments[1]) {
+      setPage("search")
+      setSearchFilter("events")
+      setActiveTag(null)
+      setActiveCommunityId(null)
+      setEventInviteId(decodeURIComponent(segments[1]))
       setShowCommunityRequests(false)
       setCommentsTarget(null)
       clearViewingProfile()
@@ -3435,6 +3467,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     if (segments[0] === "u" && segments[1]) {
       const username = decodeURIComponent(segments[1])
       setActiveCommunityId(null)
+      setEventInviteId(null)
       setShowCommunityRequests(false)
       setCommentsTarget(null)
 
@@ -3471,11 +3504,13 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
 
       clearViewingProfile()
       setPage("home")
+      setEventInviteId(null)
       await openPostById(postId, "none", { trackEvent: false }, pathname, routeRequestId)
       return
     }
 
     setActiveCommunityId(null)
+    setEventInviteId(null)
     setShowCommunityRequests(false)
     setCommentsTarget(null)
     clearViewingProfile()
@@ -5592,6 +5627,11 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
                   t={t}
                 />
               )}
+              eventInviteId={eventInviteId}
+              onEventInviteDismiss={() => {
+                setEventInviteId(null)
+                replacePath("/search")
+              }}
               t={t}
             />
           )}

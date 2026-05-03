@@ -432,6 +432,47 @@ export async function loadEventRoom(
   }
 }
 
+export async function loadEventInvitePreview(
+  db: DatabaseClient,
+  eventId: string,
+) {
+  const rows = await db<EventSummaryRow[]>`
+    SELECT e.id,
+           e.title,
+           e.description,
+           e.host_id,
+           e.post_id,
+           e.provider_room_id,
+           e.event_type,
+           e.status,
+           e.visibility,
+           e.created_at,
+           e.started_at,
+           e.ended_at,
+           host.username as host_username,
+           host.display_name as host_display_name,
+           host.avatar_url as host_avatar_url,
+           host.avatar_color as host_avatar_color,
+           host.avatar_initials as host_avatar_initials,
+           COUNT(ep.id) FILTER (WHERE ep.role IN ('host', 'speaker') AND ep.left_at IS NULL) as speakers_count,
+           COUNT(ep.id) FILTER (WHERE ep.role = 'listener' AND ep.left_at IS NULL) as listeners_count
+    FROM events e
+    JOIN users host ON host.id = e.host_id
+    LEFT JOIN event_participants ep ON ep.event_id = e.id
+    WHERE e.id = ${eventId}
+      AND e.status = 'live'
+    GROUP BY e.id,
+             host.username,
+             host.display_name,
+             host.avatar_url,
+             host.avatar_color,
+             host.avatar_initials
+    LIMIT 1
+  `
+
+  return rows[0] ? mapEventSummaryRow(rows[0]) : null
+}
+
 export async function loadEventForMutation(
   db: DatabaseClient,
   eventId: string,

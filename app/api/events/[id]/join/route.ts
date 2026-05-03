@@ -7,12 +7,13 @@ import {
   assertLiveEvent,
   calculateParticipantPermissions,
   loadAccessibleEventForMutation,
+  loadEventForMutation,
   type JoinEventRow,
 } from '@/lib/events/live'
 import { getRealtimeProvider } from '@/lib/realtime/provider'
 
 export async function POST(
-  _request: NextRequest,
+  request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   try {
@@ -26,7 +27,16 @@ export async function POST(
       return NextResponse.json({ error: 'Invalid event id' }, { status: 400 })
     }
 
-    const event = await withDbRetry((db) => loadAccessibleEventForMutation(db, eventId, session.userId))
+    const allowInviteJoin = request.nextUrl.searchParams.get('invite') === '1'
+    const event = await withDbRetry(async (db) => {
+      const accessibleEvent = await loadAccessibleEventForMutation(db, eventId, session.userId)
+
+      if (accessibleEvent || !allowInviteJoin) {
+        return accessibleEvent
+      }
+
+      return loadEventForMutation(db, eventId, session.userId)
+    })
     const liveResult = assertLiveEvent(event)
     if (!liveResult.ok) {
       return NextResponse.json({ error: liveResult.error }, { status: liveResult.status })

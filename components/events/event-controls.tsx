@@ -1,6 +1,6 @@
 "use client"
 
-import { Flag, Hand, LogOut, Mic, MicOff, Power, Trash2, Video, VideoOff } from "lucide-react"
+import { Flag, Hand, Link2, LogOut, Mic, MicOff, Power, Video, VideoOff } from "lucide-react"
 
 import { APP_SHELL_BOTTOM_OFFSET } from "@/components/app/shared"
 import type { Event as LiveEvent, EventParticipant, EventRole } from "@/lib/events/types"
@@ -13,7 +13,7 @@ export default function EventControls({
   onRaiseHand,
   onLeave,
   onEnd,
-  onDelete,
+  onCopyInvite,
   onToggleCamera,
   onToggleMicrophone,
   onReportEvent,
@@ -27,7 +27,7 @@ export default function EventControls({
   onRaiseHand: () => void
   onLeave: () => void
   onEnd: () => void
-  onDelete: () => void
+  onCopyInvite?: () => void
   onToggleCamera: (enabled: boolean) => void
   onToggleMicrophone: (enabled: boolean) => void
   onReportEvent: () => void
@@ -110,16 +110,16 @@ export default function EventControls({
         <LogOut size={16} />
         <span>Leave quietly</span>
       </button>
+      {!isEnded && isHost && event.visibility === "private" && onCopyInvite ? (
+        <button type="button" onClick={onCopyInvite} disabled={pendingAction === "invite"} style={controlButtonStyle("ghost")}>
+          <Link2 size={16} />
+          <span>Invite</span>
+        </button>
+      ) : null}
       {!isEnded && isHost ? (
         <button type="button" onClick={onEnd} disabled={pendingAction === "end"} style={controlButtonStyle("danger")}>
           <Power size={16} />
           <span>End Event</span>
-        </button>
-      ) : null}
-      {isHost ? (
-        <button type="button" onClick={onDelete} disabled={pendingAction === "delete"} style={controlButtonStyle("danger")}>
-          <Trash2 size={16} />
-          <span>Delete Event</span>
         </button>
       ) : null}
     </div>

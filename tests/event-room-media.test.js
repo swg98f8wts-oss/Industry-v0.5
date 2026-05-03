@@ -10,12 +10,22 @@ const liveKitRoomPath = path.join(__dirname, "..", "components", "events", "live
 const liveKitProviderPath = path.join(__dirname, "..", "lib", "realtime", "livekit-provider.ts")
 const cameraRoutePath = path.join(__dirname, "..", "app", "api", "events", "[id]", "camera", "route.ts")
 const leaveRoutePath = path.join(__dirname, "..", "app", "api", "events", "[id]", "leave", "route.ts")
+const endRoutePath = path.join(__dirname, "..", "app", "api", "events", "[id]", "end", "route.ts")
+const joinRoutePath = path.join(__dirname, "..", "app", "api", "events", "[id]", "join", "route.ts")
+const inviteRoutePath = path.join(__dirname, "..", "app", "api", "events", "[id]", "invite", "route.ts")
+const eventsTabPath = path.join(__dirname, "..", "components", "events", "events-tab.tsx")
+const eventRoutePagePath = path.join(__dirname, "..", "app", "(app)", "events", "[id]", "page.tsx")
 const roomModalSource = fs.readFileSync(roomModalPath, "utf8")
 const controlsSource = fs.readFileSync(controlsPath, "utf8")
 const liveKitRoomSource = fs.readFileSync(liveKitRoomPath, "utf8")
 const liveKitProviderSource = fs.readFileSync(liveKitProviderPath, "utf8")
 const cameraRouteSource = fs.readFileSync(cameraRoutePath, "utf8")
 const leaveRouteSource = fs.readFileSync(leaveRoutePath, "utf8")
+const endRouteSource = fs.readFileSync(endRoutePath, "utf8")
+const joinRouteSource = fs.readFileSync(joinRoutePath, "utf8")
+const inviteRouteSource = fs.existsSync(inviteRoutePath) ? fs.readFileSync(inviteRoutePath, "utf8") : ""
+const eventsTabSource = fs.readFileSync(eventsTabPath, "utf8")
+const eventRoutePageSource = fs.existsSync(eventRoutePagePath) ? fs.readFileSync(eventRoutePagePath, "utf8") : ""
 
 test("event room disables local media controls until browser capture is available and LiveKit is connected", () => {
   assert.match(
@@ -354,6 +364,94 @@ test("event room cleans up realtime state when closed or ended", () => {
     roomModalSource,
     /await mediaController\?\.disconnect\(\)/,
     "End and delete flows should wait for local realtime disconnect before closing the Event modal",
+  )
+})
+
+test("host destructive controls use a single End Event action that deletes the event after provider cleanup", () => {
+  assert.doesNotMatch(
+    controlsSource,
+    /onDelete|Delete Event|Trash2/,
+    "The Events action bar should not expose a separate Delete Event button",
+  )
+
+  assert.match(
+    roomModalSource,
+    /const endEvent = \(\) => \{[\s\S]*End Event\?[\s\S]*postAction\("end"[\s\S]*await disconnectMedia\(\)[\s\S]*onClose\(\)/,
+    "The single End Event action should use the end endpoint, disconnect realtime media, and close the modal",
+  )
+
+  assert.doesNotMatch(
+    roomModalSource,
+    /const deleteEvent = \(\)/,
+    "The Event room modal should not keep a second delete flow",
+  )
+
+  assert.match(
+    endRouteSource,
+    /getRealtimeProvider\(\)\.endRoom\(\{[\s\S]*eventId,[\s\S]*providerRoomId: event\.provider_room_id,[\s\S]*\}\)/,
+    "Ending an Event should close the provider room before deleting database state",
+  )
+
+  assert.match(
+    endRouteSource,
+    /DELETE FROM events[\s\S]*WHERE id = \$\{eventId\}[\s\S]*AND host_id = \$\{session\.userId\}/,
+    "Ending an Event should remove the event row so cascaded participants/reports stop consuming storage and polling",
+  )
+})
+
+test("private Event invite links show a bottom sheet preview and only join after explicit acceptance", () => {
+  assert.match(
+    eventRoutePageSource,
+    /export default function EventInvitePage\(\)[\s\S]*return null/,
+    "The app should have an /events/[id] route that lets the shell preserve invite links",
+  )
+
+  assert.match(
+    eventsTabSource,
+    /inviteEventId\?: string \| null/,
+    "EventsTab should accept a direct invite Event id from the app route",
+  )
+
+  assert.match(
+    eventsTabSource,
+    /\/api\/events\/\$\{inviteEventId\}\/invite/,
+    "Invite links should fetch a lightweight Event preview instead of joining realtime immediately",
+  )
+
+  assert.match(
+    eventsTabSource,
+    /Вас пригласили в закрытый Event[\s\S]*Принять приглашение/,
+    "The invite preview should render the requested premium-feel Russian bottom sheet copy",
+  )
+
+  assert.match(
+    eventsTabSource,
+    /joinEvent\(invite\.event\.id, \{ fromInvite: true \}\)/,
+    "Accepting the invite should be the explicit moment that joins the private room",
+  )
+
+  assert.match(
+    joinRouteSource,
+    /const allowInviteJoin = request\.nextUrl\.searchParams\.get\('invite'\) === '1'/,
+    "The join endpoint should distinguish invite-link joins from normal visibility-filtered joins",
+  )
+
+  assert.match(
+    joinRouteSource,
+    /allowInviteJoin[\s\S]*loadEventForMutation\(db, eventId, session\.userId\)/,
+    "Invite-link joins should be allowed to load a private Event by direct invite id",
+  )
+
+  assert.match(
+    inviteRouteSource,
+    /loadEventInvitePreview/,
+    "The invite preview endpoint should load summary data without creating participants or provider tokens",
+  )
+
+  assert.doesNotMatch(
+    inviteRouteSource,
+    /getRealtimeProvider|createJoinToken|event_participants/,
+    "Loading an invite preview must not touch realtime providers or join participants",
   )
 })
 

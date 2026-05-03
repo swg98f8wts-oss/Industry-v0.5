@@ -27,21 +27,18 @@ export async function POST(
       return NextResponse.json({ error: hostResult.error }, { status: hostResult.status })
     }
 
-    await withDbRetry((db) => db`
-      UPDATE events
-      SET status = 'ended',
-          ended_at = NOW()
-      WHERE id = ${eventId}
-        AND host_id = ${session.userId}
-        AND status = 'live'
-    `)
-
     await getRealtimeProvider().endRoom({
       eventId,
       providerRoomId: event.provider_room_id,
     }).catch((providerError) => {
       console.warn('Realtime end room failed:', providerError)
     })
+
+    await withDbRetry((db) => db`
+      DELETE FROM events
+      WHERE id = ${eventId}
+        AND host_id = ${session.userId}
+    `)
 
     return NextResponse.json({ success: true })
   } catch (error) {

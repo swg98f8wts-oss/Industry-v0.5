@@ -66,6 +66,8 @@ export default function SearchScreen({
   onReport,
   onVotePoll,
   communitiesContent,
+  eventInviteId,
+  onEventInviteDismiss,
   t,
 }: {
   isRussian: boolean
@@ -104,6 +106,8 @@ export default function SearchScreen({
   onReport: (postId: string) => void
   onVotePoll: (postId: string, optionId: string) => void
   communitiesContent?: ReactNode
+  eventInviteId?: string | null
+  onEventInviteDismiss?: () => void
   t: (key: string, params?: Record<string, string | number>) => string
 }) {
   const hasPendingSearchQuery =
@@ -227,7 +231,7 @@ export default function SearchScreen({
           ))}
         </div>
         {searchFilter === "events" ? (
-          <EventsTab />
+          <EventsTab inviteEventId={eventInviteId} onInviteDismiss={onEventInviteDismiss} />
         ) : searchFilter === "communities" ? (
           communitiesContent
         ) : searchFilter === "accounts" ? (

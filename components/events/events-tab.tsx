@@ -1,7 +1,7 @@
 "use client"
 
 import { useCallback, useState } from "react"
-import { Plus } from "lucide-react"
+import { LockKeyhole, Plus, X } from "lucide-react"
 import useSWR from "swr"
 
 import CreateEventModal from "@/components/events/create-event-modal"
@@ -15,6 +15,10 @@ type EventsResponse = {
   events: LiveEvent[]
 }
 
+type InviteResponse = {
+  event: LiveEvent
+}
+
 async function fetcher(url: string) {
   const response = await fetch(url)
   const data = await response.json().catch(() => null)
@@ -26,7 +30,13 @@ async function fetcher(url: string) {
   return data
 }
 
-export default function EventsTab() {
+export default function EventsTab({
+  inviteEventId = null,
+  onInviteDismiss,
+}: {
+  inviteEventId?: string | null
+  onInviteDismiss?: () => void
+}) {
   const [filter, setFilter] = useState<EventsFilter>("all")
   const [showCreate, setShowCreate] = useState(false)
   const [creating, setCreating] = useState(false)
@@ -43,23 +53,38 @@ export default function EventsTab() {
     refreshInterval: 8000,
     revalidateOnFocus: true,
   })
+  const {
+    data: invite,
+    error: inviteError,
+    isLoading: inviteLoading,
+  } = useSWR<InviteResponse>(
+    inviteEventId ? `/api/events/${inviteEventId}/invite` : null,
+    fetcher,
+    {
+      revalidateOnFocus: false,
+      shouldRetryOnError: false,
+    },
+  )
   const events = data?.events ?? []
   const handleEventsChange = useCallback(() => {
     void mutate()
   }, [mutate])
 
-  const joinEvent = async (eventId: string) => {
+  const joinEvent = async (eventId: string, options?: { fromInvite?: boolean }) => {
     setJoiningEventId(eventId)
     setError(null)
 
     try {
-      const response = await fetch(`/api/events/${eventId}/join`, { method: "POST" })
+      const response = await fetch(`/api/events/${eventId}/join${options?.fromInvite ? "?invite=1" : ""}`, { method: "POST" })
       const payload = await response.json().catch(() => null)
       if (!response.ok) {
         throw new Error(payload?.error || "Could not join event")
       }
 
       setActiveEventId(eventId)
+      if (options?.fromInvite) {
+        onInviteDismiss?.()
+      }
       await mutate()
     } catch (joinError) {
       setError(joinError instanceof Error ? joinError.message : "Could not join event")
@@ -235,6 +260,23 @@ export default function EventsTab() {
         />
       ) : null}
 
+      {inviteEventId && !activeEventId ? (
+        <EventInviteSheet
+          invite={invite}
+          loading={inviteLoading}
+          error={inviteError instanceof Error ? inviteError.message : null}
+          joining={joiningEventId === invite?.event.id}
+          onAccept={() => {
+            if (invite?.event.id) {
+              void joinEvent(invite.event.id, { fromInvite: true })
+            }
+          }}
+          onClose={() => {
+            onInviteDismiss?.()
+          }}
+        />
+      ) : null}
+
       {activeEventId ? (
         <EventRoomModal
           eventId={activeEventId}
@@ -242,6 +284,125 @@ export default function EventsTab() {
           onEventsChange={handleEventsChange}
         />
       ) : null}
+    </div>
+  )
+}
+
+function EventInviteSheet({
+  invite,
+  loading,
+  error,
+  joining,
+  onAccept,
+  onClose,
+}: {
+  invite?: InviteResponse
+  loading: boolean
+  error: string | null
+  joining: boolean
+  onAccept: () => void
+  onClose: () => void
+}) {
+  return (
+    <div
+      style={{
+        position: "fixed",
+        inset: 0,
+        zIndex: 620,
+        display: "flex",
+        alignItems: "flex-end",
+        justifyContent: "center",
+        background: "rgba(0, 0, 0, 0.42)",
+        padding: "0 12px max(14px, env(safe-area-inset-bottom))",
+      }}
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Event invitation"
+        onClick={(event) => event.stopPropagation()}
+        style={{
+          width: "100%",
+          maxWidth: 520,
+          border: "1px solid var(--ui-border)",
+          borderRadius: "28px 28px 20px 20px",
+          background: "var(--ui-bg-glass)",
+          backdropFilter: "blur(24px)",
+          boxShadow: "0 -24px 70px rgba(0, 0, 0, 0.44)",
+          padding: "12px 18px 18px",
+          animation: "eventInviteSheetIn 220ms ease-out",
+        }}
+      >
+        <style>
+          {"@keyframes eventInviteSheetIn { from { opacity: 0; transform: translateY(28px); } to { opacity: 1; transform: translateY(0); } }"}
+        </style>
+        <div style={{ display: "flex", justifyContent: "center", paddingBottom: 10 }}>
+          <div style={{ width: 44, height: 4, borderRadius: 999, background: "var(--ui-border-stronger)" }} />
+        </div>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+          <div style={{ display: "inline-flex", alignItems: "center", gap: 8, color: "var(--ui-muted-strong)", fontSize: 13, fontWeight: 800 }}>
+            <LockKeyhole size={15} />
+            <span>Вас пригласили в закрытый Event</span>
+          </div>
+          <button
+            type="button"
+            aria-label="Close invitation"
+            onClick={onClose}
+            style={{
+              width: 32,
+              height: 32,
+              borderRadius: "50%",
+              border: "1px solid var(--ui-border)",
+              background: "var(--ui-surface)",
+              color: "var(--ui-text)",
+              display: "grid",
+              placeItems: "center",
+              cursor: "pointer",
+            }}
+          >
+            <X size={16} />
+          </button>
+        </div>
+        <div style={{ minHeight: 132, display: "grid", alignContent: "center", justifyItems: "center", textAlign: "center", gap: 10, padding: "18px 4px" }}>
+          {loading ? (
+            <div style={{ color: "var(--ui-muted)", fontSize: 14 }}>Loading...</div>
+          ) : error || !invite ? (
+            <div style={{ color: "var(--ui-muted)", fontSize: 14 }}>Event unavailable.</div>
+          ) : (
+            <>
+              <div style={{ color: "var(--ui-text)", fontSize: 22, lineHeight: 1.1, fontWeight: 900, overflowWrap: "anywhere" }}>
+                {invite.event.title}
+              </div>
+              {invite.event.description ? (
+                <div style={{ maxWidth: 420, color: "var(--ui-muted-strong)", fontSize: 14, lineHeight: 1.45, overflowWrap: "anywhere" }}>
+                  {invite.event.description}
+                </div>
+              ) : null}
+            </>
+          )}
+        </div>
+        <button
+          type="button"
+          onClick={onAccept}
+          disabled={!invite || loading || Boolean(error) || joining}
+          style={{
+            width: "100%",
+            minHeight: 52,
+            border: "none",
+            borderRadius: "999px",
+            background: "var(--ui-primary)",
+            color: "#fff",
+            fontFamily: "var(--font-sans)",
+            fontSize: 15,
+            fontWeight: 900,
+            cursor: !invite || loading || error || joining ? "default" : "pointer",
+            opacity: !invite || loading || error || joining ? 0.62 : 1,
+          }}
+        >
+          {joining ? "..." : "Принять приглашение"}
+        </button>
+      </div>
     </div>
   )
 }

@@ -281,6 +281,29 @@ export default function EventRoomModal({
     }
   }
 
+  const copyInviteLink = () => {
+    if (typeof window === "undefined") {
+      return
+    }
+
+    const inviteUrl = `${window.location.origin}/events/${eventId}`
+    setPendingAction("invite")
+    setError(null)
+
+    const copyPromise = navigator.clipboard?.writeText
+      ? navigator.clipboard.writeText(inviteUrl)
+      : Promise.reject(new Error("Clipboard unavailable"))
+
+    void copyPromise
+      .then(() => {})
+      .catch(() => {
+        window.prompt("Invite link", inviteUrl)
+      })
+      .finally(() => {
+        setPendingAction(null)
+      })
+  }
+
   const endEvent = () => {
     if (typeof window !== "undefined" && !window.confirm("End Event?")) {
       return
@@ -291,34 +314,6 @@ export default function EventRoomModal({
       if (success) {
         await disconnectMedia()
         onClose()
-      }
-    })()
-  }
-
-  const deleteEvent = () => {
-    if (typeof window !== "undefined" && !window.confirm("Delete Event?")) {
-      return
-    }
-
-    void (async () => {
-      setPendingAction("delete")
-      setError(null)
-
-      try {
-        const response = await fetch(`/api/events/${eventId}`, { method: "DELETE" })
-        const payload = await response.json().catch(() => null)
-
-        if (!response.ok) {
-          throw new Error(payload?.error || "Could not delete event")
-        }
-
-        onEventsChange()
-        await disconnectMedia()
-        onClose()
-      } catch (deleteError) {
-        setError(deleteError instanceof Error ? deleteError.message : "Could not delete event")
-      } finally {
-        setPendingAction(null)
       }
     })()
   }
@@ -600,7 +595,7 @@ export default function EventRoomModal({
                 onRaiseHand={() => { void postAction("raise-hand", undefined, "raise") }}
                 onLeave={() => { void leaveRoom() }}
                 onEnd={endEvent}
-                onDelete={deleteEvent}
+                onCopyInvite={copyInviteLink}
                 onToggleCamera={(enabled) => { void toggleLocalCamera(enabled) }}
                 onToggleMicrophone={(enabled) => { void toggleLocalMicrophone(enabled) }}
                 onReportEvent={reportEvent}
