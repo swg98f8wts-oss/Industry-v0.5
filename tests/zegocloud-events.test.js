@@ -147,3 +147,31 @@ test("Event media UI switches between LiveKit and ZEGOCLOUD providers", () => {
     "Local Event controls should publish ZEGOCLOUD microphone and camera streams through the controller",
   )
 })
+
+test("ZEGOCLOUD room cleanup is idempotent for close and delete actions", () => {
+  const zegoRoomSource = readSource("components/events/zegocloud-room.tsx")
+
+  assert.match(
+    zegoRoomSource,
+    /function safeZegoCleanup\([\s\S]*try \{[\s\S]*catch/,
+    "ZEGOCLOUD SDK cleanup calls should be guarded so SDK teardown exceptions do not crash React",
+  )
+
+  assert.match(
+    zegoRoomSource,
+    /let zegoSessionClosed = false[\s\S]*const closeZegoSession = \(\) => \{[\s\S]*if \(zegoSessionClosed\) \{[\s\S]*return[\s\S]*zegoSessionClosed = true/,
+    "ZEGOCLOUD room teardown should be idempotent because Delete Event can call disconnect before component cleanup",
+  )
+
+  assert.match(
+    zegoRoomSource,
+    /disconnect: \(\) => \{[\s\S]*closeZegoSession\(\)[\s\S]*resetMedia\(\)/,
+    "The exposed disconnect controller should use the shared idempotent cleanup",
+  )
+
+  assert.match(
+    zegoRoomSource,
+    /return \(\) => \{[\s\S]*closeZegoSession\(\)[\s\S]*resetMedia\(\)/,
+    "React effect cleanup should use the same idempotent cleanup when the modal is closed",
+  )
+})

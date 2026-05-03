@@ -117,6 +117,14 @@ function getZegoPublishError(result: ZegoPublisherState) {
   return `ZEGOCLOUD publish failed (${result.errorCode})${suffix}`
 }
 
+function safeZegoCleanup(cleanup: () => void) {
+  try {
+    cleanup()
+  } catch (cleanupError) {
+    console.warn("ZEGOCLOUD cleanup failed:", cleanupError)
+  }
+}
+
 function waitForPublishingState(engine: ZegoExpressEngineInstance, streamId: string) {
   let timeoutId: ReturnType<typeof setTimeout> | null = null
   let cleanupPublisherStateUpdate = () => {}
@@ -207,6 +215,7 @@ export default function ZegoCloudRoom({
     }
 
     let cancelled = false
+    let zegoSessionClosed = false
     let engine: ZegoExpressEngineInstance | null = null
     let loggedIn = false
     let connectionReady = false
@@ -409,11 +418,7 @@ export default function ZegoCloudRoom({
       callbackRefs.current.onControllerChange({
         mediaSessionKey,
         disconnect: () => {
-          cancelled = true
-          stopLocalPublishing()
-          destroyLocalStream()
-          engine?.logoutRoom(joinToken.roomId)
-          engine?.destroyEngine()
+          closeZegoSession()
           resetMedia()
         },
         startAudio: async () => {
@@ -446,6 +451,39 @@ export default function ZegoCloudRoom({
           })
         },
       })
+    }
+
+    const closeZegoSession = () => {
+      if (zegoSessionClosed) {
+        return
+      }
+
+      zegoSessionClosed = true
+      cancelled = true
+      connectionReady = false
+      callbackRefs.current.onControllerChange(null)
+      safeZegoCleanup(stopLocalPublishing)
+      safeZegoCleanup(destroyLocalStream)
+      for (const streamId of remoteStreams.keys()) {
+        safeZegoCleanup(() => {
+          engine?.stopPlayingStream(streamId)
+        })
+      }
+      remoteStreams.clear()
+
+      if (engine) {
+        safeZegoCleanup(() => {
+          engine?.off("roomStreamUpdate", handleRoomStreamUpdate)
+        })
+        if (loggedIn) {
+          safeZegoCleanup(() => {
+            engine?.logoutRoom(joinToken.roomId)
+          })
+        }
+        safeZegoCleanup(() => {
+          engine?.destroyEngine()
+        })
+      }
     }
 
     const connect = async () => {
@@ -506,22 +544,7 @@ export default function ZegoCloudRoom({
     })
 
     return () => {
-      cancelled = true
-      connectionReady = false
-      callbackRefs.current.onControllerChange(null)
-      stopLocalPublishing()
-      destroyLocalStream()
-      for (const streamId of remoteStreams.keys()) {
-        engine?.stopPlayingStream(streamId)
-      }
-      remoteStreams.clear()
-      if (engine) {
-        engine.off("roomStreamUpdate", handleRoomStreamUpdate)
-        if (loggedIn) {
-          engine.logoutRoom(joinToken.roomId)
-        }
-        engine.destroyEngine()
-      }
+      closeZegoSession()
       resetMedia()
     }
   }, [
