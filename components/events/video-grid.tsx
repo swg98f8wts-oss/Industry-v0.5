@@ -2,7 +2,7 @@
 
 import { VideoOff } from "lucide-react"
 
-import { LiveKitVideoTrack, type EventMediaTrack } from "@/components/events/livekit-room"
+import { EventVideoTrack, type EventMediaTrack } from "@/components/events/media-track"
 import UserAvatar from "@/components/user-avatar"
 import type { EventParticipant } from "@/lib/events/types"
 
@@ -53,7 +53,7 @@ export default function VideoGrid({
               }}
             />
             {isCameraOn && mediaTrack ? (
-              <LiveKitVideoTrack mediaTrack={mediaTrack} />
+              <EventVideoTrack mediaTrack={mediaTrack} />
             ) : isCameraOn ? (
               <div
                 aria-hidden

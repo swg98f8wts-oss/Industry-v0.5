@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react"
 
+import { EventAudioTrack, type EventMediaTrack } from "@/components/events/media-track"
 import type {
   LocalParticipant,
   LocalTrackPublication,
@@ -11,15 +12,7 @@ import type {
   Room as LiveKitRoomInstance,
 } from "livekit-client"
 
-export type EventMediaTrack = {
-  id: string
-  participantIdentity: string
-  isLocal: boolean
-  track: {
-    attach: (element: HTMLMediaElement) => HTMLMediaElement
-    detach: (element: HTMLMediaElement) => HTMLMediaElement
-  }
-}
+export type { EventMediaTrack } from "@/components/events/media-track"
 
 export type EventMediaController = {
   mediaSessionKey: string
@@ -29,12 +22,10 @@ export type EventMediaController = {
   setMicrophoneEnabled: (enabled: boolean) => Promise<void>
 }
 
-type JoinResponse = {
-  token?: {
-    token?: string
-    providerUrl?: string | null
-    roomId?: string
-  }
+type LiveKitJoinToken = {
+  token?: string
+  providerUrl?: string | null
+  roomId?: string
 }
 
 type TrackPublicationLike = {
@@ -166,78 +157,8 @@ function collectRoomTracks(room: LiveKitRoomInstance) {
   return { audioTracks, videoTracks }
 }
 
-function LiveKitAudioTrack({ mediaTrack }: { mediaTrack: EventMediaTrack }) {
-  const audioRef = useRef<HTMLAudioElement | null>(null)
-
-  useEffect(() => {
-    const element = audioRef.current
-    if (!element) {
-      return
-    }
-
-    mediaTrack.track.attach(element)
-    element.play().catch(() => {
-      // Mobile browsers may require a gesture before playback; LiveKit keeps the track attached.
-    })
-
-    return () => {
-      mediaTrack.track.detach(element)
-    }
-  }, [mediaTrack])
-
-  return (
-    <audio
-      ref={audioRef}
-      autoPlay
-      playsInline
-      style={{
-        position: "absolute",
-        width: 1,
-        height: 1,
-        opacity: 0,
-        pointerEvents: "none",
-      }}
-    />
-  )
-}
-
-export function LiveKitVideoTrack({ mediaTrack }: { mediaTrack: EventMediaTrack }) {
-  const videoRef = useRef<HTMLVideoElement | null>(null)
-
-  useEffect(() => {
-    const element = videoRef.current
-    if (!element) {
-      return
-    }
-
-    mediaTrack.track.attach(element)
-    element.play().catch(() => {})
-
-    return () => {
-      mediaTrack.track.detach(element)
-    }
-  }, [mediaTrack])
-
-  return (
-    <video
-      ref={videoRef}
-      autoPlay
-      muted={mediaTrack.isLocal}
-      playsInline
-      style={{
-        position: "absolute",
-        inset: 0,
-        width: "100%",
-        height: "100%",
-        objectFit: "cover",
-        background: "#000",
-      }}
-    />
-  )
-}
-
 export default function LiveKitRoom({
-  eventId,
+  joinToken,
   mediaSessionKey,
   active,
   onControllerChange,
@@ -246,7 +167,7 @@ export default function LiveKitRoom({
   onAudioPlaybackBlockedChange,
   onVideoTracksChange,
 }: {
-  eventId: string
+  joinToken: LiveKitJoinToken
   mediaSessionKey: string
   active: boolean
   onControllerChange: (controller: EventMediaController | null) => void
@@ -461,7 +382,7 @@ export default function LiveKitRoom({
     }
 
     const clearControllerForReconnect = () => {
-      if (cancelled) {
+      if (cancelled || !connectionReady) {
         return
       }
 
@@ -474,19 +395,8 @@ export default function LiveKitRoom({
       callbackRefs.current.onError(null)
       callbackRefs.current.onStatusChange("Connecting...")
 
-      const joinResponse = await fetch(`/api/events/${eventId}/join`, {
-        method: "POST",
-        signal: abortController.signal,
-      })
-      const joinPayload = await joinResponse.json().catch(() => null) as JoinResponse | null
-
-      if (!joinResponse.ok) {
-        throw new Error(joinPayload && "error" in joinPayload ? String(joinPayload.error) : "Could not join LiveKit room")
-      }
-
-      const token = joinPayload?.token
-      const providerUrl = token?.providerUrl
-      const participantToken = token?.token
+      const providerUrl = joinToken.providerUrl
+      const participantToken = joinToken.token
 
       if (!providerUrl || !participantToken) {
         callbackRefs.current.onStatusChange("Realtime is not configured")
@@ -536,7 +446,6 @@ export default function LiveKitRoom({
       room.on(RoomEvent.ParticipantConnected, refreshTracks)
       room.on(RoomEvent.ParticipantDisconnected, refreshTracks)
       room.on(RoomEvent.AudioPlaybackStatusChanged, updateAudioPlaybackState)
-      room.on(RoomEvent.SignalReconnecting, clearControllerForReconnect)
       room.on(RoomEvent.Reconnecting, clearControllerForReconnect)
       room.on(RoomEvent.Reconnected, () => {
         if (cancelled || !room) {
@@ -593,16 +502,17 @@ export default function LiveKitRoom({
       resetMedia()
     }
   }, [
-    active,
-    eventId,
-    mediaSessionKey,
-    resetMedia,
-  ])
+      active,
+      joinToken.providerUrl,
+      joinToken.token,
+      mediaSessionKey,
+      resetMedia,
+    ])
 
   return (
     <>
       {audioTracks.map((track) => (
-        <LiveKitAudioTrack key={track.id} mediaTrack={track} />
+        <EventAudioTrack key={track.id} mediaTrack={track} />
       ))}
     </>
   )

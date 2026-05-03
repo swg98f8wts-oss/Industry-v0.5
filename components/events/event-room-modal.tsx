@@ -5,7 +5,9 @@ import { Headphones, Mic, MicOff, Radio, Video, Volume2, X } from "lucide-react"
 import useSWR from "swr"
 
 import EventControls from "@/components/events/event-controls"
-import LiveKitRoom, { type EventMediaController, type EventMediaTrack } from "@/components/events/livekit-room"
+import EventMediaRoom from "@/components/events/event-media-room"
+import type { EventMediaController } from "@/components/events/livekit-room"
+import type { EventMediaTrack } from "@/components/events/media-track"
 import ParticipantList from "@/components/events/participant-list"
 import VideoGrid from "@/components/events/video-grid"
 import type {
@@ -238,10 +240,24 @@ export default function EventRoomModal({
     void postAction("report", { reason: reason.trim(), targetUserId }, "report")
   }
 
+  const disconnectMedia = useCallback(async () => {
+    await mediaController?.disconnect()
+  }, [mediaController])
+
+  const closeRoom = useCallback(async () => {
+    if (event?.status === "live" && currentParticipant?.left_at === null) {
+      await fetch(`/api/events/${eventId}/leave`, { method: "POST" }).catch(() => {})
+    }
+
+    await mediaController?.disconnect()
+    onEventsChange()
+    onClose()
+  }, [currentParticipant?.left_at, event?.status, eventId, mediaController, onClose, onEventsChange])
+
   const leaveRoom = async () => {
     const success = await postAction("leave", undefined, "leave")
     if (success) {
-      mediaController?.disconnect()
+      await disconnectMedia()
       onClose()
     }
   }
@@ -273,7 +289,7 @@ export default function EventRoomModal({
     void (async () => {
       const success = await postAction("end", undefined, "end")
       if (success) {
-        mediaController?.disconnect()
+        await disconnectMedia()
         onClose()
       }
     })()
@@ -297,7 +313,7 @@ export default function EventRoomModal({
         }
 
         onEventsChange()
-        mediaController?.disconnect()
+        await disconnectMedia()
         onClose()
       } catch (deleteError) {
         setError(deleteError instanceof Error ? deleteError.message : "Could not delete event")
@@ -389,7 +405,7 @@ export default function EventRoomModal({
         >
           <button
             type="button"
-            onClick={onClose}
+            onClick={() => { void closeRoom() }}
             style={{
               width: 34,
               height: 34,
@@ -459,7 +475,7 @@ export default function EventRoomModal({
                   alignContent: "start",
                 }}
               >
-                <LiveKitRoom
+                <EventMediaRoom
                   eventId={eventId}
                   mediaSessionKey={liveKitSessionKey}
                   active={event.status === "live"}

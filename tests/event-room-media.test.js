@@ -237,7 +237,7 @@ test("LiveKit room serializes local publish and unpublish operations per media s
   )
 })
 
-test("LiveKit room disables publishing while signaling is reconnecting", () => {
+test("LiveKit room keeps publishing controls during signal-only reconnects", () => {
   assert.match(
     liveKitRoomSource,
     /let connectionReady = false/,
@@ -247,13 +247,19 @@ test("LiveKit room disables publishing while signaling is reconnecting", () => {
   assert.match(
     liveKitRoomSource,
     /const clearControllerForReconnect = \(\) => \{[\s\S]*connectionReady = false[\s\S]*onControllerChange\(null\)[\s\S]*"Reconnecting\.\.\."/,
-    "LiveKitRoom should withdraw the media controller while the signaling socket is reconnecting",
+    "LiveKitRoom should withdraw the media controller while the media transport is reconnecting",
+  )
+
+  assert.doesNotMatch(
+    liveKitRoomSource,
+    /RoomEvent\.SignalReconnecting,\s*clearControllerForReconnect/,
+    "Signal-only reconnects should not withdraw the controller because LiveKit can recover them without a media reconnect",
   )
 
   assert.match(
     liveKitRoomSource,
-    /RoomEvent\.SignalReconnecting,\s*clearControllerForReconnect[\s\S]*RoomEvent\.Reconnecting,\s*clearControllerForReconnect[\s\S]*RoomEvent\.Reconnected[\s\S]*connectionReady = true[\s\S]*exposeController\(\)/,
-    "LiveKit reconnect events should disable publishing during reconnect and restore it after the room is ready",
+    /RoomEvent\.Reconnecting,\s*clearControllerForReconnect[\s\S]*RoomEvent\.Reconnected[\s\S]*connectionReady = true[\s\S]*exposeController\(\)/,
+    "LiveKit media reconnect events should disable publishing during reconnect and restore it after the room is ready",
   )
 
   assert.match(
@@ -334,6 +340,20 @@ test("event media usage is bounded on leave without disconnecting during browser
     liveKitRoomSource,
     /room\?\.disconnect\(true\)/,
     "Disconnecting the LiveKit room should explicitly stop local tracks",
+  )
+})
+
+test("event room cleans up realtime state when closed or ended", () => {
+  assert.match(
+    roomModalSource,
+    /const closeRoom = useCallback\(async \(\) => \{[\s\S]*fetch\(`\/api\/events\/\$\{eventId\}\/leave`[\s\S]*mediaController\?\.disconnect\(\)[\s\S]*onClose\(\)/,
+    "Closing a live Event with the X button should leave server-side and disconnect local realtime media",
+  )
+
+  assert.match(
+    roomModalSource,
+    /await mediaController\?\.disconnect\(\)/,
+    "End and delete flows should wait for local realtime disconnect before closing the Event modal",
   )
 })
 

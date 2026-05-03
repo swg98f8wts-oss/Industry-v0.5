@@ -8,6 +8,8 @@ export type {
   ParticipantPermissions,
 } from '@/lib/events/types'
 
+export type RealtimeProviderName = 'mock' | 'livekit' | 'zegocloud'
+
 export type CreateRealtimeRoomInput = {
   eventId: string
   eventType: EventType
@@ -29,8 +31,14 @@ export type CreateJoinTokenInput = {
 }
 
 export type CreateJoinTokenResult = {
+  provider: RealtimeProviderName
   token: string
   providerUrl?: string | null
+  appId?: number
+  server?: string | string[]
+  userId?: string
+  userName?: string
+  streamId?: string
   roomId: string
   permissions: ParticipantPermissions
 }

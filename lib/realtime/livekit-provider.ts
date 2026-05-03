@@ -83,6 +83,7 @@ export class LiveKitProvider implements RealtimeProvider {
   async createJoinToken(input: CreateJoinTokenInput): Promise<CreateJoinTokenResult> {
     if (!this.isConfigured) {
       return {
+        provider: 'livekit',
         token: `livekit-unconfigured-token:${input.providerRoomId}:${input.userId}`,
         providerUrl: null,
         roomId: input.providerRoomId,
@@ -116,6 +117,7 @@ export class LiveKitProvider implements RealtimeProvider {
     })
 
     return {
+      provider: 'livekit',
       token: await accessToken.toJwt(),
       providerUrl: this.clientUrl,
       roomId: providerRoomId,

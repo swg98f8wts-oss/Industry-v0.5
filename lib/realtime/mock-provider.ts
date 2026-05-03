@@ -23,6 +23,7 @@ export class MockRealtimeProvider implements RealtimeProvider {
 
   async createJoinToken(input: CreateJoinTokenInput): Promise<CreateJoinTokenResult> {
     return {
+      provider: 'mock',
       token: `mock-token:${input.providerRoomId}:${input.userId}:${Date.now()}`,
       providerUrl: null,
       roomId: input.providerRoomId,
