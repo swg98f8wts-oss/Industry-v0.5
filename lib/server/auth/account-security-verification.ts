@@ -30,7 +30,10 @@ function getVerificationMaxAttempts() {
 }
 
 function getVerificationSecret() {
-  return getAuthSecret() ?? 'industry-dev-account-security-secret'
+  const secret = getAuthSecret()
+  if (secret) return secret
+  if (process.env.NODE_ENV !== 'production') return 'industry-dev-account-security-secret'
+  throw new Error('Missing AUTH_SECRET')
 }
 
 function createCodeHash(userId: string, type: AccountSecurityVerificationType, code: string) {

@@ -67,6 +67,7 @@ export default function SearchScreen({
   onVotePoll,
   communitiesContent,
   eventInviteId,
+  eventInviteToken,
   onEventInviteDismiss,
   t,
 }: {
@@ -107,6 +108,7 @@ export default function SearchScreen({
   onVotePoll: (postId: string, optionId: string) => void
   communitiesContent?: ReactNode
   eventInviteId?: string | null
+  eventInviteToken?: string | null
   onEventInviteDismiss?: () => void
   t: (key: string, params?: Record<string, string | number>) => string
 }) {
@@ -231,7 +233,7 @@ export default function SearchScreen({
           ))}
         </div>
         {searchFilter === "events" ? (
-          <EventsTab inviteEventId={eventInviteId} onInviteDismiss={onEventInviteDismiss} />
+          <EventsTab inviteEventId={eventInviteId} inviteToken={eventInviteToken} onInviteDismiss={onEventInviteDismiss} />
         ) : searchFilter === "communities" ? (
           communitiesContent
         ) : searchFilter === "accounts" ? (

@@ -18,6 +18,7 @@ import {
 } from '@/lib/post-media-store'
 import { attachPollsToPosts, loadPollsByPostId } from '@/lib/post-polls'
 import { attachTagsToPosts, loadTagsByPostIds } from '@/lib/post-tags'
+import { isUuid } from '@/lib/events/types'
 import { loadPostAccessContext } from '@/lib/server/communities/service'
 import { enqueueBackgroundJob } from '@/lib/server/jobs/queue'
 import { processImmediateBackgroundJobsSafely } from '@/lib/server/jobs/processor'
@@ -35,7 +36,7 @@ async function findReferencedStorageUrls(postId: string, urls: string[]) {
     return new Set<string>()
   }
 
-  const [postRows, userRows] = await Promise.all([
+  const [postRows, userRows, communityRows] = await Promise.all([
     withDbRetry((db) => db<UrlRow[]>`
       SELECT DISTINCT image_url AS url
       FROM posts
@@ -53,6 +54,11 @@ async function findReferencedStorageUrls(postId: string, urls: string[]) {
         FROM users
         WHERE banner_url IN ${db(urls)}
       ) storage_refs
+    `),
+    withDbRetry((db) => db<UrlRow[]>`
+      SELECT DISTINCT banner_url AS url
+      FROM communities
+      WHERE banner_url IN ${db(urls)}
     `),
   ])
 
@@ -74,6 +80,7 @@ async function findReferencedStorageUrls(postId: string, urls: string[]) {
   return new Set(getUniqueUrls([
     ...postRows.map((row) => row.url),
     ...userRows.map((row) => row.url),
+    ...communityRows.map((row) => row.url),
     ...postMediaRows.map((row) => row.url),
   ]))
 }
@@ -101,7 +108,28 @@ async function getPostById(postId: string, userId: string | null) {
         FROM posts p
         JOIN users u ON u.id = p.user_id
         LEFT JOIN communities c ON c.id = p.community_id
-        LEFT JOIN posts qp ON qp.id = p.quoted_post_id
+        LEFT JOIN posts qp
+          ON qp.id = p.quoted_post_id
+         AND qp.moderation_status = 'visible'
+         AND qp.community_id IS NULL
+         AND EXISTS (
+           SELECT 1
+           FROM users quoted_author
+           WHERE quoted_author.id = qp.user_id
+             AND (
+               COALESCE(quoted_author.is_private, false) = false
+               OR ${userId ? db`qp.user_id = ${userId}` : db`false`}
+               OR ${userId ? db`
+                 EXISTS (
+                   SELECT 1
+                   FROM follows quoted_follow
+                   WHERE quoted_follow.follower_id = ${userId}
+                     AND quoted_follow.following_id = qp.user_id
+                     AND quoted_follow.status = 'accepted'
+                 )
+               ` : db`false`}
+             )
+         )
         LEFT JOIN users qu ON qu.id = qp.user_id
         WHERE p.id = ${postId}
           AND p.moderation_status = 'visible'
@@ -125,8 +153,8 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   try {
     const session = await getSession()
     const { id: postId } = await params
-    if (!postId) {
-      return NextResponse.json({ error: 'Post id is required' }, { status: 400 })
+    if (!isUuid(postId)) {
+      return NextResponse.json({ error: 'Invalid post id' }, { status: 400 })
     }
 
     const post = await getPostById(postId, session?.userId || null)
@@ -158,8 +186,8 @@ export async function DELETE(_request: NextRequest, { params }: { params: Promis
     }
 
     const { id: postId } = await params
-    if (!postId) {
-      return NextResponse.json({ error: 'Post id is required' }, { status: 400 })
+    if (!isUuid(postId)) {
+      return NextResponse.json({ error: 'Invalid post id' }, { status: 400 })
     }
 
     const rows = await withDbRetry((db) => db`

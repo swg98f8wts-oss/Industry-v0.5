@@ -126,6 +126,10 @@ function normalizeHost(hostname: string) {
   return hostname.replace(/^www\./i, "").toLowerCase()
 }
 
+function isHostOrSubdomain(host: string, domain: string) {
+  return host === domain || host.endsWith(`.${domain}`)
+}
+
 function trimUrlToken(value: string) {
   return value.replace(/[),.!?;:]+$/g, "")
 }
@@ -461,7 +465,7 @@ function parseExternalUrl(rawUrl: string, index: number): LinkEmbed | null {
     const parsedUrl = new URL(rawUrl)
     const host = normalizeHost(parsedUrl.hostname)
 
-    if (host === "youtu.be" || host.endsWith("youtube.com")) {
+    if (host === "youtu.be" || isHostOrSubdomain(host, "youtube.com")) {
       const videoId = parseYouTubeVideoId(parsedUrl)
       if (!videoId) return null
 
@@ -495,7 +499,7 @@ function parseExternalUrl(rawUrl: string, index: number): LinkEmbed | null {
       }
     }
 
-    if (host.endsWith("threads.net") || host.endsWith("threads.com")) {
+    if (isHostOrSubdomain(host, "threads.net") || isHostOrSubdomain(host, "threads.com")) {
       const usernameMatch = parsedUrl.pathname.match(/^\/@([^/]+)\/post\/([^/?#]+)/)
 
       return {
@@ -510,7 +514,7 @@ function parseExternalUrl(rawUrl: string, index: number): LinkEmbed | null {
       }
     }
 
-    if (host.endsWith("rutube.ru")) {
+    if (isHostOrSubdomain(host, "rutube.ru")) {
       const rutubeVideo = parseRutubeVideo(parsedUrl)
 
       return {
@@ -526,7 +530,7 @@ function parseExternalUrl(rawUrl: string, index: number): LinkEmbed | null {
       }
     }
 
-    if (host.endsWith("tiktok.com")) {
+    if (isHostOrSubdomain(host, "tiktok.com")) {
       const tikTokVideo = parseTikTokVideo(parsedUrl)
 
       return {

@@ -426,32 +426,64 @@ test("private Event invite links show a bottom sheet preview and only join after
 
   assert.match(
     eventsTabSource,
-    /joinEvent\(invite\.event\.id, \{ fromInvite: true \}\)/,
+    /joinEvent\(invite\.event\.id, \{ inviteToken \}\)/,
     "Accepting the invite should be the explicit moment that joins the private room",
   )
 
   assert.match(
     joinRouteSource,
-    /const allowInviteJoin = request\.nextUrl\.searchParams\.get\('invite'\) === '1'/,
-    "The join endpoint should distinguish invite-link joins from normal visibility-filtered joins",
+    /const inviteToken = request\.nextUrl\.searchParams\.get\('inviteToken'\) \?\? request\.nextUrl\.searchParams\.get\('token'\)/,
+    "The join endpoint should distinguish token invite joins from normal visibility-filtered joins",
   )
 
   assert.match(
     joinRouteSource,
-    /allowInviteJoin[\s\S]*loadEventForMutation\(db, eventId, session\.userId\)/,
-    "Invite-link joins should be allowed to load a private Event by direct invite id",
+    /consumeEventInviteToken\(db, eventId, session\.userId, inviteToken\)/,
+    "Invite-link joins should consume a valid one-time token before loading a private Event",
   )
 
   assert.match(
     inviteRouteSource,
-    /loadEventInvitePreview/,
-    "The invite preview endpoint should load summary data without creating participants or provider tokens",
+    /loadEventInvitePreviewByToken/,
+    "The invite preview endpoint should require a token and load summary data without creating participants or provider tokens",
   )
 
   assert.doesNotMatch(
     inviteRouteSource,
     /getRealtimeProvider|createJoinToken|event_participants/,
     "Loading an invite preview must not touch realtime providers or join participants",
+  )
+})
+
+test("private Event invite sheet and call actions give immediate mobile feedback", () => {
+  assert.match(
+    eventsTabSource,
+    /createPortal\([\s\S]*<EventInviteSheetContent/,
+    "The invite bottom sheet should render through a body portal so app navigation cannot cover it",
+  )
+
+  assert.match(
+    eventsTabSource,
+    /zIndex:\s*1000[\s\S]*padding:\s*"0 12px max\(24px, calc\(24px \+ env\(safe-area-inset-bottom\)\)\)"/,
+    "The invite bottom sheet should sit above every shell layer and reserve bottom safe-area space",
+  )
+
+  assert.match(
+    roomModalSource,
+    /const \[optimisticHandRaised, setOptimisticHandRaised\] = useState<boolean \| null>\(null\)/,
+    "The Event room should keep local optimistic hand state",
+  )
+
+  assert.match(
+    roomModalSource,
+    /const raiseHand = async \(\) => \{[\s\S]*setOptimisticHandRaised\(nextHandRaised\)[\s\S]*postAction\("raise-hand"/,
+    "Tapping Raise hand should update the button before the API round trip finishes",
+  )
+
+  assert.match(
+    controlsSource,
+    /inviteCopied\?: boolean[\s\S]*controlButtonStyle\(inviteCopied \? "success" : "ghost"\)[\s\S]*<span>\{inviteCopied \? "Copied" : "Invite"\}<\/span>/,
+    "The private invite button should turn green and relabel to Copied after copying",
   )
 })
 

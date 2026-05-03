@@ -4,7 +4,8 @@ import { auth } from '@/auth'
 import { getAuthSecret, getAuthUrl } from '@/lib/server/auth/env'
 import { getSessionVersion } from '@/lib/server/auth/session-state'
 
-const SESSION_COOKIE = 'session_token'
+const SESSION_COOKIE = '__Host-session_token'
+const LEGACY_SESSION_COOKIE = 'session_token'
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 30
 const AUTH_COOKIE_NAMES = [
   'authjs.session-token',
@@ -78,14 +79,35 @@ function decodeSessionToken(token: string, secret: string) {
 }
 
 function shouldUseSecureCookies() {
+  if (process.env.NODE_ENV === 'production') {
+    return true
+  }
+
   const authUrl = getAuthUrl()
   const isLocalHost = authUrl.length === 0 || /localhost|127\.0\.0\.1/.test(authUrl)
-  return process.env.NODE_ENV === 'production' && !isLocalHost
+  return !isLocalHost
+}
+
+function getSessionCookieName() {
+  return shouldUseSecureCookies() ? SESSION_COOKIE : LEGACY_SESSION_COOKIE
+}
+
+function readSessionToken(cookieStore: Awaited<ReturnType<typeof cookies>>) {
+  const sessionToken = cookieStore.get(getSessionCookieName())?.value
+  if (sessionToken) {
+    return sessionToken
+  }
+
+  if (!shouldUseSecureCookies()) {
+    return cookieStore.get(LEGACY_SESSION_COOKIE)?.value
+  }
+
+  return undefined
 }
 
 export async function getSession(): Promise<{ userId: string } | null> {
   const cookieStore = await cookies()
-  const sessionToken = cookieStore.get(SESSION_COOKIE)?.value
+  const sessionToken = readSessionToken(cookieStore)
   const secret = getAuthSecret()
 
   if (sessionToken && secret) {
@@ -127,7 +149,7 @@ export async function getSession(): Promise<{ userId: string } | null> {
 
 export async function getSignedSession(): Promise<{ userId: string } | null> {
   const cookieStore = await cookies()
-  const sessionToken = cookieStore.get(SESSION_COOKIE)?.value
+  const sessionToken = readSessionToken(cookieStore)
   const secret = getAuthSecret()
 
   if (!sessionToken || !secret) {
@@ -135,7 +157,16 @@ export async function getSignedSession(): Promise<{ userId: string } | null> {
   }
 
   const decodedSession = decodeSessionToken(sessionToken, secret)
-  return decodedSession ? { userId: decodedSession.userId } : null
+  if (!decodedSession) {
+    return null
+  }
+
+  const currentSessionVersion = await getSessionVersion(decodedSession.userId)
+  if (currentSessionVersion === null || currentSessionVersion !== decodedSession.sessionVersion) {
+    return null
+  }
+
+  return { userId: decodedSession.userId }
 }
 
 export async function setSession(userId: string, options?: { sessionVersion?: number }) {
@@ -150,13 +181,23 @@ export async function setSession(userId: string, options?: { sessionVersion?: nu
     throw new Error('User not found')
   }
 
-  cookieStore.set(SESSION_COOKIE, encodeSessionToken(userId, sessionVersion, secret), {
+  cookieStore.set(getSessionCookieName(), encodeSessionToken(userId, sessionVersion, secret), {
     httpOnly: true,
     secure: shouldUseSecureCookies(),
     sameSite: 'lax',
     path: '/',
     maxAge: SESSION_TTL_SECONDS,
   })
+
+  if (getSessionCookieName() !== LEGACY_SESSION_COOKIE) {
+    cookieStore.set(LEGACY_SESSION_COOKIE, '', {
+      expires: new Date(0),
+      maxAge: 0,
+      path: '/',
+      sameSite: 'lax',
+      secure: shouldUseSecureCookies(),
+    })
+  }
 }
 
 export async function clearSession() {
@@ -173,5 +214,6 @@ export async function clearSession() {
   }
 
   expireCookie(SESSION_COOKIE)
+  expireCookie(LEGACY_SESSION_COOKIE)
   AUTH_COOKIE_NAMES.forEach(expireCookie)
 }

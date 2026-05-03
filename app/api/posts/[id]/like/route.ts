@@ -7,6 +7,7 @@ import { getRateLimitPolicies } from '@/lib/server/cache/config'
 import { enqueueBackgroundJob } from '@/lib/server/jobs/queue'
 import { processImmediateBackgroundJobsSafely } from '@/lib/server/jobs/processor'
 import { createRateLimitResponse, enforceRateLimit } from '@/lib/server/rate-limit'
+import { isUuid } from '@/lib/events/types'
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -26,6 +27,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
     
     const { id: postId } = await params
+    if (!isUuid(postId)) {
+      return NextResponse.json({ error: 'Invalid post id' }, { status: 400 })
+    }
+
     const accessContext = await withDbRetry((db) => loadPostAccessContext(db, session.userId, postId))
     if (!accessContext?.canRead) {
       return NextResponse.json({ error: 'Post not found' }, { status: 404 })

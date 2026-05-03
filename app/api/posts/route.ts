@@ -170,7 +170,28 @@ export async function GET(request: NextRequest) {
                   END as contains_match
                 FROM posts p
                 JOIN users u ON p.user_id = u.id
-                LEFT JOIN posts qp ON qp.id = p.quoted_post_id
+                LEFT JOIN posts qp
+                  ON qp.id = p.quoted_post_id
+                 AND qp.moderation_status = 'visible'
+                 AND qp.community_id IS NULL
+                 AND EXISTS (
+                   SELECT 1
+                   FROM users quoted_author
+                   WHERE quoted_author.id = qp.user_id
+                     AND (
+                       COALESCE(quoted_author.is_private, false) = false
+                       OR ${userId ? db`qp.user_id = ${userId}` : db`false`}
+                       OR ${userId ? db`
+                         EXISTS (
+                           SELECT 1
+                           FROM follows quoted_follow
+                           WHERE quoted_follow.follower_id = ${userId}
+                             AND quoted_follow.following_id = qp.user_id
+                             AND quoted_follow.status = 'accepted'
+                         )
+                       ` : db`false`}
+                     )
+                 )
                 LEFT JOIN users qu ON qu.id = qp.user_id
                 WHERE p.is_repost = false
                   AND p.community_id IS NULL
@@ -307,7 +328,28 @@ export async function GET(request: NextRequest) {
                      qu.avatar_url as quoted_avatar_url, qu.avatar_color as quoted_avatar_color, qu.avatar_initials as quoted_avatar_initials
               FROM posts p
               JOIN users u ON p.user_id = u.id
-              LEFT JOIN posts qp ON qp.id = p.quoted_post_id
+              LEFT JOIN posts qp
+                ON qp.id = p.quoted_post_id
+               AND qp.moderation_status = 'visible'
+               AND qp.community_id IS NULL
+               AND EXISTS (
+                 SELECT 1
+                 FROM users quoted_author
+                 WHERE quoted_author.id = qp.user_id
+                   AND (
+                     COALESCE(quoted_author.is_private, false) = false
+                     OR ${userId ? db`qp.user_id = ${userId}` : db`false`}
+                     OR ${userId ? db`
+                       EXISTS (
+                         SELECT 1
+                         FROM follows quoted_follow
+                         WHERE quoted_follow.follower_id = ${userId}
+                           AND quoted_follow.following_id = qp.user_id
+                           AND quoted_follow.status = 'accepted'
+                       )
+                     ` : db`false`}
+                   )
+               )
               LEFT JOIN users qu ON qu.id = qp.user_id
               ${whereClause}
               ${(profileUserId || (tab === 'following' && userId))

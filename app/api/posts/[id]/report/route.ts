@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
 import { loadPostAccessContext } from '@/lib/server/communities/service'
+import { isUuid } from '@/lib/events/types'
 
 export async function POST(_request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -11,8 +12,8 @@ export async function POST(_request: NextRequest, { params }: { params: Promise<
     }
 
     const { id: postId } = await params
-    if (!postId) {
-      return NextResponse.json({ error: 'Post id is required' }, { status: 400 })
+    if (!isUuid(postId)) {
+      return NextResponse.json({ error: 'Invalid post id' }, { status: 400 })
     }
 
     const accessContext = await withDbRetry((db) => loadPostAccessContext(db, session.userId, postId))

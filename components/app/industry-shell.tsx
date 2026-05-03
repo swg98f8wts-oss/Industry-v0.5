@@ -4,7 +4,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import type { ChangeEvent, ReactNode } from "react"
 import { AnimatePresence, motion } from "motion/react"
 import useSWR, { mutate, useSWRConfig } from "swr"
-import { usePathname, useRouter } from "next/navigation"
+import { usePathname, useRouter, useSearchParams } from "next/navigation"
 import PostCard, { type PostLabels } from "@/components/post-card"
 import { PostEmbedsBlock } from "@/components/post-embeds"
 import UserAvatar from "@/components/user-avatar"
@@ -2669,6 +2669,8 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
   const { cache } = useSWRConfig()
   const router = useRouter()
   const pathname = usePathname() || "/"
+  const searchParams = useSearchParams()
+  const eventInviteQueryToken = searchParams.get("invite")
   const latestPathnameRef = useRef(pathname)
   const postRouteRequestIdRef = useRef(0)
   const commentsTargetRef = useRef<Post | null>(null)
@@ -2697,6 +2699,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
   const [activeTag, setActiveTag] = useState<string | null>(null)
   const [activeCommunityId, setActiveCommunityId] = useState<string | null>(null)
   const [eventInviteId, setEventInviteId] = useState<string | null>(null)
+  const [eventInviteToken, setEventInviteToken] = useState<string | null>(null)
   const [communityComposeTarget, setCommunityComposeTarget] = useState<CommunitySummary | null>(null)
   const [creatingCommunity, setCreatingCommunity] = useState(false)
   const [showCommunityRequests, setShowCommunityRequests] = useState(false)
@@ -3106,6 +3109,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
       setActiveTag(null)
       setActiveCommunityId(null)
       setEventInviteId(null)
+      setEventInviteToken(null)
       setShowCommunityRequests(false)
       clearViewingProfile()
       return
@@ -3144,6 +3148,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
         setActiveTag(displayTag)
         setActiveCommunityId(null)
         setEventInviteId(null)
+        setEventInviteToken(null)
         setShowCommunityRequests(false)
         clearViewingProfile()
         return
@@ -3156,6 +3161,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
       setActiveTag(null)
       setActiveCommunityId(decodeURIComponent(segments[1]))
       setEventInviteId(null)
+      setEventInviteToken(null)
       setShowCommunityRequests(false)
       clearViewingProfile()
       return
@@ -3167,6 +3173,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
       setActiveTag(null)
       setActiveCommunityId(null)
       setEventInviteId(decodeURIComponent(segments[1]))
+      setEventInviteToken(eventInviteQueryToken)
       setShowCommunityRequests(false)
       clearViewingProfile()
       return
@@ -3175,16 +3182,18 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
     if (segments[0] === "u" && segments[1] && currentUser?.username === decodeURIComponent(segments[1])) {
       setPage("profile")
       setEventInviteId(null)
+      setEventInviteToken(null)
       clearViewingProfile()
       return
     }
 
     setActiveCommunityId(null)
     setEventInviteId(null)
+    setEventInviteToken(null)
     setShowCommunityRequests(false)
     clearViewingProfile()
     setPage("home")
-  }, [clearViewingProfile, currentUser?.username])
+  }, [clearViewingProfile, currentUser?.username, eventInviteQueryToken])
 
   useEffect(() => {
     commentsTargetRef.current = commentsTarget
@@ -3390,6 +3399,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
       setActiveTag(null)
       setActiveCommunityId(null)
       setEventInviteId(null)
+      setEventInviteToken(null)
       setShowCommunityRequests(false)
       setCommentsTarget(null)
       clearViewingProfile()
@@ -3433,6 +3443,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
         setActiveTag(displayTag)
         setActiveCommunityId(null)
         setEventInviteId(null)
+        setEventInviteToken(null)
         setShowCommunityRequests(false)
         setCommentsTarget(null)
         clearViewingProfile()
@@ -3446,6 +3457,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
       setActiveTag(null)
       setActiveCommunityId(decodeURIComponent(segments[1]))
       setEventInviteId(null)
+      setEventInviteToken(null)
       setShowCommunityRequests(false)
       setCommentsTarget(null)
       clearViewingProfile()
@@ -3458,6 +3470,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
       setActiveTag(null)
       setActiveCommunityId(null)
       setEventInviteId(decodeURIComponent(segments[1]))
+      setEventInviteToken(eventInviteQueryToken)
       setShowCommunityRequests(false)
       setCommentsTarget(null)
       clearViewingProfile()
@@ -3468,6 +3481,7 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
       const username = decodeURIComponent(segments[1])
       setActiveCommunityId(null)
       setEventInviteId(null)
+      setEventInviteToken(null)
       setShowCommunityRequests(false)
       setCommentsTarget(null)
 
@@ -3505,17 +3519,19 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
       clearViewingProfile()
       setPage("home")
       setEventInviteId(null)
+      setEventInviteToken(null)
       await openPostById(postId, "none", { trackEvent: false }, pathname, routeRequestId)
       return
     }
 
     setActiveCommunityId(null)
     setEventInviteId(null)
+    setEventInviteToken(null)
     setShowCommunityRequests(false)
     setCommentsTarget(null)
     clearViewingProfile()
     setPage("home")
-  }, [clearViewingProfile, currentUser?.username, openPostById, setViewingProfile, setViewingProfileUsername])
+  }, [clearViewingProfile, currentUser?.username, eventInviteQueryToken, openPostById, setViewingProfile, setViewingProfileUsername])
 
   useEffect(() => {
     if (authed !== true) return
@@ -5628,8 +5644,10 @@ export default function IndustryShell({ children }: { children?: ReactNode }) {
                 />
               )}
               eventInviteId={eventInviteId}
+              eventInviteToken={eventInviteToken}
               onEventInviteDismiss={() => {
                 setEventInviteId(null)
+                setEventInviteToken(null)
                 replacePath("/search")
               }}
               t={t}

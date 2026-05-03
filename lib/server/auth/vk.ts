@@ -77,9 +77,13 @@ export class VkAuthError extends Error {
 }
 
 function shouldUseSecureCookies() {
+  if (process.env.NODE_ENV === 'production') {
+    return true
+  }
+
   const authUrl = getAuthUrl()
   const isLocalHost = authUrl.length === 0 || /localhost|127\.0\.0\.1/.test(authUrl)
-  return process.env.NODE_ENV === 'production' && !isLocalHost
+  return !isLocalHost
 }
 
 function signPayload(payload: string, secret: string) {

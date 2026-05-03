@@ -4,6 +4,7 @@ import { getSession } from '@/lib/auth'
 import { loadPollsByPostId } from '@/lib/post-polls'
 import { loadPostAccessContext } from '@/lib/server/communities/service'
 import { getPostValidationErrorMessage, pollVotePayloadSchema } from '@/lib/server/validation/posts'
+import { isUuid } from '@/lib/events/types'
 
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -13,6 +14,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
 
     const { id: postId } = await params
+    if (!isUuid(postId)) {
+      return NextResponse.json({ error: 'Invalid post id' }, { status: 400 })
+    }
+
     const accessContext = await withDbRetry((db) => loadPostAccessContext(db, session.userId, postId))
     if (!accessContext?.canRead) {
       return NextResponse.json({ error: 'Post not found' }, { status: 404 })

@@ -14,6 +14,7 @@ export default function EventControls({
   onLeave,
   onEnd,
   onCopyInvite,
+  inviteCopied,
   onToggleCamera,
   onToggleMicrophone,
   onReportEvent,
@@ -28,6 +29,7 @@ export default function EventControls({
   onLeave: () => void
   onEnd: () => void
   onCopyInvite?: () => void
+  inviteCopied?: boolean
   onToggleCamera: (enabled: boolean) => void
   onToggleMicrophone: (enabled: boolean) => void
   onReportEvent: () => void
@@ -111,9 +113,9 @@ export default function EventControls({
         <span>Leave quietly</span>
       </button>
       {!isEnded && isHost && event.visibility === "private" && onCopyInvite ? (
-        <button type="button" onClick={onCopyInvite} disabled={pendingAction === "invite"} style={controlButtonStyle("ghost")}>
+        <button type="button" onClick={onCopyInvite} disabled={pendingAction === "invite"} style={controlButtonStyle(inviteCopied ? "success" : "ghost")}>
           <Link2 size={16} />
-          <span>Invite</span>
+          <span>{inviteCopied ? "Copied" : "Invite"}</span>
         </button>
       ) : null}
       {!isEnded && isHost ? (
@@ -126,7 +128,7 @@ export default function EventControls({
   )
 }
 
-function controlButtonStyle(tone: "primary" | "ghost" | "danger") {
+function controlButtonStyle(tone: "primary" | "ghost" | "danger" | "success") {
   return {
     minHeight: 38,
     borderRadius: "999px",
@@ -134,10 +136,12 @@ function controlButtonStyle(tone: "primary" | "ghost" | "danger") {
     background:
       tone === "primary"
         ? "var(--ui-primary)"
+        : tone === "success"
+          ? "rgba(0, 186, 124, 0.18)"
         : tone === "danger"
           ? "rgba(224, 36, 94, 0.14)"
           : "transparent",
-    color: tone === "primary" ? "#fff" : tone === "danger" ? "var(--ui-danger)" : "var(--ui-text)",
+    color: tone === "primary" ? "#fff" : tone === "success" ? "#00ba7c" : tone === "danger" ? "var(--ui-danger)" : "var(--ui-text)",
     display: "inline-flex",
     alignItems: "center",
     justifyContent: "center",

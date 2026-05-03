@@ -193,7 +193,28 @@ export async function hydrateFeedPosts(
            ${userId ? db`(mb.post_id IS NOT NULL)` : db`false`} as bookmarked
     FROM target_posts tp
     JOIN users u ON u.id = tp.user_id
-    LEFT JOIN posts qp ON qp.id = tp.quoted_post_id
+    LEFT JOIN posts qp
+      ON qp.id = tp.quoted_post_id
+     AND qp.moderation_status = 'visible'
+     AND qp.community_id IS NULL
+     AND EXISTS (
+       SELECT 1
+       FROM users quoted_author
+       WHERE quoted_author.id = qp.user_id
+         AND (
+           COALESCE(quoted_author.is_private, false) = false
+           OR ${userId ? db`qp.user_id = ${userId}` : db`false`}
+           OR ${userId ? db`
+             EXISTS (
+               SELECT 1
+               FROM follows quoted_follow
+               WHERE quoted_follow.follower_id = ${userId}
+                 AND quoted_follow.following_id = qp.user_id
+                 AND quoted_follow.status = 'accepted'
+             )
+           ` : db`false`}
+         )
+     )
     LEFT JOIN users qu ON qu.id = qp.user_id
     LEFT JOIN my_likes ml ON ml.post_id = tp.id
     LEFT JOIN my_reposts mr ON mr.post_id = tp.id

@@ -10,11 +10,16 @@ import { loadPostAccessContext } from '@/lib/server/communities/service'
 import { createRateLimitResponse, enforceRateLimit } from '@/lib/server/rate-limit'
 import { decodeCreatedAtCursor, encodeCreatedAtCursor } from '@/lib/server/pagination'
 import { createCommentPayloadSchema, getPostValidationErrorMessage } from '@/lib/server/validation/posts'
+import { isUuid } from '@/lib/events/types'
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const session = await getSession()
     const { id: postId } = await params
+    if (!isUuid(postId)) {
+      return NextResponse.json({ error: 'Invalid post id' }, { status: 400 })
+    }
+
     const { searchParams } = new URL(request.url)
     const cursorParam = searchParams.get('cursor')
     const decodedCursor = decodeCreatedAtCursor(cursorParam)
@@ -121,6 +126,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     }
 
     const { id: postId } = await params
+    if (!isUuid(postId)) {
+      return NextResponse.json({ error: 'Invalid post id' }, { status: 400 })
+    }
+
     const payload = await request.json().catch(() => null)
     const parsed = createCommentPayloadSchema.safeParse(payload)
     if (!parsed.success) {

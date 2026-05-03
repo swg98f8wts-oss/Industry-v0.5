@@ -3,6 +3,7 @@ import { getSession } from '@/lib/auth'
 import { withDbRetry } from '@/lib/db'
 import { recordPostEvent } from '@/lib/events/server'
 import { isPostEventType, isUuid } from '@/lib/events/types'
+import { loadPostAccessContext } from '@/lib/server/communities/service'
 
 export async function POST(request: NextRequest) {
   try {
@@ -31,6 +32,11 @@ export async function POST(request: NextRequest) {
 
     if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value))) {
       return NextResponse.json({ error: 'Invalid value' }, { status: 400 })
+    }
+
+    const accessContext = await withDbRetry((db) => loadPostAccessContext(db, session.userId, postId))
+    if (!accessContext?.canRead) {
+      return NextResponse.json({ error: 'Post not found' }, { status: 404 })
     }
 
     const result = await withDbRetry((db) => recordPostEvent(db, {

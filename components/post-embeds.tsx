@@ -684,6 +684,8 @@ function ResponsiveVideoFrame({
         title={title}
         loading="lazy"
         allow="autoplay; clipboard-write; encrypted-media; picture-in-picture; fullscreen"
+        sandbox="allow-scripts allow-same-origin allow-presentation allow-popups"
+        referrerPolicy="strict-origin-when-cross-origin"
         allowFullScreen
         style={{
           position: "absolute",

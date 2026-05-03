@@ -23,6 +23,10 @@ export function getAuthSecret() {
   const secret = readEnv('AUTH_SECRET')
   if (secret) return secret
 
+  if (process.env.NODE_ENV === 'production') {
+    return undefined
+  }
+
   const authUrl = getAuthUrl()
   const localAuthUrl = authUrl.length === 0 || /localhost|127\.0\.0\.1/.test(authUrl)
   return localAuthUrl ? DEV_AUTH_SECRET : undefined

@@ -2,12 +2,12 @@ import { NextRequest, NextResponse } from 'next/server'
 
 import { getSession } from '@/lib/auth'
 import { withDbRetry } from '@/lib/db'
+import { consumeEventInviteToken } from '@/lib/events/invites'
 import { isUuid } from '@/lib/events/types'
 import {
   assertLiveEvent,
   calculateParticipantPermissions,
   loadAccessibleEventForMutation,
-  loadEventForMutation,
   type JoinEventRow,
 } from '@/lib/events/live'
 import { getRealtimeProvider } from '@/lib/realtime/provider'
@@ -27,16 +27,20 @@ export async function POST(
       return NextResponse.json({ error: 'Invalid event id' }, { status: 400 })
     }
 
-    const allowInviteJoin = request.nextUrl.searchParams.get('invite') === '1'
+    const inviteToken = request.nextUrl.searchParams.get('inviteToken') ?? request.nextUrl.searchParams.get('token')
     const event = await withDbRetry(async (db) => {
       const accessibleEvent = await loadAccessibleEventForMutation(db, eventId, session.userId)
 
-      if (accessibleEvent || !allowInviteJoin) {
+      if (accessibleEvent) {
         return accessibleEvent
       }
 
-      return loadEventForMutation(db, eventId, session.userId)
+      return consumeEventInviteToken(db, eventId, session.userId, inviteToken)
     })
+    if (!event) {
+      return NextResponse.json({ error: 'Event not found' }, { status: 404 })
+    }
+
     const liveResult = assertLiveEvent(event)
     if (!liveResult.ok) {
       return NextResponse.json({ error: liveResult.error }, { status: liveResult.status })

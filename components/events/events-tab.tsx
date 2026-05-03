@@ -2,6 +2,7 @@
 
 import { useCallback, useState } from "react"
 import { LockKeyhole, Plus, X } from "lucide-react"
+import { createPortal } from "react-dom"
 import useSWR from "swr"
 
 import CreateEventModal from "@/components/events/create-event-modal"
@@ -32,9 +33,11 @@ async function fetcher(url: string) {
 
 export default function EventsTab({
   inviteEventId = null,
+  inviteToken = null,
   onInviteDismiss,
 }: {
   inviteEventId?: string | null
+  inviteToken?: string | null
   onInviteDismiss?: () => void
 }) {
   const [filter, setFilter] = useState<EventsFilter>("all")
@@ -58,7 +61,7 @@ export default function EventsTab({
     error: inviteError,
     isLoading: inviteLoading,
   } = useSWR<InviteResponse>(
-    inviteEventId ? `/api/events/${inviteEventId}/invite` : null,
+    inviteEventId && inviteToken ? `/api/events/${inviteEventId}/invite?token=${encodeURIComponent(inviteToken)}` : null,
     fetcher,
     {
       revalidateOnFocus: false,
@@ -70,19 +73,22 @@ export default function EventsTab({
     void mutate()
   }, [mutate])
 
-  const joinEvent = async (eventId: string, options?: { fromInvite?: boolean }) => {
+  const joinEvent = async (eventId: string, options?: { inviteToken?: string | null }) => {
     setJoiningEventId(eventId)
     setError(null)
 
     try {
-      const response = await fetch(`/api/events/${eventId}/join${options?.fromInvite ? "?invite=1" : ""}`, { method: "POST" })
+      const response = await fetch(
+        `/api/events/${eventId}/join${options?.inviteToken ? `?inviteToken=${encodeURIComponent(options.inviteToken)}` : ""}`,
+        { method: "POST" },
+      )
       const payload = await response.json().catch(() => null)
       if (!response.ok) {
         throw new Error(payload?.error || "Could not join event")
       }
 
       setActiveEventId(eventId)
-      if (options?.fromInvite) {
+      if (options?.inviteToken) {
         onInviteDismiss?.()
       }
       await mutate()
@@ -264,11 +270,11 @@ export default function EventsTab({
         <EventInviteSheet
           invite={invite}
           loading={inviteLoading}
-          error={inviteError instanceof Error ? inviteError.message : null}
+          error={!inviteToken ? "Invite link is invalid." : inviteError instanceof Error ? inviteError.message : null}
           joining={joiningEventId === invite?.event.id}
           onAccept={() => {
-            if (invite?.event.id) {
-              void joinEvent(invite.event.id, { fromInvite: true })
+            if (invite?.event.id && inviteToken) {
+              void joinEvent(invite.event.id, { inviteToken })
             }
           }}
           onClose={() => {
@@ -303,17 +309,49 @@ function EventInviteSheet({
   onAccept: () => void
   onClose: () => void
 }) {
+  if (typeof document === "undefined") {
+    return null
+  }
+
+  return createPortal(
+    <EventInviteSheetContent
+      invite={invite}
+      loading={loading}
+      error={error}
+      joining={joining}
+      onAccept={onAccept}
+      onClose={onClose}
+    />,
+    document.body,
+  )
+}
+
+function EventInviteSheetContent({
+  invite,
+  loading,
+  error,
+  joining,
+  onAccept,
+  onClose,
+}: {
+  invite?: InviteResponse
+  loading: boolean
+  error: string | null
+  joining: boolean
+  onAccept: () => void
+  onClose: () => void
+}) {
   return (
     <div
       style={{
         position: "fixed",
         inset: 0,
-        zIndex: 620,
+        zIndex: 1000,
         display: "flex",
         alignItems: "flex-end",
         justifyContent: "center",
         background: "rgba(0, 0, 0, 0.42)",
-        padding: "0 12px max(14px, env(safe-area-inset-bottom))",
+        padding: "0 12px max(24px, calc(24px + env(safe-area-inset-bottom)))",
       }}
       onClick={onClose}
     >

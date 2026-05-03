@@ -9,6 +9,10 @@ import type { User } from '@/lib/types'
 const NO_STORE_HEADERS = { 'Cache-Control': 'no-store, max-age=0, must-revalidate' }
 
 function shouldUseLocalAuthFallback() {
+  if (process.env.NODE_ENV === 'production') {
+    return false
+  }
+
   const authUrl = getAuthUrl()
   const isLocalAuthUrl = authUrl.length === 0 || /localhost|127\.0\.0\.1/.test(authUrl)
   return readBooleanEnv('AUTH_ME_DB_FALLBACK_ENABLED', isLocalAuthUrl)

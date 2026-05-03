@@ -70,6 +70,8 @@ export default function EventRoomModal({
   const [mediaReconnectAttempt, setMediaReconnectAttempt] = useState(0)
   const [mediaUnavailableReason, setMediaUnavailableReason] = useState<string | null>("Checking media devices...")
   const [videoTracks, setVideoTracks] = useState<Map<string, EventMediaTrack>>(new Map())
+  const [optimisticHandRaised, setOptimisticHandRaised] = useState<boolean | null>(null)
+  const [inviteCopied, setInviteCopied] = useState(false)
   const {
     data,
     error: roomError,
@@ -115,6 +117,34 @@ export default function EventRoomModal({
     () => participants.find((participant) => participant.user_id === data?.currentUserId) ?? null,
     [data?.currentUserId, participants],
   )
+  const effectiveCurrentParticipant = useMemo(() => {
+    if (!currentParticipant || optimisticHandRaised === null) {
+      return currentParticipant
+    }
+
+    return {
+      ...currentParticipant,
+      hand_raised: optimisticHandRaised,
+    }
+  }, [currentParticipant, optimisticHandRaised])
+
+  useEffect(() => {
+    setOptimisticHandRaised(null)
+  }, [currentParticipant?.hand_raised, currentParticipant?.user_id, eventId])
+
+  useEffect(() => {
+    if (!inviteCopied) {
+      return
+    }
+
+    const timeoutId = window.setTimeout(() => {
+      setInviteCopied(false)
+    }, 1800)
+
+    return () => {
+      window.clearTimeout(timeoutId)
+    }
+  }, [inviteCopied])
   const mediaSessionKey = useMemo(() => {
     const permissions = data?.currentUserPermissions
 
@@ -286,22 +316,36 @@ export default function EventRoomModal({
       return
     }
 
-    const inviteUrl = `${window.location.origin}/events/${eventId}`
     setPendingAction("invite")
     setError(null)
 
-    const copyPromise = navigator.clipboard?.writeText
-      ? navigator.clipboard.writeText(inviteUrl)
-      : Promise.reject(new Error("Clipboard unavailable"))
+    void (async () => {
+      try {
+        const response = await fetch(`/api/events/${eventId}/invite`, { method: "POST" })
+        const payload = await response.json().catch(() => null)
+        const inviteUrl = typeof payload?.inviteUrl === "string" ? payload.inviteUrl : ""
 
-    void copyPromise
-      .then(() => {})
-      .catch(() => {
-        window.prompt("Invite link", inviteUrl)
-      })
-      .finally(() => {
+        if (!response.ok || !inviteUrl) {
+          throw new Error(payload?.error || "Could not create invite link")
+        }
+
+        try {
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(inviteUrl)
+          } else {
+            throw new Error("Clipboard unavailable")
+          }
+        } catch {
+          window.prompt("Invite link", inviteUrl)
+        }
+
+        setInviteCopied(true)
+      } catch (inviteError) {
+        setError(inviteError instanceof Error ? inviteError.message : "Could not create invite link")
+      } finally {
         setPendingAction(null)
-      })
+      }
+    })()
   }
 
   const endEvent = () => {
@@ -316,6 +360,16 @@ export default function EventRoomModal({
         onClose()
       }
     })()
+  }
+
+  const raiseHand = async () => {
+    const nextHandRaised = !(optimisticHandRaised ?? currentParticipant?.hand_raised ?? false)
+    setOptimisticHandRaised(nextHandRaised)
+
+    const success = await postAction("raise-hand", undefined, "raise")
+    if (!success) {
+      setOptimisticHandRaised(null)
+    }
   }
 
   const toggleLocalCamera = async (enabled: boolean) => {
@@ -590,12 +644,13 @@ export default function EventRoomModal({
               <EventControls
                 event={event}
                 currentUserRole={currentUserRole}
-                currentParticipant={currentParticipant}
+                currentParticipant={effectiveCurrentParticipant}
                 pendingAction={pendingAction}
-                onRaiseHand={() => { void postAction("raise-hand", undefined, "raise") }}
+                onRaiseHand={() => { void raiseHand() }}
                 onLeave={() => { void leaveRoom() }}
                 onEnd={endEvent}
                 onCopyInvite={copyInviteLink}
+                inviteCopied={inviteCopied}
                 onToggleCamera={(enabled) => { void toggleLocalCamera(enabled) }}
                 onToggleMicrophone={(enabled) => { void toggleLocalMicrophone(enabled) }}
                 onReportEvent={reportEvent}

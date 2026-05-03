@@ -34,7 +34,10 @@ export function getEmailVerificationMaxAttempts() {
 }
 
 function getEmailVerificationSecret() {
-  return getAuthSecret() ?? 'industry-dev-email-verification-secret'
+  const secret = getAuthSecret()
+  if (secret) return secret
+  if (process.env.NODE_ENV !== 'production') return 'industry-dev-email-verification-secret'
+  throw new Error('Missing AUTH_SECRET')
 }
 
 function createCodeHash(userId: string, email: string, code: string) {
