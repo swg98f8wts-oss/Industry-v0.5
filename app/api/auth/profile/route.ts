@@ -72,7 +72,18 @@ export async function PUT(request: NextRequest) {
       SELECT uu.*,
              (SELECT COUNT(*) FROM follows WHERE follower_id = uu.id) as following_count,
              (SELECT COUNT(*) FROM follows WHERE following_id = uu.id) as followers_count,
-             (SELECT COUNT(*) FROM posts WHERE user_id = uu.id AND is_repost = false AND community_id IS NULL) as posts_count
+             (
+               (SELECT COUNT(*) FROM posts WHERE user_id = uu.id AND is_repost = false AND community_id IS NULL)
+               + (
+                 SELECT COUNT(*)
+                 FROM reposts r
+                 JOIN posts rp ON rp.id = r.post_id
+                 WHERE r.user_id = uu.id
+                   AND rp.is_repost = false
+                   AND rp.community_id IS NULL
+                   AND rp.moderation_status = 'visible'
+               )
+             ) as posts_count
       FROM updated_user uu
     `)
 

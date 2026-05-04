@@ -10,6 +10,7 @@ export default function EventControls({
   currentUserRole,
   currentParticipant,
   pendingAction,
+  labels,
   onRaiseHand,
   onLeave,
   onEnd,
@@ -25,6 +26,18 @@ export default function EventControls({
   currentUserRole: EventRole | null
   currentParticipant: EventParticipant | null
   pendingAction?: string | null
+  labels: {
+    raiseHand: string
+    startVideo: string
+    stopVideo: string
+    mute: string
+    unmute: string
+    report: string
+    leaveQuietly: string
+    copied: string
+    invite: string
+    endEvent: string
+  }
   onRaiseHand: () => void
   onLeave: () => void
   onEnd: () => void
@@ -77,7 +90,7 @@ export default function EventControls({
       {!isEnded && canRaiseHand ? (
         <button type="button" onClick={onRaiseHand} disabled={pendingAction === "raise"} style={controlButtonStyle(handRaised ? "primary" : "ghost")}>
           <Hand size={16} />
-          <span>Raise hand</span>
+          <span>{labels.raiseHand}</span>
         </button>
       ) : null}
       {!isEnded && canUseCamera ? (
@@ -89,7 +102,7 @@ export default function EventControls({
           title={mediaControlsDisabled ? mediaControlsDisabledReason ?? undefined : undefined}
         >
           {isCameraOn ? <VideoOff size={16} /> : <Video size={16} />}
-          <span>{isCameraOn ? "Stop video" : "Start video"}</span>
+          <span>{isCameraOn ? labels.stopVideo : labels.startVideo}</span>
         </button>
       ) : null}
       {!isEnded && canUseMicrophone ? (
@@ -101,27 +114,27 @@ export default function EventControls({
           title={mediaControlsDisabled ? mediaControlsDisabledReason ?? undefined : undefined}
         >
           {isMicrophoneOn ? <MicOff size={16} /> : <Mic size={16} />}
-          <span>{isMicrophoneOn ? "Mute" : "Unmute"}</span>
+          <span>{isMicrophoneOn ? labels.mute : labels.unmute}</span>
         </button>
       ) : null}
       <button type="button" onClick={onReportEvent} disabled={pendingAction === "report"} style={controlButtonStyle("ghost")}>
         <Flag size={16} />
-        <span>Report</span>
+        <span>{labels.report}</span>
       </button>
       <button type="button" onClick={onLeave} disabled={pendingAction === "leave"} style={controlButtonStyle("ghost")}>
         <LogOut size={16} />
-        <span>Leave quietly</span>
+        <span>{labels.leaveQuietly}</span>
       </button>
       {!isEnded && isHost && event.visibility === "private" && onCopyInvite ? (
         <button type="button" onClick={onCopyInvite} disabled={pendingAction === "invite"} style={controlButtonStyle(inviteCopied ? "success" : "ghost")}>
           <Link2 size={16} />
-          <span>{inviteCopied ? "Copied" : "Invite"}</span>
+          <span>{inviteCopied ? labels.copied : labels.invite}</span>
         </button>
       ) : null}
       {!isEnded && isHost ? (
         <button type="button" onClick={onEnd} disabled={pendingAction === "end"} style={controlButtonStyle("danger")}>
           <Power size={16} />
-          <span>End Event</span>
+          <span>{labels.endEvent}</span>
         </button>
       ) : null}
     </div>

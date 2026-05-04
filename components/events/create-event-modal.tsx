@@ -14,10 +14,26 @@ type CreateEventInput = {
 
 export default function CreateEventModal({
   pending,
+  labels,
   onClose,
   onCreate,
 }: {
   pending?: boolean
+  labels: {
+    createEvent: string
+    createEventModal: string
+    audio: string
+    video: string
+    closeInvitation: string
+    titleRequired: string
+    titlePlaceholder: string
+    descriptionPlaceholder: string
+    eventType: string
+    visibility: string
+    visibilityPublic: string
+    visibilityFollowers: string
+    visibilityPrivate: string
+  }
   onClose: () => void
   onCreate: (input: CreateEventInput) => Promise<void>
 }) {
@@ -46,7 +62,7 @@ export default function CreateEventModal({
   const handleSubmit = async () => {
     const nextTitle = title.trim()
     if (!nextTitle) {
-      setError("Title is required")
+      setError(labels.titleRequired)
       return
     }
 
@@ -112,12 +128,12 @@ export default function CreateEventModal({
               placeItems: "center",
               cursor: "pointer",
             }}
-            aria-label="Close"
+            aria-label={labels.closeInvitation}
           >
             <X size={17} />
           </button>
           <div style={{ flex: 1, textAlign: "center", fontSize: "16px", fontWeight: 850 }}>
-            Create Event
+            {labels.createEventModal}
           </div>
           <div style={{ width: 34 }} />
         </div>
@@ -136,7 +152,7 @@ export default function CreateEventModal({
           <input
             value={title}
             onChange={(event) => setTitle(event.target.value.slice(0, 120))}
-            placeholder="title"
+            placeholder={labels.titlePlaceholder}
             style={{
               width: "100%",
               boxSizing: "border-box",
@@ -153,7 +169,7 @@ export default function CreateEventModal({
           <textarea
             value={description}
             onChange={(event) => setDescription(event.target.value.slice(0, 800))}
-            placeholder="description"
+            placeholder={labels.descriptionPlaceholder}
             rows={4}
             style={{
               width: "100%",
@@ -173,7 +189,7 @@ export default function CreateEventModal({
 
           <div style={{ display: "grid", gap: "8px" }}>
             <div style={{ color: "var(--ui-muted)", fontFamily: "var(--font-mono)", fontSize: "12px" }}>
-              event_type
+              {labels.eventType}
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "8px" }}>
               {(["audio", "video"] as const).map((type) => (
@@ -193,7 +209,7 @@ export default function CreateEventModal({
                     cursor: "pointer",
                   }}
                 >
-                  {type === "audio" ? "Audio" : "Video"}
+                  {type === "audio" ? labels.audio : labels.video}
                 </button>
               ))}
             </div>
@@ -201,7 +217,7 @@ export default function CreateEventModal({
 
           <div style={{ display: "grid", gap: "8px" }}>
             <div style={{ color: "var(--ui-muted)", fontFamily: "var(--font-mono)", fontSize: "12px" }}>
-              visibility
+              {labels.visibility}
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "8px" }}>
               {(["public", "followers", "private"] as const).map((value) => (
@@ -222,7 +238,11 @@ export default function CreateEventModal({
                     textTransform: "capitalize",
                   }}
                 >
-                  {value}
+                  {value === "public"
+                    ? labels.visibilityPublic
+                    : value === "followers"
+                      ? labels.visibilityFollowers
+                      : labels.visibilityPrivate}
                 </button>
               ))}
             </div>
@@ -251,7 +271,7 @@ export default function CreateEventModal({
               opacity: pending ? 0.65 : 1,
             }}
           >
-            {pending ? "..." : "Create Event"}
+            {pending ? "..." : labels.createEventModal}
           </button>
         </div>
       </div>

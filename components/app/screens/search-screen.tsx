@@ -233,7 +233,12 @@ export default function SearchScreen({
           ))}
         </div>
         {searchFilter === "events" ? (
-          <EventsTab inviteEventId={eventInviteId} inviteToken={eventInviteToken} onInviteDismiss={onEventInviteDismiss} />
+          <EventsTab
+            isRussian={isRussian}
+            inviteEventId={eventInviteId}
+            inviteToken={eventInviteToken}
+            onInviteDismiss={onEventInviteDismiss}
+          />
         ) : searchFilter === "communities" ? (
           communitiesContent
         ) : searchFilter === "accounts" ? (

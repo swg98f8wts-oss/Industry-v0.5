@@ -2,7 +2,7 @@ import { after, NextRequest, NextResponse } from 'next/server'
 import { withDbRetry } from '@/lib/db'
 import { getSession } from '@/lib/auth'
 import { loadPostAccessContext } from '@/lib/server/communities/service'
-import { invalidateFeedCachesForUsers, invalidateGuestForYouFeedCaches } from '@/lib/server/cache/invalidation'
+import { invalidateFeedCachesForUsers, invalidateGuestForYouFeedCaches, invalidateUserProfileCaches } from '@/lib/server/cache/invalidation'
 import { refreshForYouCandidateSets } from '@/lib/server/feed/for-you-pipeline'
 import { isUuid } from '@/lib/events/types'
 
@@ -58,6 +58,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
       try {
         await invalidateFeedCachesForUsers([session.userId])
         await invalidateGuestForYouFeedCaches()
+        await invalidateUserProfileCaches({ userIds: [session.userId] })
       } catch (cacheError) {
         console.error('Repost cache invalidation error:', cacheError)
       }

@@ -20,6 +20,103 @@ type InviteResponse = {
   event: LiveEvent
 }
 
+type EventLabels = {
+  liveNow: string
+  events: string
+  createEvent: string
+  createEventModal: string
+  all: string
+  audio: string
+  video: string
+  couldNotLoadEvents: string
+  noEvents: string
+  couldNotJoinEvent: string
+  couldNotCreateEvent: string
+  titleRequired: string
+  titlePlaceholder: string
+  descriptionPlaceholder: string
+  eventType: string
+  visibility: string
+  visibilityPublic: string
+  visibilityFollowers: string
+  visibilityPrivate: string
+  invalidInvite: string
+  eventInvitation: string
+  privateInvite: string
+  closeInvitation: string
+  loading: string
+  eventUnavailable: string
+  acceptInvite: string
+  join: string
+  speakers: string
+  listeners: string
+}
+
+const eventLabels = {
+  en: {
+    liveNow: "Live now",
+    events: "Events",
+    createEvent: "Create Event",
+    createEventModal: "Create Event",
+    all: "All",
+    audio: "Audio",
+    video: "Video",
+    couldNotLoadEvents: "Could not load events.",
+    noEvents: "No live events yet. Create the first discussion.",
+    couldNotJoinEvent: "Could not join event",
+    couldNotCreateEvent: "Could not create event",
+    titleRequired: "Title is required",
+    titlePlaceholder: "title",
+    descriptionPlaceholder: "description",
+    eventType: "event_type",
+    visibility: "visibility",
+    visibilityPublic: "public",
+    visibilityFollowers: "followers",
+    visibilityPrivate: "private",
+    invalidInvite: "Invite link is invalid.",
+    eventInvitation: "Event invitation",
+    privateInvite: "You were invited to a private Event",
+    closeInvitation: "Close invitation",
+    loading: "Loading...",
+    eventUnavailable: "Event unavailable.",
+    acceptInvite: "Accept invitation",
+    join: "Join",
+    speakers: "speakers",
+    listeners: "listeners",
+  },
+  ru: {
+    liveNow: "Live now",
+    events: "Events",
+    createEvent: "Создать Event",
+    createEventModal: "Создать Event",
+    all: "Все",
+    audio: "Аудио",
+    video: "Видео",
+    couldNotLoadEvents: "Не удалось загрузить события.",
+    noEvents: "Пока нет live-событий. Создайте первое обсуждение.",
+    couldNotJoinEvent: "Не удалось присоединиться к событию",
+    couldNotCreateEvent: "Не удалось создать событие",
+    titleRequired: "Укажите название",
+    titlePlaceholder: "название",
+    descriptionPlaceholder: "описание",
+    eventType: "тип события",
+    visibility: "доступ",
+    visibilityPublic: "публичное",
+    visibilityFollowers: "подписчики",
+    visibilityPrivate: "закрытое",
+    invalidInvite: "Ссылка-приглашение недействительна.",
+    eventInvitation: "Приглашение в событие",
+    privateInvite: "Вас пригласили в закрытое событие",
+    closeInvitation: "Закрыть приглашение",
+    loading: "Загрузка...",
+    eventUnavailable: "Событие недоступно.",
+    acceptInvite: "Принять приглашение",
+    join: "Войти",
+    speakers: "спикеров",
+    listeners: "слушателей",
+  },
+} satisfies Record<"en" | "ru", EventLabels>
+
 async function fetcher(url: string) {
   const response = await fetch(url)
   const data = await response.json().catch(() => null)
@@ -32,14 +129,17 @@ async function fetcher(url: string) {
 }
 
 export default function EventsTab({
+  isRussian = false,
   inviteEventId = null,
   inviteToken = null,
   onInviteDismiss,
 }: {
+  isRussian?: boolean
   inviteEventId?: string | null
   inviteToken?: string | null
   onInviteDismiss?: () => void
 }) {
+  const labels = eventLabels[isRussian ? "ru" : "en"]
   const [filter, setFilter] = useState<EventsFilter>("all")
   const [showCreate, setShowCreate] = useState(false)
   const [creating, setCreating] = useState(false)
@@ -84,7 +184,7 @@ export default function EventsTab({
       )
       const payload = await response.json().catch(() => null)
       if (!response.ok) {
-        throw new Error(payload?.error || "Could not join event")
+        throw new Error(payload?.error || labels.couldNotJoinEvent)
       }
 
       setActiveEventId(eventId)
@@ -93,7 +193,7 @@ export default function EventsTab({
       }
       await mutate()
     } catch (joinError) {
-      setError(joinError instanceof Error ? joinError.message : "Could not join event")
+      setError(joinError instanceof Error ? joinError.message : labels.couldNotJoinEvent)
     } finally {
       setJoiningEventId(null)
     }
@@ -117,7 +217,7 @@ export default function EventsTab({
       const payload = await response.json().catch(() => null)
 
       if (!response.ok) {
-        throw new Error(payload?.error || "Could not create event")
+        throw new Error(payload?.error || labels.couldNotCreateEvent)
       }
 
       setShowCreate(false)
@@ -126,7 +226,7 @@ export default function EventsTab({
         await joinEvent(String(payload.event.id))
       }
     } catch (createError) {
-      setError(createError instanceof Error ? createError.message : "Could not create event")
+      setError(createError instanceof Error ? createError.message : labels.couldNotCreateEvent)
     } finally {
       setCreating(false)
     }
@@ -147,10 +247,10 @@ export default function EventsTab({
         <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: "14px", flexWrap: "wrap" }}>
           <div style={{ minWidth: 0 }}>
             <div style={{ color: "var(--ui-primary)", fontFamily: "var(--font-mono)", fontSize: "12px", fontWeight: 850, marginBottom: "8px" }}>
-              Live now
+              {labels.liveNow}
             </div>
             <div style={{ fontSize: "24px", lineHeight: 1.05, fontWeight: 900, color: "var(--ui-text)" }}>
-              Events
+              {labels.events}
             </div>
           </div>
           <button
@@ -174,7 +274,7 @@ export default function EventsTab({
             }}
           >
             <Plus size={16} />
-            <span>Create Event</span>
+            <span>{labels.createEvent}</span>
           </button>
         </div>
 
@@ -198,7 +298,7 @@ export default function EventsTab({
                 cursor: "pointer",
               }}
             >
-              {value === "all" ? "All" : value === "audio" ? "Audio" : "Video"}
+              {value === "all" ? labels.all : value === "audio" ? labels.audio : labels.video}
             </button>
           ))}
         </div>
@@ -212,7 +312,7 @@ export default function EventsTab({
 
       {loadError ? (
         <div style={{ padding: "40px 16px", textAlign: "center", color: "var(--ui-muted-2)", fontSize: "14px" }}>
-          Could not load events.
+          {labels.couldNotLoadEvents}
         </div>
       ) : isLoading ? (
         <div style={{ display: "grid", gap: "10px" }}>
@@ -241,7 +341,7 @@ export default function EventsTab({
             lineHeight: 1.5,
           }}
         >
-          Пока нет live events. Создай первое обсуждение.
+          {labels.noEvents}
         </div>
       ) : (
         <div style={{ display: "grid", gap: "12px" }}>
@@ -250,6 +350,7 @@ export default function EventsTab({
               key={event.id}
               event={event}
               joining={joiningEventId === event.id}
+              labels={labels}
               onJoin={(selectedEvent) => {
                 void joinEvent(selectedEvent.id)
               }}
@@ -261,6 +362,7 @@ export default function EventsTab({
       {showCreate ? (
         <CreateEventModal
           pending={creating}
+          labels={labels}
           onClose={() => setShowCreate(false)}
           onCreate={createEvent}
         />
@@ -270,8 +372,9 @@ export default function EventsTab({
         <EventInviteSheet
           invite={invite}
           loading={inviteLoading}
-          error={!inviteToken ? "Invite link is invalid." : inviteError instanceof Error ? inviteError.message : null}
+          error={!inviteToken ? labels.invalidInvite : inviteError instanceof Error ? inviteError.message : null}
           joining={joiningEventId === invite?.event.id}
+          labels={labels}
           onAccept={() => {
             if (invite?.event.id && inviteToken) {
               void joinEvent(invite.event.id, { inviteToken })
@@ -285,6 +388,7 @@ export default function EventsTab({
 
       {activeEventId ? (
         <EventRoomModal
+          isRussian={isRussian}
           eventId={activeEventId}
           onClose={() => setActiveEventId(null)}
           onEventsChange={handleEventsChange}
@@ -299,6 +403,7 @@ function EventInviteSheet({
   loading,
   error,
   joining,
+  labels,
   onAccept,
   onClose,
 }: {
@@ -306,6 +411,7 @@ function EventInviteSheet({
   loading: boolean
   error: string | null
   joining: boolean
+  labels: EventLabels
   onAccept: () => void
   onClose: () => void
 }) {
@@ -319,6 +425,7 @@ function EventInviteSheet({
       loading={loading}
       error={error}
       joining={joining}
+      labels={labels}
       onAccept={onAccept}
       onClose={onClose}
     />,
@@ -331,6 +438,7 @@ function EventInviteSheetContent({
   loading,
   error,
   joining,
+  labels,
   onAccept,
   onClose,
 }: {
@@ -338,6 +446,7 @@ function EventInviteSheetContent({
   loading: boolean
   error: string | null
   joining: boolean
+  labels: EventLabels
   onAccept: () => void
   onClose: () => void
 }) {
@@ -358,7 +467,7 @@ function EventInviteSheetContent({
       <div
         role="dialog"
         aria-modal="true"
-        aria-label="Event invitation"
+        aria-label={labels.eventInvitation}
         onClick={(event) => event.stopPropagation()}
         style={{
           width: "100%",
@@ -381,11 +490,11 @@ function EventInviteSheetContent({
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
           <div style={{ display: "inline-flex", alignItems: "center", gap: 8, color: "var(--ui-muted-strong)", fontSize: 13, fontWeight: 800 }}>
             <LockKeyhole size={15} />
-            <span>Вас пригласили в закрытый Event</span>
+            <span>{labels.privateInvite}</span>
           </div>
           <button
             type="button"
-            aria-label="Close invitation"
+            aria-label={labels.closeInvitation}
             onClick={onClose}
             style={{
               width: 32,
@@ -404,9 +513,9 @@ function EventInviteSheetContent({
         </div>
         <div style={{ minHeight: 132, display: "grid", alignContent: "center", justifyItems: "center", textAlign: "center", gap: 10, padding: "18px 4px" }}>
           {loading ? (
-            <div style={{ color: "var(--ui-muted)", fontSize: 14 }}>Loading...</div>
+            <div style={{ color: "var(--ui-muted)", fontSize: 14 }}>{labels.loading}</div>
           ) : error || !invite ? (
-            <div style={{ color: "var(--ui-muted)", fontSize: 14 }}>Event unavailable.</div>
+            <div style={{ color: "var(--ui-muted)", fontSize: 14 }}>{labels.eventUnavailable}</div>
           ) : (
             <>
               <div style={{ color: "var(--ui-text)", fontSize: 22, lineHeight: 1.1, fontWeight: 900, overflowWrap: "anywhere" }}>
@@ -438,7 +547,7 @@ function EventInviteSheetContent({
             opacity: !invite || loading || error || joining ? 0.62 : 1,
           }}
         >
-          {joining ? "..." : "Принять приглашение"}
+          {joining ? "..." : labels.acceptInvite}
         </button>
       </div>
     </div>

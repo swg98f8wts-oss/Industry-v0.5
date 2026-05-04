@@ -235,6 +235,136 @@ export async function GET(request: NextRequest) {
           }
         }
 
+        if (profileUserId) {
+          const rows = await withDbRetry((db) => {
+            const cursorFilter = decodedCollectionCursor ? db`
+              AND (
+                profile_items.item_created_at < ${decodedCollectionCursor.createdAt}
+                OR (profile_items.item_created_at = ${decodedCollectionCursor.createdAt} AND profile_items.item_id < ${decodedCollectionCursor.id})
+              )
+            ` : db``
+            const userFlagJoins = userId ? db`
+              LEFT JOIN (
+                SELECT DISTINCT post_id FROM likes
+                WHERE user_id = ${userId} AND post_id IN (SELECT id FROM feed_posts)
+              ) my_likes ON my_likes.post_id = fp.id
+              LEFT JOIN (
+                SELECT DISTINCT post_id FROM reposts
+                WHERE user_id = ${userId} AND post_id IN (SELECT id FROM feed_posts)
+              ) my_reposts ON my_reposts.post_id = fp.id
+              LEFT JOIN (
+                SELECT DISTINCT post_id FROM bookmarks
+                WHERE user_id = ${userId} AND post_id IN (SELECT id FROM feed_posts)
+              ) my_bookmarks ON my_bookmarks.post_id = fp.id
+            ` : db``
+
+            return db`
+              WITH profile_items AS (
+                SELECT p.id as item_id,
+                       p.id as post_id,
+                       p.created_at as item_created_at
+                FROM posts p
+                WHERE p.user_id = ${profileUserId}
+                  AND p.is_repost = false
+                  AND p.community_id IS NULL
+                  AND p.moderation_status = 'visible'
+                UNION ALL
+                SELECT r.id as item_id,
+                       r.post_id,
+                       r.created_at as item_created_at
+                FROM reposts r
+                JOIN posts reposted_post ON reposted_post.id = r.post_id
+                JOIN users reposted_author ON reposted_author.id = reposted_post.user_id
+                WHERE r.user_id = ${profileUserId}
+                  AND reposted_post.is_repost = false
+                  AND reposted_post.community_id IS NULL
+                  AND reposted_post.moderation_status = 'visible'
+                  AND (
+                    COALESCE(reposted_author.is_private, false) = false
+                    OR ${userId ? db`reposted_post.user_id = ${userId}` : db`false`}
+                    OR ${userId ? db`
+                      EXISTS (
+                        SELECT 1
+                        FROM follows reposted_follow
+                        WHERE reposted_follow.follower_id = ${userId}
+                          AND reposted_follow.following_id = reposted_post.user_id
+                          AND reposted_follow.status = 'accepted'
+                      )
+                    ` : db`false`}
+                  )
+              ),
+              feed_posts AS (
+                SELECT profile_items.item_id as cursor_id,
+                       p.id, p.content, p.image_url, p.quoted_post_id, p.is_repost, p.original_post_id,
+                       profile_items.item_created_at as created_at,
+                       p.likes_count, p.comments_count, p.reposts_count, p.bookmarks_count,
+                       u.id as user_id, u.username, u.display_name, u.avatar_url, u.avatar_color, u.avatar_initials,
+                       qp.id as quoted_id, qp.content as quoted_content, qp.image_url as quoted_image_url,
+                       qu.username as quoted_username, qu.display_name as quoted_display_name,
+                       qu.avatar_url as quoted_avatar_url, qu.avatar_color as quoted_avatar_color, qu.avatar_initials as quoted_avatar_initials
+                FROM profile_items
+                JOIN posts p ON p.id = profile_items.post_id
+                JOIN users u ON p.user_id = u.id
+                LEFT JOIN posts qp
+                  ON qp.id = p.quoted_post_id
+                 AND qp.moderation_status = 'visible'
+                 AND qp.community_id IS NULL
+                 AND EXISTS (
+                   SELECT 1
+                   FROM users quoted_author
+                   WHERE quoted_author.id = qp.user_id
+                     AND (
+                       COALESCE(quoted_author.is_private, false) = false
+                       OR ${userId ? db`qp.user_id = ${userId}` : db`false`}
+                       OR ${userId ? db`
+                         EXISTS (
+                           SELECT 1
+                           FROM follows quoted_follow
+                           WHERE quoted_follow.follower_id = ${userId}
+                             AND quoted_follow.following_id = qp.user_id
+                             AND quoted_follow.status = 'accepted'
+                         )
+                       ` : db`false`}
+                     )
+                 )
+                LEFT JOIN users qu ON qu.id = qp.user_id
+                WHERE true
+                  ${cursorFilter}
+                ORDER BY profile_items.item_created_at DESC, profile_items.item_id DESC
+                LIMIT ${pageSize + 1}
+              )
+              SELECT fp.*,
+                     ${userId ? db`(my_likes.post_id IS NOT NULL)` : db`false`} as liked,
+                     ${userId ? db`(my_reposts.post_id IS NOT NULL)` : db`false`} as reposted,
+                     ${userId ? db`(my_bookmarks.post_id IS NOT NULL)` : db`false`} as bookmarked
+              FROM feed_posts fp
+              ${userFlagJoins}
+              ORDER BY fp.created_at DESC, fp.cursor_id DESC
+            `
+          })
+
+          const visibleRows = (rows as Array<Record<string, unknown>>).slice(0, pageSize)
+          const lastRow = visibleRows.at(-1)
+          const nextCursor =
+            (rows as Array<Record<string, unknown>>).length > pageSize && lastRow
+              ? encodeCreatedAtCursor({
+                  createdAt: String(lastRow.created_at),
+                  id: String(lastRow.cursor_id),
+                })
+              : null
+
+          const normalized = normalizePostRows(visibleRows)
+          const postIds = normalized.map((post) => String(post.id))
+          const pollsByPostId = await withIsolatedDbRetry((db) => loadPollsByPostId(db, postIds, userId))
+          const mediaByPostId = await withIsolatedDbRetry((db) => loadPostMediaByPostIds(db, postIds))
+          const tagsByPostId = await withIsolatedDbRetry((db) => loadTagsByPostIds(db, postIds))
+
+          return {
+            posts: attachTagsToPosts(attachPollsToPosts(attachMediaToPosts(normalized, mediaByPostId), pollsByPostId), tagsByPostId),
+            nextCursor,
+          }
+        }
+
         const rows = await withDbRetry(async (db) => {
           const cursorFilter = decodedCollectionCursor ? db`
             AND (
@@ -253,27 +383,6 @@ export async function GET(request: NextRequest) {
                   FROM post_tags pt
                   WHERE pt.post_id = p.id
                     AND pt.tag = ${tag}
-                )
-                ${cursorFilter}
-            `
-          } else if (profileUserId) {
-            whereClause = db`
-              WHERE p.user_id = ${profileUserId}
-                AND p.is_repost = false
-                AND p.community_id IS NULL
-                AND p.moderation_status = 'visible'
-                AND (
-                  COALESCE(u.is_private, false) = false
-                  OR ${userId ? db`p.user_id = ${userId}` : db`false`}
-                  OR ${userId ? db`
-                    EXISTS (
-                      SELECT 1
-                      FROM follows vf
-                      WHERE vf.follower_id = ${userId}
-                        AND vf.following_id = p.user_id
-                        AND vf.status = 'accepted'
-                    )
-                  ` : db`false`}
                 )
                 ${cursorFilter}
             `

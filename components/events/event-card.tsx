@@ -8,10 +8,19 @@ import type { Event as LiveEvent } from "@/lib/events/types"
 export default function EventCard({
   event,
   joining,
+  labels,
   onJoin,
 }: {
   event: LiveEvent
   joining?: boolean
+  labels: {
+    liveNow: string
+    audio: string
+    video: string
+    join: string
+    speakers: string
+    listeners: string
+  }
   onJoin: (event: LiveEvent) => void
 }) {
   const isVideo = event.event_type === "video"
@@ -55,7 +64,7 @@ export default function EventCard({
                 boxShadow: "0 0 14px var(--ui-primary-shadow)",
               }}
             />
-            Live now
+            {labels.liveNow}
           </span>
           <span
             style={{
@@ -73,7 +82,7 @@ export default function EventCard({
             }}
           >
             {isVideo ? <Video size={14} /> : <Headphones size={14} />}
-            {isVideo ? "Video" : "Audio"}
+            {isVideo ? labels.video : labels.audio}
           </span>
         </div>
       </div>
@@ -141,9 +150,9 @@ export default function EventCard({
         <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", color: "var(--ui-muted-strong)", fontSize: "12px", fontFamily: "var(--font-mono)" }}>
           <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
             <Users size={14} />
-            {event.speakers_count} speakers
+            {event.speakers_count} {labels.speakers}
           </span>
-          <span>{event.listeners_count} listeners</span>
+          <span>{event.listeners_count} {labels.listeners}</span>
         </div>
         <button
           type="button"
@@ -163,7 +172,7 @@ export default function EventCard({
             opacity: joining ? 0.65 : 1,
           }}
         >
-          {joining ? "..." : "Join"}
+          {joining ? "..." : labels.join}
         </button>
       </div>
     </div>

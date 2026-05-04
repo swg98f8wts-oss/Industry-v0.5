@@ -25,6 +25,89 @@ type RoomResponse = {
   currentUserPermissions: ParticipantPermissions | null
 }
 
+const roomLabels = {
+  en: {
+    audio: "Audio",
+    video: "Video",
+    speakers: "speakers",
+    listeners: "listeners",
+    speakersTitle: "speakers",
+    listenersTitle: "listeners",
+    empty: "Empty",
+    host: "host",
+    speaker: "speaker",
+    listener: "listener",
+    hand: "hand",
+    micMuted: "muted",
+    micUnmuted: "live",
+    videoLabel: "video",
+    cameraOn: "on",
+    cameraOff: "off",
+    connected: "Connected",
+    reconnecting: "Reconnecting...",
+    preparingCall: "Preparing call...",
+    eventEnded: "Event ended",
+    microphoneLive: "Microphone live",
+    microphoneMuted: "Microphone muted",
+    listening: "Listening",
+    enableAudio: "Enable audio",
+    raiseHand: "Raise hand",
+    startVideo: "Start video",
+    stopVideo: "Stop video",
+    mute: "Mute",
+    unmute: "Unmute",
+    report: "Report",
+    leaveQuietly: "Leave quietly",
+    copied: "Copied",
+    invite: "Invite",
+    endEvent: "End Event",
+    makeSpeaker: "Make speaker",
+    moveToListeners: "Move to listeners",
+    disableVideo: "Disable video",
+  },
+  ru: {
+    audio: "Аудио",
+    video: "Видео",
+    speakers: "спикеров",
+    listeners: "слушателей",
+    speakersTitle: "спикеры",
+    listenersTitle: "слушатели",
+    empty: "Пусто",
+    host: "ведущий",
+    speaker: "спикер",
+    listener: "слушатель",
+    hand: "рука",
+    micMuted: "микрофон выкл.",
+    micUnmuted: "в эфире",
+    videoLabel: "видео",
+    cameraOn: "вкл.",
+    cameraOff: "выкл.",
+    connected: "Подключено",
+    reconnecting: "Переподключаем...",
+    preparingCall: "Готовим звонок...",
+    eventEnded: "Event завершен",
+    microphoneLive: "Микрофон включен",
+    microphoneMuted: "Микрофон выключен",
+    listening: "Слушаете",
+    enableAudio: "Включить звук",
+    raiseHand: "Поднять руку",
+    startVideo: "Включить видео",
+    stopVideo: "Остановить видео",
+    mute: "Выключить микрофон",
+    unmute: "Включить микрофон",
+    report: "Пожаловаться",
+    leaveQuietly: "Выйти тихо",
+    copied: "Скопировано",
+    invite: "Пригласить",
+    endEvent: "Завершить Event",
+    makeSpeaker: "Сделать спикером",
+    moveToListeners: "Перевести в слушатели",
+    disableVideo: "Отключить видео",
+  },
+}
+
+type RoomLabels = typeof roomLabels.en
+
 async function fetcher(url: string) {
   const response = await fetch(url)
   const data = await response.json().catch(() => null)
@@ -54,14 +137,17 @@ function isRecoverableLiveKitPublishError(message: string) {
 }
 
 export default function EventRoomModal({
+  isRussian = false,
   eventId,
   onClose,
   onEventsChange,
 }: {
+  isRussian?: boolean
   eventId: string
   onClose: () => void
   onEventsChange: () => void
 }) {
+  const labels = roomLabels[isRussian ? "ru" : "en"]
   const [pendingAction, setPendingAction] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [mediaController, setMediaController] = useState<EventMediaController | null>(null)
@@ -494,7 +580,7 @@ export default function EventRoomModal({
               }}
             >
               {event.event_type === "video" ? <Video size={14} /> : <Headphones size={14} />}
-              {event.event_type === "video" ? "Video" : "Audio"}
+              {event.event_type === "video" ? labels.video : labels.audio}
             </span>
           ) : null}
         </div>
@@ -586,12 +672,13 @@ export default function EventRoomModal({
                   </div>
                 ) : null}
                 <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", color: "var(--ui-muted)", fontFamily: "var(--font-mono)", fontSize: "12px" }}>
-                  <span>{speakers.length} speakers</span>
-                  <span>{listeners.length} listeners</span>
+                  <span>{speakers.length} {labels.speakers}</span>
+                  <span>{listeners.length} {labels.listeners}</span>
                 </div>
               </div>
 
               <CallStatusPanel
+                labels={labels}
                 eventStatus={event.status}
                 mediaStatus={mediaStatus}
                 currentParticipant={currentParticipant}
@@ -608,7 +695,24 @@ export default function EventRoomModal({
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "14px" }}>
                 <div style={panelStyle}>
                   <ParticipantList
-                    title="speakers"
+                    labels={{
+                      title: labels.speakersTitle,
+                      empty: labels.empty,
+                      host: labels.host,
+                      speaker: labels.speaker,
+                      listener: labels.listener,
+                      hand: labels.hand,
+                      micMuted: labels.micMuted,
+                      micUnmuted: labels.micUnmuted,
+                      video: labels.videoLabel,
+                      cameraOn: labels.cameraOn,
+                      cameraOff: labels.cameraOff,
+                      makeSpeaker: labels.makeSpeaker,
+                      moveToListeners: labels.moveToListeners,
+                      mute: labels.mute,
+                      disableVideo: labels.disableVideo,
+                      report: labels.report,
+                    }}
                     participants={speakers}
                     currentUserRole={currentUserRole}
                     eventType={event.event_type}
@@ -621,7 +725,24 @@ export default function EventRoomModal({
                 </div>
                 <div style={panelStyle}>
                   <ParticipantList
-                    title="listeners"
+                    labels={{
+                      title: labels.listenersTitle,
+                      empty: labels.empty,
+                      host: labels.host,
+                      speaker: labels.speaker,
+                      listener: labels.listener,
+                      hand: labels.hand,
+                      micMuted: labels.micMuted,
+                      micUnmuted: labels.micUnmuted,
+                      video: labels.videoLabel,
+                      cameraOn: labels.cameraOn,
+                      cameraOff: labels.cameraOff,
+                      makeSpeaker: labels.makeSpeaker,
+                      moveToListeners: labels.moveToListeners,
+                      mute: labels.mute,
+                      disableVideo: labels.disableVideo,
+                      report: labels.report,
+                    }}
                     participants={listeners}
                     currentUserRole={currentUserRole}
                     eventType={event.event_type}
@@ -646,6 +767,18 @@ export default function EventRoomModal({
                 currentUserRole={currentUserRole}
                 currentParticipant={effectiveCurrentParticipant}
                 pendingAction={pendingAction}
+                labels={{
+                  raiseHand: labels.raiseHand,
+                  startVideo: labels.startVideo,
+                  stopVideo: labels.stopVideo,
+                  mute: labels.mute,
+                  unmute: labels.unmute,
+                  report: labels.report,
+                  leaveQuietly: labels.leaveQuietly,
+                  copied: labels.copied,
+                  invite: labels.invite,
+                  endEvent: labels.endEvent,
+                }}
                 onRaiseHand={() => { void raiseHand() }}
                 onLeave={() => { void leaveRoom() }}
                 onEnd={endEvent}
@@ -666,6 +799,7 @@ export default function EventRoomModal({
 }
 
 function CallStatusPanel({
+  labels,
   eventStatus,
   mediaStatus,
   currentParticipant,
@@ -674,6 +808,7 @@ function CallStatusPanel({
   pendingAction,
   onEnableAudioPlayback,
 }: {
+  labels: RoomLabels
   eventStatus: LiveEvent["status"]
   mediaStatus: string | null
   currentParticipant: EventParticipant | null
@@ -682,13 +817,22 @@ function CallStatusPanel({
   pendingAction: string | null
   onEnableAudioPlayback: () => void
 }) {
-  const callLabel = eventStatus === "live" ? mediaStatus ?? "Preparing call..." : "Event ended"
+  const rawCallLabel = eventStatus === "live" ? mediaStatus ?? "Preparing call..." : "Event ended"
+  const callLabel = rawCallLabel === "Connected"
+    ? labels.connected
+    : rawCallLabel === "Reconnecting..."
+      ? labels.reconnecting
+      : rawCallLabel === "Preparing call..."
+        ? labels.preparingCall
+        : rawCallLabel === "Event ended"
+          ? labels.eventEnded
+          : rawCallLabel
   const isMicLive = currentParticipant?.mic_status === "unmuted"
   const micLabel = currentParticipant
     ? isMicLive
-      ? "Microphone live"
-      : "Microphone muted"
-    : "Listening"
+      ? labels.microphoneLive
+      : labels.microphoneMuted
+    : labels.listening
 
   return (
     <div
@@ -705,7 +849,7 @@ function CallStatusPanel({
         <StatusPill
           icon={<Radio size={14} />}
           label={callLabel}
-          tone={callLabel === "Connected" ? "live" : "muted"}
+          tone={rawCallLabel === "Connected" ? "live" : "muted"}
         />
         <StatusPill
           icon={isMicLive ? <Mic size={14} /> : <MicOff size={14} />}
@@ -734,7 +878,7 @@ function CallStatusPanel({
             }}
           >
             <Volume2 size={14} />
-            Enable audio
+            {labels.enableAudio}
           </button>
         ) : null}
       </div>
