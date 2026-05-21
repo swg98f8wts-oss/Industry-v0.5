@@ -482,12 +482,20 @@ test("private Event invite sheet and call actions give immediate mobile feedback
 
   assert.match(
     controlsSource,
-    /inviteCopied\?: boolean[\s\S]*controlButtonStyle\(inviteCopied \? "success" : "ghost"\)[\s\S]*<span>\{inviteCopied \? "Copied" : "Invite"\}<\/span>/,
+    /inviteCopied\?: boolean[\s\S]*controlButtonStyle\(inviteCopied \? "success" : "ghost"\)[\s\S]*<span>\{inviteCopied \? labels\.copied : labels\.invite\}<\/span>/,
     "The private invite button should turn green and relabel to Copied after copying",
   )
 })
 
 test("event media publishing uses low-bandwidth defaults for the free tier", () => {
+  const mediaTrackSource = fs.readFileSync(path.join(__dirname, "..", "components", "events", "media-track.tsx"), "utf8")
+
+  assert.match(
+    liveKitRoomSource,
+    /const groupCallAudioCaptureOptions = \{[\s\S]*channelCount:\s*1[\s\S]*echoCancellation:\s*\{ ideal: true \}[\s\S]*noiseSuppression:\s*\{ ideal: true \}[\s\S]*autoGainControl:\s*\{ ideal: true \}/,
+    "LiveKit microphone capture should use mono group-call constraints with echo cancellation, noise suppression, and gain control",
+  )
+
   assert.match(
     liveKitRoomSource,
     /const lowBandwidthPublishDefaults = \{[\s\S]*dtx:\s*true[\s\S]*red:\s*true[\s\S]*simulcast:\s*false[\s\S]*publishDefaults: lowBandwidthPublishDefaults/,
@@ -498,5 +506,11 @@ test("event media publishing uses low-bandwidth defaults for the free tier", () 
     liveKitRoomSource,
     /const lowBandwidthVideoCaptureOptions = \{[\s\S]*width:\s*640[\s\S]*height:\s*360[\s\S]*frameRate:\s*24[\s\S]*setCameraEnabled\(\s*enabled,\s*lowBandwidthVideoCaptureOptions/,
     "Camera publishing should cap default capture resolution and frame rate",
+  )
+
+  assert.match(
+    mediaTrackSource,
+    /<audio[\s\S]*muted=\{mediaTrack\.isLocal\}/,
+    "Audio elements should defensively mute local tracks so local microphone preview can never feed back through speakers",
   )
 })

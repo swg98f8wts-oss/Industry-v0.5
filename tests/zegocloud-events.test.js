@@ -175,3 +175,25 @@ test("ZEGOCLOUD room cleanup is idempotent for close and delete actions", () => 
     "React effect cleanup should use the same idempotent cleanup when the modal is closed",
   )
 })
+
+test("ZEGOCLOUD Events capture microphone audio like a group call", () => {
+  const zegoRoomSource = readSource("components/events/zegocloud-room.tsx")
+
+  assert.match(
+    zegoRoomSource,
+    /const zegoAudioCaptureOptions = \{[\s\S]*channelCount:\s*1[\s\S]*AEC:\s*true[\s\S]*ANS:\s*true[\s\S]*AGC:\s*true/,
+    "ZEGOCLOUD microphone capture should force mono audio with echo cancellation, noise suppression, and gain control",
+  )
+
+  assert.match(
+    zegoRoomSource,
+    /applyGroupCallAudioConstraints[\s\S]*echoCancellation:\s*\{ ideal: true \}[\s\S]*noiseSuppression:\s*\{ ideal: true \}[\s\S]*autoGainControl:\s*\{ ideal: true \}/,
+    "Captured ZEGOCLOUD microphone tracks should also receive browser-level group-call constraints",
+  )
+
+  assert.match(
+    zegoRoomSource,
+    /enableZegoDenoise[\s\S]*setAiDenoiseMode\?\.[\s\S]*enableAiDenoise\?\./,
+    "When the loaded ZEGOCLOUD SDK supports AI denoise, Events should enable it without making the call depend on it",
+  )
+})

@@ -106,7 +106,7 @@ const eventLabels = {
     visibilityPrivate: "закрытое",
     invalidInvite: "Ссылка-приглашение недействительна.",
     eventInvitation: "Приглашение в событие",
-    privateInvite: "Вас пригласили в закрытое событие",
+    privateInvite: "Вас пригласили в закрытый Event",
     closeInvitation: "Закрыть приглашение",
     loading: "Загрузка...",
     eventUnavailable: "Событие недоступно.",

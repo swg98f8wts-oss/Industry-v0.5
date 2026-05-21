@@ -42,10 +42,12 @@ type ParticipantLike = {
 type LocalMediaKind = "camera" | "microphone"
 type MediaTrackSource = "microphone" | "camera"
 
-const lowBandwidthAudioCaptureOptions = {
-  autoGainControl: true,
-  echoCancellation: true,
-  noiseSuppression: true,
+const groupCallAudioCaptureOptions = {
+  channelCount: 1,
+  echoCancellation: { ideal: true },
+  noiseSuppression: { ideal: true },
+  autoGainControl: { ideal: true },
+  voiceIsolation: { ideal: true },
 }
 
 const lowBandwidthVideoCaptureOptions = {
@@ -373,7 +375,7 @@ export default function LiveKitRoom({
           await enqueueLocalMediaOperation("microphone", async () => {
             await room?.localParticipant.setMicrophoneEnabled(
               enabled,
-              lowBandwidthAudioCaptureOptions,
+              groupCallAudioCaptureOptions,
               lowBandwidthPublishDefaults,
             )
           })
@@ -414,7 +416,7 @@ export default function LiveKitRoom({
         stopLocalTrackOnUnpublish: true,
         disconnectOnPageLeave: true,
         publishDefaults: lowBandwidthPublishDefaults,
-        audioCaptureDefaults: lowBandwidthAudioCaptureOptions,
+        audioCaptureDefaults: groupCallAudioCaptureOptions,
         videoCaptureDefaults: lowBandwidthVideoCaptureOptions,
       })
       room.on(RoomEvent.TrackSubscribed, (track, publication, participant) => {

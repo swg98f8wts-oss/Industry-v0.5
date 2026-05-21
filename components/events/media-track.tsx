@@ -35,6 +35,7 @@ export function EventAudioTrack({ mediaTrack }: { mediaTrack: EventMediaTrack })
     <audio
       ref={audioRef}
       autoPlay
+      muted={mediaTrack.isLocal}
       playsInline
       style={{
         position: "absolute",

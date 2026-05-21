@@ -47,6 +47,8 @@ type ZegoExpressEngineInstance = {
   stopPublishingStream: (streamId: string) => boolean
   startPlayingStream: (streamId: string, playOption?: { roomID?: string }) => Promise<MediaStream>
   stopPlayingStream: (streamId: string) => void
+  enableAiDenoise?: (localStream: MediaStream | ZegoLocalStreamLike, enable: boolean) => Promise<unknown>
+  setAiDenoiseMode?: (localStream: MediaStream | ZegoLocalStreamLike, mode: 0 | 1 | 2) => Promise<unknown>
   destroyEngine: () => void
 }
 
@@ -68,6 +70,7 @@ type ZegoCloudRoomProps = {
 }
 
 const zegoAudioCaptureOptions = {
+  channelCount: 1,
   AEC: true,
   ANS: true,
   AGC: true,
@@ -110,6 +113,27 @@ function getLocalMediaStream(localStream: ZegoLocalStreamLike) {
   ]
 
   return new MediaStream(tracks)
+}
+
+async function applyGroupCallAudioConstraints(localStream: ZegoLocalStreamLike) {
+  const stream = getLocalMediaStream(localStream)
+  await Promise.all(
+    stream.getAudioTracks().map((track) =>
+      track.applyConstraints({
+        channelCount: { ideal: 1 },
+        echoCancellation: { ideal: true },
+        noiseSuppression: { ideal: true },
+        autoGainControl: { ideal: true },
+      }).catch(() => {
+        // Some browsers expose the SDK track but reject post-capture constraints.
+      }),
+    ),
+  )
+}
+
+async function enableZegoDenoise(engine: ZegoExpressEngineInstance, localStream: ZegoLocalStreamLike) {
+  await engine.setAiDenoiseMode?.(localStream, 1).catch(() => {})
+  await engine.enableAiDenoise?.(localStream, true).catch(() => {})
 }
 
 function getZegoPublishError(result: ZegoPublisherState) {
@@ -378,6 +402,11 @@ export default function ZegoCloudRoom({
         currentEngine.destroyStream(localStream)
         localStream = null
         return
+      }
+
+      if (localMicrophoneEnabled) {
+        await applyGroupCallAudioConstraints(localStream)
+        await enableZegoDenoise(currentEngine, localStream)
       }
 
       upsertLocalPreview()
